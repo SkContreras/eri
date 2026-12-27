@@ -1,4 +1,5 @@
 import 'package:jiruhub/services/discord/discord_episode.dart';
+import 'package:jiruhub/views/widgets/watch/restoration_comparison.dart';
 import 'package:jiruhub/services/discord/discord_playback.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'dart:async';
@@ -916,7 +917,8 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   Widget build(BuildContext context) {
     final p = player;
     return Scaffold(backgroundColor: Colors.black, appBar: AppBar(
-      title: Text(widget.entry.title + ' · ' + widget.entry.episode)),
+      title: Text(widget.entry.title + ' · ' + widget.entry.episode),
+      actions: [RestorationComparison(viewport: _viewport)]),
       body: failed ? Center(child: Text(downloadsText(context, 'No se pudo reproducir el archivo local.', 'Could not play the local file.'),
         style: const TextStyle(color: Colors.white)))
       : loading || p == null || video == null ? const Center(child: CircularProgressIndicator())

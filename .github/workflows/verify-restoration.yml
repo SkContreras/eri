@@ -1,0 +1,108 @@
+name: Verificar restauración de episodios
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/anime4k-ultra-sd]
+    paths:
+      - 'lib/**'
+      - 'test/**'
+      - 'assets/anime4k/**'
+      - 'tools/video_quality/**'
+      - '.github/workflows/verify-restoration.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restoration-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+  FLUTTER_SUPPRESS_ANALYTICS: 'true'
+  DART_SUPPRESS_ANALYTICS: 'true'
+
+jobs:
+  desktop:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar bibliotecas de escritorio y vídeo
+        if: runner.os == 'Linux'
+        run: |
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          if [[ ! -s "$sources" ]]; then sources=/etc/apt/sources.list; fi
+          args=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${args[@]}" update
+          sudo apt-get "${args[@]}" install -y --no-install-recommends \
+            build-essential clang cmake ninja-build pkg-config libgtk-3-dev \
+            libmpv-dev libepoxy-dev libwebkit2gtk-4.1-dev libsecret-1-dev \
+            libgl1-mesa-dri libegl-mesa0 xvfb xauth ffmpeg
+      - uses: ./.github/actions/flutter-desktop
+      - name: Verificar la resolución de dependencias
+        run: flutter --no-version-check pub get --enforce-lockfile
+      - name: Probar perfiles, controles, compatibilidad y cierre
+        run: >-
+          flutter --no-version-check test --no-pub --concurrency=2 --reporter expanded
+          test/episode_anime4k_test.dart test/restoration_test.dart
+          test/episode_render_mode_test.dart test/episode_player_initialization_test.dart
+          test/settings_organization_test.dart test/windows_vanguard_test.dart
+          test/playback_shutdown_test.dart test/episode_watch_page_test.dart
+      - name: Compilar y verificar el paquete Linux
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/build-release.sh
+          cd build/linux/x64/release
+          sha256sum -c sameeri-linux-x86_64.tar.gz.sha256
+          for shader in Eri_Clean.glsl Eri_AA.glsl Eri_Color.glsl Remaster.vpy; do
+            test -s "bundle/data/flutter_assets/assets/anime4k/$shader"
+          done
+      - name: Compilar, extraer y arrancar el paquete Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/build-windows.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $archive = 'build/windows/sameeri-windows-x86_64.zip'
+          $expected = ((Get-Content "$archive.sha256" -Raw).Trim() -split ' +')[0]
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) { throw 'SHA-256 incorrecto' }
+          $extract = Join-Path $env:RUNNER_TEMP 'Sameeri restauracion'
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract
+          foreach ($asset in 'Eri_AA.glsl', 'Eri_Clean.glsl', 'Eri_Color.glsl', 'Remaster.vpy') {
+            if (!(Test-Path "$extract/data/flutter_assets/assets/anime4k/$asset")) { throw "Falta $asset" }
+          }
+          $app = Start-Process "$extract/sameeri.exe" -WorkingDirectory $extract -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            do {
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited) { throw "Cierre prematuro de Sameeri ($($app.ExitCode))" }
+              $ready = $app.MainWindowHandle -ne 0 -and $app.Responding -and
+                (Test-Path "$env:APPDATA/SkContreras/Sameeri/jiruhub/default.isar")
+            } until ($ready -or [DateTime]::UtcNow -gt $deadline)
+            if (!$ready) { throw 'La ventana de Sameeri no respondió' }
+          } finally {
+            if (!$app.HasExited) {
+              $null = $app.CloseMainWindow()
+              if (!$app.WaitForExit(20000)) { $app.Kill(); throw 'Tiempo de cierre agotado' }
+            }
+          }
+          if ($app.ExitCode -ne 0) { throw "Cierre con error $($app.ExitCode)" }
+      - run: git diff --exit-code -- pubspec.lock
+      - name: Conservar el paquete de prueba
+        uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-ultra-sd-${{ runner.os }}-x64
+          path: |
+            build/windows/sameeri-windows-x86_64.zip*
+            build/linux/x64/release/sameeri-linux-x86_64.tar.gz*
+          if-no-files-found: error

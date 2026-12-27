@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_anime4k_policy.dart';
 import 'package:jiruhub/services/media/episode_video_viewport.dart';
+import 'package:jiruhub/services/media/restoration_settings.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
@@ -45,6 +46,30 @@ class _Player extends Fake implements NativePlayer {
   final reads = <String>[];
   final rejected = <String>{};
   void Function()? onShaderWrite;
+
+  final commands = <List<String>>[];
+  Uint8List? frame;
+  int readbacks = 0;
+
+  @override
+  Future<Uint8List?> screenshot({
+    String? format = 'image/jpeg',
+    bool synchronized = true,
+    bool sampleColors = false,
+    bool includeLibassSubtitles = false,
+  }) async {
+    readbacks++;
+    return frame;
+  }
+
+  @override
+  Future<void> command(
+    List<String> args, {
+    bool waitForInitialization = true,
+  }) async {
+    commands.add(args);
+    if (args[0] == 'vf') props['vf'] = args[1] == 'add' ? args.last : '';
+  }
 
   @override
   Future<String> getProperty(
@@ -129,6 +154,7 @@ void main() {
   Future<void> apply(
     EpisodeAnime4K mode, {
     EpisodeVideoDetail detail = EpisodeVideoDetail.standard,
+    RestorationSettings settings = const RestorationSettings(),
     AssetBundle? assets,
     EpisodeViewport? viewport,
   }) =>
@@ -137,6 +163,7 @@ void main() {
         video,
         mode,
         detail: detail,
+        settings: settings,
         assets: assets,
         viewport: viewport,
         checks: checks.stream,
@@ -989,4 +1016,259 @@ void main() {
     expect(player.shaders, endsWith('Upscale_CNN_x2_S.glsl'));
     expect(video.sizes, [(2560, 1440)]);
   });
+
+  const sd = VideoParams(
+    w: 568,
+    h: 320,
+    dw: 568,
+    dh: 320,
+    colormatrix: 'bt.601',
+    colorlevels: 'limited',
+    pixelformat: 'yuv420p',
+  );
+
+  void prepareSd() {
+    player.data.change(sd);
+    player.props['container-fps'] = '24';
+    display = const Size(1920, 1080);
+  }
+
+  test(
+    '320p to 1080p uses two distinct CNNs but allocates only the display texture',
+    () async {
+      prepareSd();
+      await apply(EpisodeAnime4K.ultraSd, detail: EpisodeVideoDetail.artCnn);
+      expect(video.sizes, [(1917, 1080)]);
+      final files = player.shaders
+          .split(Platform.isWindows ? ';' : ':')
+          .map(p.basename);
+      expect(
+        files,
+        containsAllInOrder([
+          endsWith('Eri_Clean.glsl'),
+          endsWith('Eri_AA.glsl'),
+          'Anime4K_Clamp_Highlights.glsl',
+          'Anime4K_Restore_CNN_Soft_M.glsl',
+          'Anime4K_Upscale_CNN_x2_M.glsl',
+          'Anime4K_Upscale_CNN_x2_S.glsl',
+          endsWith('CAS.glsl'),
+        ]),
+      );
+      expect(player.readbacks, 1);
+      await sample(2, 0);
+      await sample(4, 0);
+      expect(player.readbacks, 1);
+      expect(video.sizes, hasLength(1));
+    },
+  );
+
+  test('exactly 2.4x keeps the 2x limit and never runs a second CNN', () async {
+    prepareSd();
+    display = const Size(1364, 768);
+    await apply(EpisodeAnime4K.ultraSd);
+    expect(video.sizes, [(1136, 640)]);
+    expect(player.shaders, isNot(contains('Upscale_CNN_x2_S.glsl')));
+  });
+
+  test(
+    'unknown cadence, high rate and HD inputs keep the established 2x cap',
+    () async {
+      prepareSd();
+      player.props['container-fps'] = '';
+      await apply(EpisodeAnime4K.ultraSd);
+      expect(video.sizes, [(1136, 640)]);
+      expect(player.readbacks, 0);
+      expect(player.shaders, isNot(contains('Eri_')));
+      final next = video.changes.stream.first;
+      player.props['container-fps'] = '24';
+      player.data.change(hd);
+      expect(await next.timeout(const Duration(seconds: 3)), (1920, 1080));
+      expect(player.shaders, isNot(contains('Eri_')));
+      expect(EpisodeAnime4K.ultraSd.limitFor(24, 2), EpisodeAnime4K.balanced);
+    },
+  );
+
+  test(
+    'two expensive intervals remove the second CNN and comparison retains the reduced ceiling',
+    () async {
+      prepareSd();
+      final view = EpisodeViewport()..report(display!, 1, BoxFit.contain);
+      player.props['vo-passes'] = '{"fresh":[{"avg":34000000}]}';
+      await apply(EpisodeAnime4K.ultraSd, viewport: view);
+      expect(view.comparison.value?.effect, 'Anime4K 4×');
+      for (final n in [2, 4, 6]) {
+        await sample(n, 0);
+      }
+      await qualityReduced.future.timeout(const Duration(seconds: 3));
+      expect(video.sizes.last, (1136, 640));
+      expect(player.shaders, isNot(contains('Upscale_CNN_x2_S.glsl')));
+      expect(view.comparison.value?.effect, 'Anime4K 2×');
+      final before = video.changes.stream.first;
+      view.compare();
+      expect(await before.timeout(const Duration(seconds: 2)), (null, null));
+      expect(view.showingOriginal, isTrue);
+      expect(player.shaders, isEmpty);
+      await sample(8, 22);
+      expect(player.shaders, isEmpty);
+      final after = video.changes.stream.first;
+      view.compare();
+      expect(await after.timeout(const Duration(seconds: 2)), (1136, 640));
+      expect(player.shaders, isNot(contains('Upscale_CNN_x2_S.glsl')));
+      await player.release.single();
+      expect(view.comparison.value, isNull);
+      expect(view.onCompare, isNull);
+    },
+  );
+
+  test(
+    'manual color and CAS are applied with bounded constants, ignoring auto detection',
+    () async {
+      prepareSd();
+      await apply(
+        EpisodeAnime4K.custom,
+        settings: RestorationSettings.fromSetting({
+          'automatic': false,
+          'black': 4,
+          'temperature': -2,
+          'gamma': 5,
+          'contrast': 10,
+          'vibrance': 12,
+          'matrix': 'sdToHd',
+          'antiAlias': 0,
+          'deblock': 0,
+          'chroma': 0,
+          'restore': false,
+          'clamp': false,
+          'cas': 31,
+          'deband': false,
+          'maxScale': 1,
+        }),
+      );
+      expect(player.readbacks, 0);
+      expect(video.sizes, isEmpty);
+      final paths = player.shaders.split(Platform.isWindows ? ';' : ':');
+      expect(paths, hasLength(2));
+      final color = await File(paths.first).readAsString();
+      for (final entry in [
+        'BLACK 0.040',
+        'TEMPERATURE -0.020',
+        'GAMMA 1.050',
+        'CONTRAST 1.100',
+        'VIBRANCE 0.120',
+        'MATRIX 1',
+      ]) {
+        expect(color, contains('#define ERI_$entry'));
+      }
+      expect(
+        await File(paths.last).readAsString(),
+        contains('#define ERI_CAS 0.310'),
+      );
+      expect(player.writes, isNot(contains('deband')));
+    },
+  );
+
+  test(
+    'comparison removes only our temporal filter and restores the same configuration',
+    () async {
+      prepareSd();
+      player.props['vf'] = '';
+      final view = EpisodeViewport()..report(display!, 1, BoxFit.contain);
+      await apply(
+        EpisodeAnime4K.custom,
+        viewport: view,
+        settings: RestorationSettings.fromSetting({
+          'temporal': true,
+          'maxScale': 2,
+        }),
+      );
+      expect(player.props['vf'], contains('atadenoise='));
+      expect(player.props['vf'], contains('s=5'));
+      final before = video.changes.stream.first;
+      view.compare();
+      await before.timeout(const Duration(seconds: 2));
+      expect(player.commands.last, ['vf', 'remove', '@sameeri-restoration']);
+      expect(player.props['vf'], isEmpty);
+      final after = video.changes.stream.first;
+      view.compare();
+      await after.timeout(const Duration(seconds: 2));
+      expect(player.props['vf'], contains('atadenoise='));
+      expect(player.readbacks, 1);
+      player.props['vf'] = '@external:scale=w=1234';
+      await player.release.single();
+      expect(player.props['vf'], '@external:scale=w=1234');
+    },
+  );
+
+  test('a pre-existing video filter survives the temporal fallback', () async {
+    prepareSd();
+    player.props['vf'] = '@external:hflip';
+    await apply(
+      EpisodeAnime4K.custom,
+      settings: RestorationSettings.fromSetting({'temporal': true}),
+    );
+    expect(player.commands, isEmpty);
+    expect(player.props['vf'], '@external:hflip');
+    expect(player.shaders, contains('Eri_Clean.glsl'));
+    expect(notices, contains(Anime4KNotice.temporalFallback));
+  });
+
+  test(
+    'unavailable AI backend is detected even when mpv kept the filter label',
+    () async {
+      prepareSd();
+      player.props.addAll({
+        'vf': '',
+        'video-out-params/w': '568',
+        'video-out-params/h': '320',
+      });
+      await apply(EpisodeAnime4K.remaster);
+      expect(player.props['vf'], contains('vapoursynth=file=%'));
+      expect(
+        player.props['vf'],
+        contains('user-data=animeVideoV3-4-170m-limited'),
+      );
+      expect(player.shaders, isNot(contains('CNN')));
+      await sample(2, 0);
+      expect(player.shaders, isNot(contains('CNN')));
+      await sample(4, 0);
+      for (
+        var i = 0;
+        i < 30 && !notices.contains(Anime4KNotice.modelFallback);
+        i++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(player.props['vf'], isEmpty);
+      expect(notices, contains(Anime4KNotice.modelFallback));
+      expect(player.shaders, contains('Upscale_CNN_x2_S.glsl'));
+      await sample(6, 0);
+      expect(player.commands.where((c) => c[1] == 'add'), hasLength(1));
+    },
+  );
+
+  test(
+    'CUGAN owns the neural pass until a change to HDR removes the entire graph',
+    () async {
+      prepareSd();
+      player.props.addAll({
+        'vf': '',
+        'video-out-params/w': '2272',
+        'video-out-params/h': '1280',
+      });
+      await apply(
+        EpisodeAnime4K.remaster,
+        settings: RestorationSettings.fromSetting({'model': 'cugan'}),
+      );
+      expect(player.props['vf'], contains('user-data=cugan-4-170m-limited'));
+      for (final n in [2, 4, 6]) {
+        await sample(n, 0);
+      }
+      expect(player.shaders, isNot(contains('CNN')));
+      final reset = video.changes.stream.first;
+      player.data.change(const VideoParams(dw: 568, dh: 320, gamma: 'pq'));
+      await reset.timeout(const Duration(seconds: 2));
+      expect(player.props['vf'], isEmpty);
+      expect(player.shaders, isEmpty);
+    },
+  );
 }

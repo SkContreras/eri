@@ -11,6 +11,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import 'episode_video_viewport.dart';
+import 'restoration_settings.dart';
 
 export 'episode_video_viewport.dart';
 
@@ -82,6 +83,9 @@ VideoController createEpisodeVideoController(
           preset,
           detail: EpisodeVideoDetail.fromSetting(
             JiruHubStorage.getSetting(SettingKey.episodeVideoDetail),
+          ),
+          settings: RestorationSettings.fromSetting(
+            JiruHubStorage.getSetting(SettingKey.episodeRestoration),
           ),
           viewport: viewport,
           onNotice: onAnime4KNotice,

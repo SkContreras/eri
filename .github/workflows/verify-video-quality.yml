@@ -6,6 +6,7 @@ on:
       - 'assets/anime4k/**'
       - 'scripts/video_benchmark.py'
       - 'scripts/video_probe.lua'
+      - 'tools/video_quality/**'
       - '.github/workflows/verify-video-quality.yml'
 
 permissions:
@@ -26,7 +27,7 @@ jobs:
       - name: Preparar herramientas de comparación
         run: |
           apt-get update -qq
-          apt-get install -y --no-install-recommends ca-certificates git python3 build-essential mpv ffmpeg xvfb xauth x11-utils libgl1-mesa-dri meson ninja-build nasm xxd
+          apt-get install -y --no-install-recommends ca-certificates git python3 build-essential mpv ffmpeg xvfb xauth x11-utils libgl1-mesa-dri libmpv-dev libepoxy-dev libegl-dev pkg-config meson ninja-build nasm xxd
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -47,9 +48,11 @@ jobs:
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python3 scripts/video_benchmark.py --vo gpu-next --motion --output video-results/movimiento
       - name: Comparar una y dos CNN y verificar cada filtro en mpv
         run: |
-          for vo in gpu-next gpu; do
-            xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python3 scripts/video_benchmark.py --vo "$vo" --ultra-sd --width 256 --height 144 --output "video-results/ultra-sd-$vo"
-          done
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python3 scripts/video_benchmark.py --vo gpu-next --ultra-sd --width 256 --height 144 --output video-results/ultra-sd-gpu-next
+      - name: Renderizar 320p a 1080p en la API de libmpv que usa Flutter
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror tools/video_quality/render_mpv.c -o /tmp/render_mpv $(pkg-config --cflags --libs mpv epoxy egl)
+          python3 scripts/video_benchmark.py --libmpv /tmp/render_mpv --ultra-sd --width 568 --height 320 --output video-results/ultra-sd-libmpv
       - uses: actions/upload-artifact@v7
         if: always()
         with:

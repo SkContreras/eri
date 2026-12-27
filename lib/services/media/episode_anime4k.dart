@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show PlatformDispatcher, Size;
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
@@ -12,7 +13,10 @@ import 'package:path/path.dart' as p;
 
 import 'episode_anime4k_policy.dart';
 import 'episode_mpv_options.dart';
+import 'episode_restoration_filters.dart';
 import 'episode_video_viewport.dart';
+import 'frame_assessment.dart';
+import 'restoration_settings.dart';
 
 export 'episode_anime4k_policy.dart' show EpisodeAnime4K, EpisodeVideoDetail;
 
@@ -33,6 +37,14 @@ enum Anime4KNotice {
     'Anime4K · Calidad ajustada para mantener la fluidez',
     'Anime4K · Quality adjusted for smoother playback',
   ),
+  modelFallback(
+    'Remaster IA no disponible · Se usa Anime4K',
+    'AI remaster unavailable · Using Anime4K',
+  ),
+  temporalFallback(
+    'Limpieza temporal no disponible · Se usa limpieza espacial',
+    'Temporal filter unavailable · Using spatial cleanup',
+  ),
   performance(
     'Anime4K desactivado para mantener la reproducción fluida',
     'Anime4K disabled to keep playback smooth',
@@ -46,10 +58,25 @@ enum Anime4KNotice {
 Size? _displaySize() => PlatformDispatcher.instance.implicitView?.display.size;
 
 // Both shader WHEN conditions require strictly more than 1.200 in each axis.
-VideoSize? _fitOutput(VideoSize source, VideoParams params, Size? display) {
-  if (display == null || display.isEmpty || !display.isFinite) return null;
-  final w = math.min(source.width * 2, display.width.round());
-  final h = math.min(source.height * 2, display.height.round());
+VideoSize? _fitOutput(
+  VideoSize source,
+  VideoParams params,
+  Size? display,
+  int limit,
+) {
+  if (limit <= 1 || display == null || display.isEmpty || !display.isFinite) {
+    return null;
+  }
+  // Keep the original 2x texture cap until both axes can execute a
+  // second pass. Round using the same integer dimensions mpv will see.
+  final scale =
+      limit == 4 &&
+          display.width.round() * 5 > source.width * 12 &&
+          display.height.round() * 5 > source.height * 12
+      ? 4
+      : 2;
+  final w = math.min(source.width * scale, display.width.round());
+  final h = math.min(source.height * scale, display.height.round());
   final width = math.min(w, (source.width * h / source.height).round());
   final height = math.min(h, (source.height * w / source.width).round());
   // Anamorphic sources can have a wider coded MAIN plane than their
@@ -82,6 +109,7 @@ Future<void> attachEpisodeAnime4K(
   VideoController video,
   EpisodeAnime4K preset, {
   EpisodeVideoDetail detail = EpisodeVideoDetail.standard,
+  RestorationSettings settings = const RestorationSettings(),
   AssetBundle? assets,
   Stream<void>? checks,
   Size? Function() displaySize = _displaySize,
@@ -108,6 +136,7 @@ Future<void> attachEpisodeAnime4K(
       video,
       preset,
       detail,
+      settings,
       assets ?? rootBundle,
       displaySize,
       viewport,
@@ -133,6 +162,7 @@ class _Session {
     this.video,
     this.preset,
     this.detail,
+    this.settings,
     this.assets,
     this.displaySize,
     this.viewport,
@@ -143,6 +173,13 @@ class _Session {
   final VideoController video;
   final EpisodeAnime4K preset;
   final EpisodeVideoDetail detail;
+  final RestorationSettings settings;
+  late final _filters = EpisodeRestorationFilters(native);
+  bool _modelBlocked = false;
+  bool _temporalBlocked = false;
+  VideoSize? _analyzedInput;
+  FrameAssessment? _assessment;
+  int _attempts = 0;
   bool _detailBlocked = false;
   int _missingPasses = 0;
   final AssetBundle assets;
@@ -174,9 +211,14 @@ class _Session {
 
   Future<void> start(Stream<void> checks) {
     viewport?.onChanged = _viewportChanged;
+    viewport?.onCompare = _compare;
     _params = native.stream.videoParams.listen((_) => _schedule());
     _checks = checks.listen((_) => _schedule(check: true));
     return _schedule();
+  }
+
+  void _compare() {
+    if (!_stopped) unawaited(_schedule());
   }
 
   void _viewportChanged() {
@@ -189,7 +231,11 @@ class _Session {
   }
 
   void _detachViewport() {
-    viewport?.onChanged = null;
+    if (viewport?.onCompare == _compare) {
+      viewport?.onCompare = null;
+      viewport?.onChanged = null;
+      viewport?.comparison.value = null;
+    }
     _resize?.cancel();
   }
 
@@ -217,16 +263,23 @@ class _Session {
     });
   }
 
-  Future<String> _shaderPath(String name) async {
-    final cached = _paths[name];
+  Future<String> _shaderPath(String name, [RestorationPass? pass]) async {
+    final values = pass?.constants(name) ?? const <String, String>{};
+    final key = values.isEmpty ? name : '${values.values.join('_')}-$name';
+    final cached = _paths[key];
     if (cached != null) return cached;
-    final dir = _directory!;
     final data = await assets.load('assets/anime4k/$name');
-    final file = File(p.join(dir.path, name));
-    await file.writeAsBytes(
-      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    final file = File(p.join(_directory!.path, key));
+    final bytes = data.buffer.asUint8List(
+      data.offsetInBytes,
+      data.lengthInBytes,
     );
-    return _paths[name] = file.path;
+    if (values.isEmpty) {
+      await file.writeAsBytes(bytes);
+    } else {
+      await file.writeAsString(configureShader(utf8.decode(bytes), values));
+    }
+    return _paths[key] = file.path;
   }
 
   Future<String> _chain(Anime4KPlan plan) async {
@@ -236,7 +289,9 @@ class _Session {
     if (dir.path.contains(_separator)) {
       throw const FormatException('Invalid shader path');
     }
-    final files = await Future.wait(anime4KShaders(plan).map(_shaderPath));
+    final files = await Future.wait(
+      anime4KShaders(plan).map((name) => _shaderPath(name, plan.restoration)),
+    );
     return files.join(_separator);
   }
 
@@ -257,8 +312,12 @@ class _Session {
     PlayerState state,
     Anime4KPlan plan,
   ) async {
-    if (_timingsUnavailable || fps == null || !state.playing ||
-        state.buffering || state.completed || state.position <= Duration.zero) {
+    if (_timingsUnavailable ||
+        fps == null ||
+        !state.playing ||
+        state.buffering ||
+        state.completed ||
+        state.position <= Duration.zero) {
       _missingPasses = 0;
       return null;
     }
@@ -277,9 +336,13 @@ class _Session {
         return null;
       }
       if (plan.enhanced) {
-        final names = passes.whereType<Map>().map((p) => p['desc']).whereType<String>();
+        final names = passes
+            .whereType<Map<Object?, Object?>>()
+            .map((p) => p['desc'])
+            .whereType<String>();
         // Some drivers only expose timings, without names. Ignore those.
-        _missingPasses = names.isNotEmpty && !plan.matchesPasses(names.join(' '))
+        _missingPasses =
+            names.isNotEmpty && !plan.matchesPasses(names.join(' '))
             ? _missingPasses + 1
             : 0;
       }
@@ -300,8 +363,11 @@ class _Session {
     final current = native.state.track.video;
     if (current.id != 'auto') return current;
     final matches = native.state.tracks.video.where(
-      (t) => t.id != 'auto' && t.id != 'no' &&
-          t.w == (params.w ?? params.dw) && t.h == (params.h ?? params.dh),
+      (t) =>
+          t.id != 'auto' &&
+          t.id != 'no' &&
+          t.w == (params.w ?? params.dw) &&
+          t.h == (params.h ?? params.dh),
     );
     return matches.length == 1 ? matches.first : current;
   }
@@ -309,19 +375,55 @@ class _Session {
   bool _stale(VideoParams params) =>
       _stopped || native.state.videoParams != params;
 
+  // At most one accepted sample per source. Ignore a black opening
+  // frame, invalid stride, unavailable readback or a GPU-only decoder.
+  Future<void> _assess(VideoSize size) async {
+    if (_assessment != null || _attempts >= 3 || _installed != null) return;
+    _attempts++;
+    try {
+      final pixels = await native.screenshot(format: null);
+      if (_stopped || pixels == null || pixels.length != size.width * size.height * 4) {
+        _attempts = 3;
+        return;
+      }
+      _assessment = await compute(assessFrame, (
+        bgr: pixels,
+        width: size.width,
+        height: size.height,
+      ));
+    } catch (_) {
+      _attempts = 3;
+    }
+  }
+
   Future<void> _update(bool check) async {
     final params = native.state.videoParams;
     // stop() and open() publish empty parameters. Do not resize a surface
     // while the preceding Windows texture is retiring.
     if ((params.dw ?? 0) <= 0 || (params.dh ?? 0) <= 0) {
       _sampledInput = null;
+      _analyzedInput = null;
       _playback.reset();
+      if (!_stopped) {
+        await _filters.clear();
+        if (_active?.restoration != null) _reconcile = true;
+      }
       return;
     }
     final size = _anime4KInput(params);
+    if (size != _analyzedInput) {
+      _analyzedInput = size;
+      _assessment = null;
+      _attempts = 0;
+    }
     if (size == null || isHdr(params)) {
+      viewport?.comparison.value = null;
       await _reset();
       _notify(Anime4KNotice.unavailable);
+      return;
+    }
+    if (viewport?.showingOriginal == true) {
+      if (_active != null || _reconcile) await _reset();
       return;
     }
     if (viewport?.ready == false) return;
@@ -348,31 +450,62 @@ class _Session {
     final fps = reported != null && reported >= 1 && reported <= 240
         ? reported
         : null;
-    final level = _ceiling.limitFor(fps, native.state.rate);
+    final level = _ceiling
+        .limitFor(fps, native.state.rate)
+        .forSource(size, params);
+    if (level.specialized &&
+        (level != EpisodeAnime4K.custom || settings.automatic)) {
+      await _assess(size);
+      if (_stale(params) || viewport?.showingOriginal == true) return;
+      // Give an initial fade one more interval. Playback continues in the
+      // meantime. Never calibrate on a frame already processed by our shaders.
+      if (_assessment == null && _attempts == 1 && _active == null &&
+          native.state.playing) return;
+    }
     final display = displaySize();
-    final bounds = viewport?.bounds(
-      Size(size.width.toDouble(), size.height.toDouble()),
-      display,
-    ) ?? display;
-    final output = level.upscale ? _fitOutput(size, params, bounds) : null;
+    final bounds =
+        viewport?.bounds(
+          Size(size.width.toDouble(), size.height.toDouble()),
+          display,
+        ) ??
+        display;
+    final output = _fitOutput(
+      size,
+      params,
+      bounds,
+      level.scaleLimit(size, settings),
+    );
     final plan = planAnime4K(
       input: size,
       output: output,
       params: params,
       level: level,
       compressed: likelyCompressed(params, track, fps),
-      detail: _detailBlocked ? EpisodeVideoDetail.standard : detail,
+      settings: settings,
+      assessment: _assessment,
+      allowModel: !_modelBlocked && supportsRemaster(params, size, decoder),
+      allowTemporal: !_temporalBlocked && decoder.endsWith('-copy'),
+      detail: _detailBlocked || preset.specialized
+          ? EpisodeVideoDetail.standard
+          : detail,
       effectiveFps: fps == null ? null : fps * native.state.rate,
     );
     // The periodic checker can run in the middle of a resize. Only use
     // settled bounds, but never postpone a source/format transition.
-    if (_resize != null && _active?.input == size &&
-        _active?.output != plan.output && _active?.level == level) {
+    if (_resize != null &&
+        _active?.input == size &&
+        _active?.output != plan.output &&
+        _active?.level == level) {
       return;
     }
     if (plan != _active || _reconcile) return _apply(plan, params);
     if (!check) return;
 
+    if (native.state.playing &&
+        !native.state.buffering &&
+        !await _filters.producingFrames(plan)) {
+      return _withoutFilter(plan);
+    }
     final rect = video.rect.value;
     if (output != null &&
         (rect?.width != output.width || rect?.height != output.height)) {
@@ -393,7 +526,8 @@ class _Session {
       return;
     }
     if (level != EpisodeAnime4K.light &&
-        (reason == _PlaybackMonitor.drops || reason == _PlaybackMonitor.budget)) {
+        (reason == _PlaybackMonitor.drops ||
+            reason == _PlaybackMonitor.budget)) {
       if (plan.enhanced) {
         // Avoid swapping one large CNN for another after a measured overload.
         if (plan.artCnn) _ceiling = EpisodeAnime4K.balanced;
@@ -418,7 +552,23 @@ class _Session {
     await _disable(reason, Anime4KNotice.performance);
   }
 
+  Future<void> _withoutFilter(Anime4KPlan plan) async {
+    if (_stopped) return;
+    final model = plan.restoration?.model != null;
+    if (model) {
+      _modelBlocked = true;
+    } else {
+      _temporalBlocked = true;
+    }
+    await _filters.clear();
+    await _update(false);
+    _notify(
+      model ? Anime4KNotice.modelFallback : Anime4KNotice.temporalFallback,
+    );
+  }
+
   Future<void> _withoutDetail(String reason) async {
+    if (_ceiling.specialized) _ceiling = EpisodeAnime4K.high;
     _detailBlocked = true;
     _missingPasses = 0;
     logger.info('[Anime4K] $reason, dropping optional filters');
@@ -442,7 +592,21 @@ class _Session {
     if (current != (_installed ?? '')) {
       return _disable('existing shader chain');
     }
-    final refreshOptions = _reconcile ||
+    if (!await _filters.apply(
+      plan,
+      params,
+      () => _shaderPath('Remaster.vpy'),
+    )) {
+      if (plan.restoration?.model != null ||
+          plan.restoration?.temporal == true) {
+        return _withoutFilter(plan);
+      }
+      return _disable('could not restore video filters');
+    }
+    if (_stale(params)) return;
+    final refreshOptions =
+        _reconcile ||
+        previous?.twice != plan.twice ||
         previous?.level != plan.level ||
         previous?.content != plan.content ||
         previous?.deband != plan.deband ||
@@ -488,13 +652,29 @@ class _Session {
       }
     }
     if (_stale(params)) return;
+    final model = plan.restoration?.model;
+    final effect = switch (model) {
+      RemasterModel.animeVideoV3 => 'Real-ESRGAN',
+      RemasterModel.cugan => 'Real-CUGAN',
+      _ => plan.artCnn ? 'ArtCNN' : 'Anime4K',
+    };
+    viewport?.setEffect(
+      output == null ? effect : '$effect ${plan.neuralScale}×',
+    );
     _notify(
-      plan.level.upscale && output == null ? Anime4KNotice.restoreOnly : null,
+      plan.level == EpisodeAnime4K.remaster && output != null && model == null
+          ? Anime4KNotice.modelFallback
+          : plan.level.upscale &&
+                output == null &&
+                plan.level.scaleLimit(plan.input, settings) > 1
+          ? Anime4KNotice.restoreOnly
+          : null,
     );
     final target = output ?? plan.input;
     logger.info(
       '[Anime4K] ${plan.level.name}/${plan.artCnn ? 'ArtCNN' : plan.content.name} '
-      'cfl=${plan.cfl} finish=${plan.finish.name} '
+      'cfl=${plan.cfl} finish=${plan.finish.name} factor=${plan.neuralScale} '
+      'temporal=${plan.restoration?.temporal} model=${model?.name} '
       '${plan.input.width}x${plan.input.height} -> ${target.width}x${target.height}',
     );
   }
@@ -508,13 +688,15 @@ class _Session {
     _sampledInput = null;
     _playback.reset();
     try {
+      await _filters.clear();
       if (_installed != null && await _read(_key) == _installed && !_stopped) {
         await native.setProperty(_key, '', waitForInitialization: false);
       }
     } finally {
       _installed = null;
       await _options.restore();
-      if (previous?.output != null && !_stopped &&
+      if (previous?.output != null &&
+          !_stopped &&
           (native.state.videoParams.dw ?? 0) > 0 &&
           (native.state.videoParams.dh ?? 0) > 0) {
         await video.setSize();
@@ -545,7 +727,10 @@ class _Session {
     await _params.cancel();
     await _checks.cancel();
     await _pending;
-    if (!native.disposed) await _options.restore();
+    if (!native.disposed) {
+      await _filters.clear();
+      await _options.restore();
+    }
     try {
       await _directory?.delete(recursive: true);
     } on FileSystemException {

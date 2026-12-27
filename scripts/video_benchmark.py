@@ -89,6 +89,20 @@ def scores(folder, vmaf):
     return values
 
 
+def embedded(folder, renderer, w, h, shaders):
+    # The desktop application calls mpv_render_context_render without
+    # creating an mpv window. Read the entire private GL surface directly.
+    args = [str(renderer.resolve()), str(folder / 'test.mkv'), str(w), str(h), 'frame.rgb']
+    if shaders:
+        args += [arg[2:] for arg in OPTIONS]
+        args += ['dscale=' + ('spline36' if SECOND[0] in shaders else 'catmull_rom'),
+                 'glsl-shaders=' + os.pathsep.join(str(ASSETS / (s + '.glsl')) for s in shaders)]
+    run(args, folder, env=dict(os.environ, EGL_PLATFORM='surfaceless'))
+    ffmpeg(folder, '-f', 'rawvideo', '-pixel_format', 'rgb24', '-video_size', f'{w}x{h}',
+           '-i', 'frame.rgb', '-frames:v', '1', '-threads', '1', 'result.png')
+    return dict(width=w, height=h)
+
+
 def render(folder, opts, w, h, shaders):
     for file in ['result.png', 'passes.json']:
         (folder / file).unlink(missing_ok=True)
@@ -145,10 +159,13 @@ def main():
     parser.add_argument('--hwdec', choices=['no', 'auto', 'auto-copy'], default='no')
     parser.add_argument('--vram', action='store_true', help='Sample process dedicated memory after timing')
     parser.add_argument('--motion', action='store_true', help='Measure moving video without still-image metrics')
+    parser.add_argument('--libmpv', type=Path, help='Path to the headless render_mpv test executable')
     parser.add_argument('--ultra-sd', action='store_true',
                         help='Compare one and two neural passes at the 320p to 1080p ratio')
     parser.add_argument('--output', type=Path, default=Path('video-results'))
     opts = parser.parse_args()
+    if opts.libmpv and (opts.motion or not opts.ultra_sd or opts.hwdec != 'no'):
+        parser.error('The embedded probe compares static Ultra SD frames with software decoding')
     if opts.seconds < 1 or any(v <= 0 or v % 4 for v in (opts.width, opts.height)):
         parser.error('Use positive sizes divisible by four and at least one second')
     if not opts.motion and shutil.which('vmaf') and max(opts.width, opts.height) < 214:
@@ -156,7 +173,7 @@ def main():
     opts.output.mkdir(parents=True, exist_ok=True)
     vmaf = 'libvmaf ' in ffmpeg(opts.output, '-filters')
     result = dict(mpv=run(['mpv', '--version'], opts.output).splitlines()[0],
-                  input=[opts.width, opts.height], fps=24, motion=opts.motion, vo=opts.vo,
+                  input=[opts.width, opts.height], fps=24, motion=opts.motion, vo='libmpv' if opts.libmpv else opts.vo,
                   software_gl=os.getenv('LIBGL_ALWAYS_SOFTWARE') == '1', rows=[])
     for ratio in ([1080 / 320] if opts.ultra_sd else [1.5, 2]):
         w, h = 2 * round(opts.width * ratio / 2), 2 * round(opts.height * ratio / 2)
@@ -169,7 +186,8 @@ def main():
                         (finish, BASE + [finish]), ('detalle', CFL + BASE + [finish]),
                         ('artcnn', ['ArtCNN_C4F16'])]
             for label, shaders in (SD if opts.ultra_sd else profiles):
-                row = render(folder, opts, w, h, shaders)
+                row = (embedded(folder, opts.libmpv, w, h, shaders) if opts.libmpv else
+                       render(folder, opts, w, h, shaders))
                 shutil.copyfile(folder / 'result.png', opts.output / f'{w}-{label}.png')
                 if not opts.motion:
                     row.update(scores(folder, vmaf))
@@ -180,6 +198,10 @@ def main():
                 print(w, label, {k: row.get(k) for k in ['ssim', 'psnr_db', 'vmaf', 'cambi',
                       'render_ms_median', 'render_ms_p95', 'drops', 'avsync_max_s', 'vram_mib']}, flush=True)
                 result['rows'].append(row)
+            if opts.ultra_sd and not opts.motion:
+                images = {(opts.output / f'{w}-{label}.png').read_bytes() for label, _ in SD}
+                if len(images) != len(SD):
+                    raise RuntimeError('Two different shader chains produced identical pixels')
     (opts.output / 'metrics.json').write_text(json.dumps(result, indent=2), encoding='utf8')
 
 

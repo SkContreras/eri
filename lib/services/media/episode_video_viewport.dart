@@ -8,6 +8,20 @@ class EpisodeViewport {
   Size? _screen;
   BoxFit _fit = BoxFit.contain;
   VoidCallback? onChanged;
+  VoidCallback? onCompare;
+  final comparison = ValueNotifier<({bool original, String effect})?>(null);
+  bool get showingOriginal => comparison.value?.original ?? false;
+
+  void compare() {
+    final current = comparison.value;
+    if (current == null || onCompare == null) return;
+    comparison.value = (original: !current.original, effect: current.effect);
+    onCompare!();
+  }
+
+  void setEffect(String name) {
+    comparison.value = (original: showingOriginal, effect: name);
+  }
 
   bool get ready => _pixels != null;
 

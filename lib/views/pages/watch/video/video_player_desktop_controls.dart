@@ -1,4 +1,5 @@
 import 'server_choice_panel.dart';
+import 'package:jiruhub/views/widgets/watch/restoration_comparison.dart';
 import 'package:flutter/material.dart' as material;
 import 'dart:async';
 import 'package:jiruhub/services/media/episode_engines.dart';
@@ -389,6 +390,7 @@ class _HeaderState extends State<_Header> {
                   widget.controller.showComments.toggle();
                 },
               ),
+            RestorationComparison(viewport: widget.controller.episodeViewport),
             ViewerButton(controller: widget.controller),
             if (widget.controller.partySupported)
               WatchPartyButton(session: widget.controller.watchParty),
