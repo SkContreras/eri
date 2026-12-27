@@ -67,8 +67,21 @@ VideoController createEpisodeVideoController(
       hwdec: hwdec,
     ),
   );
-  // Do not initialize Anime4K, probe adapters or allocate shader resources.
-  if (protected) return video;
+  // Explain the temporary block without initializing shaders or GPU probes.
+  if (protected) {
+    if (onAnime4KNotice != null &&
+        EpisodeAnime4K.fromSetting(
+          JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
+        ) != EpisodeAnime4K.off) {
+      final platform = player.platform;
+      video.waitUntilFirstFrameRendered.then((_) {
+        if (platform is NativePlayer && !platform.disposed) {
+          onAnime4KNotice(Anime4KNotice.vanguard);
+        }
+      }).ignore();
+    }
+    return video;
+  }
   final native = player.platform;
   if (native is NativePlayer) {
     final preset = EpisodeAnime4K.fromSetting(

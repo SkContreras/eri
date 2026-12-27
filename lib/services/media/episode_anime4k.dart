@@ -29,6 +29,10 @@ enum Anime4KNotice {
     'Anime4K inactivo · Sin aceleración de vídeo',
     'Anime4K inactive · No video acceleration',
   ),
+  vanguard(
+    'Anime4K en pausa por compatibilidad con Vanguard',
+    'Anime4K paused for Vanguard compatibility',
+  ),
   reduced(
     'Anime4K · Calidad ajustada para mantener la fluidez',
     'Anime4K · Quality adjusted for smoother playback',
@@ -240,6 +244,12 @@ class _Session {
     return files.join(_separator);
   }
 
+  // mpv accepts the platform path separator but some builds serialize the
+  // same ordered list with commas. Only convert our own known separators:
+  // commas inside the temporary directory are valid filename characters.
+  bool _matchesShaders(String actual, String expected) =>
+      actual == expected || actual == expected.replaceAll(_separator, ',');
+
   Future<double?> _number(String key) async {
     if (_stopped) return null;
     try {
@@ -439,7 +449,7 @@ class _Session {
     if (_stale(params)) return;
     final current = await _read(_key);
     if (_stale(params)) return;
-    if (current != (_installed ?? '')) {
+    if (!_matchesShaders(current, _installed ?? '')) {
       return _disable('existing shader chain');
     }
     final refreshOptions = _reconcile ||
@@ -456,10 +466,11 @@ class _Session {
         return _withoutDetail('shader list unavailable');
       }
       if (_stopped) return;
+      final previousChain = _installed;
       _installed = chain;
-      if (await _read(_key) != chain) {
+      if (!_matchesShaders(await _read(_key), chain)) {
         // The setter can silently reject a filter list and keep the old one.
-        _installed = current.isEmpty ? null : current;
+        _installed = previousChain;
         if (plan.enhanced) return _withoutDetail('shader list rejected');
         return _disable('shader list rejected');
       }
@@ -508,7 +519,10 @@ class _Session {
     _sampledInput = null;
     _playback.reset();
     try {
-      if (_installed != null && await _read(_key) == _installed && !_stopped) {
+      final installed = _installed;
+      if (installed != null &&
+          _matchesShaders(await _read(_key), installed) &&
+          !_stopped) {
         await native.setProperty(_key, '', waitForInitialization: false);
       }
     } finally {

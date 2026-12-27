@@ -40,6 +40,7 @@ class _Player extends Fake implements NativePlayer {
   String drops = '0';
   String sync = '';
   bool reject = false;
+  bool commaReadback = false;
   final props = <String, String>{};
   final writes = <String>[];
   final reads = <String>[];
@@ -54,7 +55,9 @@ class _Player extends Fake implements NativePlayer {
     reads.add(key);
     if (props.containsKey(key)) return props[key]!;
     return switch (key) {
-      'glsl-shaders' => shaders,
+      'glsl-shaders' => commaReadback
+          ? shaders.replaceAll(Platform.isWindows ? ';' : ':', ',')
+          : shaders,
       'hwdec-current' => decoder,
       'frame-drop-count' => drops,
       'avsync' => sync,
@@ -265,6 +268,61 @@ void main() {
     expect(video.sizes, [(3840, 2160)]);
     expect(player.shaders, shaders);
     expect(notices, isEmpty);
+  });
+
+  test('mpv comma readback survives window to fullscreen and reset', () async {
+    player.commaReadback = true;
+    player.data.change(hd);
+    display = const Size(878, 494);
+    await apply(EpisodeAnime4K.high);
+    expect(notices, [Anime4KNotice.restoreOnly]);
+    expect(player.shaders, endsWith('Restore_CNN_Soft_M.glsl'));
+    expect(video.sizes, isEmpty);
+    display = const Size(1920, 1080);
+    final next = video.changes.stream.first;
+    await sample(2, 0);
+    expect(await next.timeout(const Duration(seconds: 3)), (1920, 1080));
+    expect(player.shaders, endsWith('Upscale_CNN_x2_M.glsl'));
+    expect(notices, isNot(contains(Anime4KNotice.unavailable)));
+    await sample(4, 0);
+    expect(player.writes.where((k) => k == 'glsl-shaders'), hasLength(2));
+    player.decoder = 'no';
+    await sample(6, 0);
+    expect(player.shaders, isEmpty);
+    expect(video.sizes.last, (null, null));
+  });
+
+  test('comma readback retains the full 1080p to 4K chain', () async {
+    player.commaReadback = true;
+    await apply(EpisodeAnime4K.high);
+    expect(video.sizes, [(3840, 2160)]);
+    expect(notices, isEmpty);
+    expect(player.shaders, endsWith('Upscale_CNN_x2_M.glsl'));
+    final original = player.shaders;
+    player.reject = true;
+    display = const Size(1920, 1080);
+    player.onShaderWrite = () => player.reject = false;
+    await sample(2, 0);
+    await pumpEventQueue();
+    expect(original, isNotEmpty);
+    expect(notices, contains(Anime4KNotice.unavailable));
+    expect(player.shaders, isEmpty);
+  });
+
+  test('reordered comma lists are foreign and must never be cleared', () async {
+    player.commaReadback = true;
+    await apply(EpisodeAnime4K.high);
+    final reversed = player.shaders
+        .split(Platform.isWindows ? ';' : ':')
+        .reversed
+        .join(',');
+    player.shaders = reversed;
+    display = const Size(1920, 1080);
+    await sample(2, 0);
+    await pumpEventQueue();
+    expect(notices, contains(Anime4KNotice.unavailable));
+    expect(player.shaders, reversed);
+    expect(player.writes.where((k) => k == 'glsl-shaders'), hasLength(1));
   });
 
   test('Light restores without changing the texture size', () async {
