@@ -29,6 +29,7 @@ import 'package:jiruhub/data/services/detail_work_navigation.dart';
 import 'package:jiruhub/data/services/detail_trailer.dart';
 import 'package:jiruhub/views/widgets/detail/detail_trailer_preview.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/music_library.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
@@ -174,6 +175,9 @@ class _PendingPosterState extends State<_PendingPoster> {
 }
 
 class _DetailPageState extends State<DetailPage> {
+  void _compatibilityChanged() {
+    if (mounted) setState(() {});
+  }
   static int _nextControllerId = 0;
   late DetailPageController c;
   MainController? _shell;
@@ -810,6 +814,7 @@ class _DetailPageState extends State<DetailPage> {
   @override
   void initState() {
     super.initState();
+    VanguardGuard.shared.addListener(_compatibilityChanged);
     if (!Platform.isAndroid && Get.isRegistered<MainController>()) {
       _shell = Get.find<MainController>();
     }
@@ -915,6 +920,7 @@ class _DetailPageState extends State<DetailPage> {
 
   @override
   void dispose() {
+    VanguardGuard.shared.removeListener(_compatibilityChanged);
     for (final worker in _mobileMusicIdentityWorkers) {
       worker.dispose();
     }

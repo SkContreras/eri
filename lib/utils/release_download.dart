@@ -16,6 +16,7 @@ Future<File> downloadReleaseAsset({
   required String name,
   required Directory directory,
   required void Function(int, int) progress,
+  CancelToken? cancelToken,
 }) async {
   String url(String asset) => Uri(
     scheme: 'https',
@@ -31,7 +32,7 @@ Future<File> downloadReleaseAsset({
     ),
   );
   try {
-    await http.download(url('$name.sha256'), manifest.path);
+    await http.download(url('$name.sha256'), manifest.path, cancelToken: cancelToken);
     if (await manifest.length() > 1024) {
       throw const FormatException('Checksum inválido');
     }
@@ -40,7 +41,8 @@ Future<File> downloadReleaseAsset({
     if (match == null || match.group(2) != name) {
       throw const FormatException('Checksum inválido');
     }
-    await http.download(url(name), asset.path, onReceiveProgress: progress);
+    await http.download(url(name), asset.path,
+        onReceiveProgress: progress, cancelToken: cancelToken);
     final digest = await sha256.bind(asset.openRead()).first;
     if (digest.toString() != match.group(1)!.toLowerCase()) {
       throw StateError('La descarga no coincide con SHA-256');

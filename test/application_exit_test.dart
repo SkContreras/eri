@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:flutter/widgets.dart';
+import 'package:dio/dio.dart' show CancelToken;
+import 'package:jiruhub/services/windows_vanguard.dart';
+import 'package:jiruhub/utils/windows_updater.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/main.dart' as application;
 import 'package:jiruhub/utils/linux_updater.dart';
@@ -28,6 +31,59 @@ void main() {
   setUp(() {
     binding.exitRequests.clear();
     binding.onExitRequest = null;
+  });
+
+  test('Vanguard blocks an update before shutdown', () async {
+    final guard = VanguardGuard(() => VanguardState.active)..start();
+    addTearDown(guard.dispose);
+    var started = false;
+    await expectLater(WindowsUpdater.finishInstallation(() async {
+      started = true;
+    }, guard: guard, token: CancelToken()), throwsStateError);
+    expect(started, isFalse);
+    expect(binding.exitRequests, isEmpty);
+  });
+
+  test('a cancelled download stays blocked if the service stops again', () async {
+    final guard = VanguardGuard(() => VanguardState.inactive)..start();
+    addTearDown(guard.dispose);
+    await expectLater(WindowsUpdater.finishInstallation(() async {
+      fail('installer should not start');
+    }, guard: guard, token: CancelToken()..cancel()), throwsStateError);
+    expect(binding.exitRequests, isEmpty);
+  });
+
+  test('Vanguard starting during cleanup prevents installer launch', () async {
+    var state = VanguardState.inactive;
+    final guard = VanguardGuard(() => state)..start();
+    addTearDown(guard.dispose);
+    final listener = AppLifecycleListener(onExitRequested: () async {
+      state = VanguardState.active;
+      return AppExitResponse.exit;
+    });
+    addTearDown(listener.dispose);
+    var started = false;
+    await expectLater(WindowsUpdater.finishInstallation(() async {
+      started = true;
+    }, guard: guard, token: CancelToken()), throwsStateError);
+    expect(started, isFalse);
+    expect(binding.exitRequests, [(type: AppExitType.required, exitCode: 0)]);
+  });
+
+  test('Windows launches once after clean shutdown with Vanguard stopped', () async {
+    final guard = VanguardGuard(() => VanguardState.inactive)..start();
+    addTearDown(guard.dispose);
+    final events = <String>[];
+    final listener = AppLifecycleListener(onExitRequested: () async {
+      events.add('cleanup');
+      return AppExitResponse.exit;
+    });
+    addTearDown(listener.dispose);
+    binding.onExitRequest = () => events.add('exit');
+    await WindowsUpdater.finishInstallation(() async {
+      events.add('launch');
+    }, guard: guard, token: CancelToken());
+    expect(events, ['cleanup', 'launch', 'exit']);
   });
 
   test('--version prints metadata and requests native engine exit', () async {

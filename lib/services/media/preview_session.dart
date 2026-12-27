@@ -1,4 +1,5 @@
 import 'package:jiruhub/services/media/preview_recovery.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/widgets.dart';
@@ -20,6 +21,7 @@ typedef PreviewSessionFactory = FutureOr<PreviewSession?> Function(TrailerSource
 // A validation build must explicitly provide its installed desktop identity.
 const _applicationId = String.fromEnvironment('SAMEERI_YOUTUBE_APP_ID');
 bool get embeddedYouTubeAvailable =>
+    !VanguardGuard.shared.protected &&
     !PreviewRecovery.shared.safeMode && (Platform.isLinux || Platform.isWindows) &&
     _applicationId == 'com.skcontreras.sameeri';
 

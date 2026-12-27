@@ -78,6 +78,16 @@ class ReleaseTests(unittest.TestCase):
             api.assert_called_once()
             self.assertIn("draft=true", api.call_args.args)
 
+    def test_notes_only_appear_in_matching_draft(self):
+        from unittest.mock import patch
+        with patch.object(release, "api") as api:
+            for version in ("0.1.27", "0.1.26"):
+                release.create_draft("owner/repo", "v" + version, "a" * 40, version)
+                body, = (arg for arg in api.call_args.args if arg.startswith("body="))
+                self.assertIn("SHA-256", body)
+                self.assertEqual("Riot Vanguard" in body, version == "0.1.27")
+                self.assertIn("generate_release_notes=true", api.call_args.args)
+
     def test_draft_identity_and_commit_are_required(self):
         draft = {"id": 123, "draft": True, "prerelease": False,
                  "tag_name": "v0.1.12", "target_commitish": "a" * 40, "assets": []}

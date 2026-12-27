@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:jiruhub/views/widgets/compatible_video.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:jiruhub/services/media/episode_video_controller.dart';
@@ -85,7 +86,8 @@ Future<void> openDownloadedEpisode(BuildContext context, DownloadEntry entry,
   }
   try {
     await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
-      builder: (_) => _OfflineEpisodePlayer(entry: entry, local: local)));
+      builder: (_) => CompatibleVideo(
+        child: _OfflineEpisodePlayer(entry: entry, local: local))));
   } catch (_) {
     manager.close(entry.id);
   }

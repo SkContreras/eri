@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:webview_core/webview_core.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/home_trailer_audio.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -121,7 +122,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
         profile.previewLimit > const Duration(seconds: 30)))) {
       throw const TrailerError(TrailerErrorKind.unsupported);
     }
-    if (PreviewRecovery.shared.safeMode ||
+    if (VanguardGuard.shared.blockNow || PreviewRecovery.shared.safeMode ||
         !PreviewCircuitBreaker.shared.allows(TrailerSource.youtube)) {
       throw const TrailerError(TrailerErrorKind.circuitOpen);
     }
@@ -135,6 +136,9 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       throw const TrailerError(TrailerErrorKind.unavailable);
     }
     final html = template.replaceFirst(marker, nonce);
+    if (VanguardGuard.shared.blockNow) {
+      throw const TrailerError(TrailerErrorKind.circuitOpen);
+    }
     final controller = _PreviewWebViewController();
     final host = WebViewCoreYouTubeHost._(controller, origin,
       profile.previewLimit.inMilliseconds, nonce, html, music);
@@ -176,6 +180,9 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       await controller.addJavaScriptChannel(_channel,
         onMessageReceived: (message) => host._receive(message.message));
       PreviewDiagnostics.trace(PreviewTraceStage.channelRegistered);
+      if (VanguardGuard.shared.blockNow) {
+        throw const TrailerError(TrailerErrorKind.circuitOpen);
+      }
       return host;
     } catch (_) {
       PreviewDiagnostics.trace(PreviewTraceStage.nativePrepareFailed);

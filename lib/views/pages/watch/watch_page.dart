@@ -6,6 +6,7 @@ import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/views/pages/watch/reader/comic/comic_reader.dart';
 import 'package:jiruhub/views/pages/watch/reader/novel/novel_reader.dart';
 import 'package:jiruhub/views/pages/watch/video/video_player.dart';
+import 'package:jiruhub/views/widgets/compatible_video.dart';
 import 'package:jiruhub/utils/extension.dart';
 
 class WatchPage extends StatelessWidget {
@@ -48,7 +49,7 @@ class WatchPage extends StatelessWidget {
     if(runtime==null)return const Scaffold(body:Center(child:Text('Source unavailable')));
     switch (runtime.extension.type) {
       case ExtensionType.bangumi:
-        return VideoPlayer(
+        return CompatibleVideo(child: VideoPlayer(
           discordEpisodeFor: discordEpisodeFor,
           episodeContext: episodeContext,
           title: title,
@@ -62,7 +63,7 @@ class WatchPage extends StatelessWidget {
           anilistID: anilistID,
           canonicalKeys:canonicalKeys,canonicalEditions:canonicalEditions,playbackWindow:playbackWindow,
           prepared:prepared,preparedManifest:preparedManifest,extractionMs:extractionMs,sourceMode:sourceMode,recoverableKeys:recoverableKeys,
-        );
+        ));
       case ExtensionType.manga:
         return ComicReader(
           title: title,

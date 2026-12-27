@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
@@ -35,7 +36,9 @@ VideoController createEpisodeVideoController(
   void Function(Anime4KNotice)? onAnime4KNotice,
 }) {
   if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
+  final protected = VanguardGuard.shared.blockNow;
   final mode = resolveEpisodeRenderMode(
+    requireSoftware: protected,
     saved: JiruHubStorage.getSetting(SettingKey.episodeRenderMode),
     environment: Platform.environment,
   );
@@ -60,6 +63,8 @@ VideoController createEpisodeVideoController(
       hwdec: hwdec,
     ),
   );
+  // Do not initialize Anime4K, probe adapters or allocate shader resources.
+  if (protected) return video;
   final native = player.platform;
   if (native is NativePlayer) {
     final preset = EpisodeAnime4K.fromSetting(

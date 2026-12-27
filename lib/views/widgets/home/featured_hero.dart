@@ -27,6 +27,7 @@ import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/preview_recovery.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'youtube_preview_view.dart';
 import 'youtube_preview_layout.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
@@ -391,6 +392,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     _foreground = _canCheckWindow(WidgetsBinding.instance.lifecycleState);
     _mediaController.addListener(_mediaChanged);
     PlaybackIsolation.shared.addListener(_episodeReservationChanged);
+    VanguardGuard.shared.addListener(_compatibilityChanged);
     _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 550), value: 1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _updatePalette();
@@ -493,7 +495,20 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  void _compatibilityChanged() {
+    if (!mounted) return;
+    _previewKey = null;
+    _manualPreview = false;
+    _syncPreview();
+    setState(() {});
+  }
+
   void _syncPreview() {
+    if (VanguardGuard.shared.protected) {
+      // Cancel pending provider lookups and retire retained surfaces too.
+      _mediaController.suspend();
+      return;
+    }
     // Keep a paused, safe native session in place. Visibility/lifecycle
     // loss still releases it and prevents background audio.
     if (_scrollPaused && _geometryFits && _previewVisible && !PlaybackIsolation.shared.episodeReserved &&
@@ -517,6 +532,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   static const _previewPermissionRequired = 'Los avances están desactivados.';
 
   String? _previewUnavailable(Featured item) {
+    if (VanguardGuard.shared.protected) {
+      return 'Avances integrados pausados por compatibilidad con Vanguard.';
+    }
     if (!widget.profile.autoplay) return 'El perfil de rendimiento desactiva los avances.';
     if (PlaybackIsolation.shared.episodeReserved) return 'Hay otra reproducción activa.';
     if (!_visible) return 'El avance no está en la pantalla activa.';
@@ -595,6 +613,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     if (_desktop) windowManager.removeListener(this);
     WidgetsBinding.instance.removeObserver(this);
     PlaybackIsolation.shared.removeListener(_episodeReservationChanged);
+    VanguardGuard.shared.removeListener(_compatibilityChanged);
     _mediaController.removeListener(_mediaChanged);
     if (widget.mediaController == null) _mediaController.dispose();
     else _mediaController.suspend();

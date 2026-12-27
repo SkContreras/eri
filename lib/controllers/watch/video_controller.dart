@@ -56,6 +56,7 @@ import 'package:jiruhub/services/media/episode_media_info.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
 import 'package:jiruhub/services/media/episode_video_controller.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'package:jiruhub/services/media/torrent_lease.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
@@ -474,16 +475,19 @@ class VideoPlayerController extends GetxController {
   bool _canRetryNative = false;
   Uri? get webPage => episodePage(browserPlaybackUrl.value);
   bool get canTryNative => watchData != null && _nativeStream(watchData!);
-  bool get canTryWeb => !segmented && engines.sessions != EpisodeSessionMode.disabled &&
+  bool get canTryWeb => !VanguardGuard.shared.protected &&
+      !segmented && engines.sessions != EpisodeSessionMode.disabled &&
       webPage != null && EpisodeEngines.supported;
   String? get pageFallback => watchData?.type == ExtensionWatchBangumiType.browser
       ? watchData?.url : _episodeBrowserFallback;
-  bool get canSwitchToWeb => !segmented && EpisodeEngines.supported &&
+  bool get canSwitchToWeb => !VanguardGuard.shared.protected &&
+      !segmented && EpisodeEngines.supported &&
       engines.sessions != EpisodeSessionMode.disabled && episodePage(pageFallback) != null;
 
   Future<void> startWeb() async {
     final page = webPage;
-    if (_closing || page == null || !canTryWeb || !playbackLease.isActive) return;
+    if (_closing || page == null || !canTryWeb || !playbackLease.isActive ||
+        VanguardGuard.shared.blockNow) return;
     await web.open(page, engines.profile, engines.sessions);
   }
 
@@ -1479,9 +1483,13 @@ class VideoPlayerController extends GetxController {
       final validPage = episodePage(page);
       final delivery = EpisodePlaybackOptions.delivery(watchData!);
       final direct = delivery == EpisodeDelivery.direct || delivery == EpisodeDelivery.alternatives;
-      final engine = engines.choose(direct: direct, webPage: validPage != null,
+      final selectedEngine = engines.choose(direct: direct, webPage: validPage != null,
           segmented: segmented, last: engines.recent(validPage, currentServerName.value),
           override: _party?.active==true&&direct?EpisodeEngine.native:requested);
+      // Prefer the CPU-capable native path over an embedded web player when
+      // both are available. Keep an explicit external-browser choice intact.
+      final engine = direct && selectedEngine == EpisodeEngine.web &&
+          VanguardGuard.shared.blockNow ? EpisodeEngine.native : selectedEngine;
       final tryMirrors = webOnly && automatic && availableServers.isNotEmpty &&
           (engines.preferred == EpisodeEngine.auto || engines.preferred == EpisodeEngine.native);
       if (tryMirrors) _episodeBrowserFallback ??= page;

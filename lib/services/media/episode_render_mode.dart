@@ -27,12 +27,14 @@ enum EpisodeRenderMode {
   }
 }
 
-/// Explicit diagnostic override, then the old software flag, then settings.
+/// Compatibility takes precedence over both diagnostics and saved settings.
 /// Invalid overrides do not replace a valid persisted preference.
 EpisodeRenderMode resolveEpisodeRenderMode({
   required Object? saved,
   Map<String, String> environment = const {},
+  bool requireSoftware = false,
 }) {
+  if (requireSoftware) return EpisodeRenderMode.software;
   final override = environment['SAMEERI_EPISODE_RENDER_MODE'];
   for (final mode in EpisodeRenderMode.values) {
     if (mode.name == override) return mode;

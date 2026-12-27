@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:jiruhub/models/preview_event.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -72,8 +73,10 @@ class MediaKitMusicBackend
     if (video) {
       final controller = VideoController(
         _player,
-        configuration: const VideoControllerConfiguration(
+        configuration: VideoControllerConfiguration(
           enableHardwareAcceleration: false,
+          // A software surface alone does not disable hardware decoding.
+          hwdec: VanguardGuard.shared.blockNow ? 'no' : null,
         ),
       );
       _surface = Video(controller: controller, controls: null);

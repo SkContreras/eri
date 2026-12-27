@@ -1,4 +1,5 @@
 import 'package:jiruhub/services/media/preview_recovery.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/services/accounts/account_preferences.dart';
 import 'package:jiruhub/services/accounts/account_library.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
@@ -104,6 +105,7 @@ void main(List<String> args) async {
 
     // Paint a real first frame before potentially slow initialization.
     runApp(const _StartupScreen());
+    if (Platform.isWindows) VanguardGuard.shared.start();
     unawaited(LinuxLinks.migrate());
     try {
     // Metadata, the window channel and profile files are independent.
@@ -311,6 +313,7 @@ class _MainAppState extends State<MainApp> {
     _resources = AppResources(widget.budget)..start();
     c = Get.put(ApplicationController());
     _logLifecycle = AppLifecycleListener(
+      onResume: VanguardGuard.shared.refresh,
       onPause: _flushPending,
       onDetach: _flushPending,
       onExitRequested: _requestExit,
@@ -324,6 +327,7 @@ class _MainAppState extends State<MainApp> {
 
   @override
   void dispose() {
+    VanguardGuard.shared.stop();
     AccountLibrary.shared.stop();
     AccountPreferences.shared.stop();
     Community.shared.stop();

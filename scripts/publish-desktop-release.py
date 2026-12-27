@@ -193,12 +193,16 @@ def validate_draft(draft, tag, sha, assets):
 
 def create_draft(repo, tag, sha, version):
     # POST returns the authoritative release ID even if listing is not yet consistent.
+    body = ("Paquetes verificados para Linux x86-64 y Windows x64. "
+            "La actualización conserva el perfil. Cada descarga incluye su SHA-256.")
+    notes = Path(__file__).resolve().parents[1] / "docs" / "releases" / f"{tag}.md"
+    if notes.is_file():
+        body += "\n\n" + notes.read_text(encoding="utf-8").strip()
     return api(repo, "releases", "-X", "POST", "-f", "tag_name=" + tag,
                "-f", "target_commitish=" + sha, "-f", "name=Sameeri " + version,
                "-F", "draft=true", "-F", "prerelease=false",
                "-F", "generate_release_notes=true",
-               "-f", "body=Paquetes verificados para Linux x86-64 y Windows x64. "
-               "La actualización conserva el perfil. Cada descarga incluye su SHA-256.")
+               "-f", "body=" + body)
 
 
 def upload_assets(repo, draft, assets):

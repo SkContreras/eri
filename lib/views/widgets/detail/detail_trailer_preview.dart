@@ -7,6 +7,7 @@ import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/preview_recovery.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/services/media/preview_circuit_breaker.dart';
 import 'package:jiruhub/views/widgets/home/preview_visibility.dart';
 import 'package:jiruhub/views/widgets/home/preview_visibility_observer.dart';
@@ -42,6 +43,7 @@ class _DetailTrailerPreviewState extends State<DetailTrailerPreview> with Widget
     WidgetsBinding.instance.addObserver(this);
     widget.scroll.addListener(_visibility.request);
     _player.addListener(_visibility.request);
+    VanguardGuard.shared.addListener(_check);
   }
 
   @override
@@ -67,7 +69,7 @@ class _DetailTrailerPreviewState extends State<DetailTrailerPreview> with Widget
     final state = WidgetsBinding.instance.lifecycleState;
     return mounted && _active && (state == null || state == AppLifecycleState.resumed) &&
         widget.profile.autoplay && widget.allowed() &&
-        !PreviewRecovery.shared.safeMode &&
+        !VanguardGuard.shared.protected && !PreviewRecovery.shared.safeMode &&
         PreviewCircuitBreaker.shared.allows(TrailerSource.youtube) &&
         !PlaybackIsolation.shared.episodeReserved &&
         PreviewVisibility.check(_bounds.currentContext, youtube: true);
@@ -130,6 +132,7 @@ class _DetailTrailerPreviewState extends State<DetailTrailerPreview> with Widget
   void dispose() {
     widget.scroll.removeListener(_visibility.request);
     WidgetsBinding.instance.removeObserver(this);
+    VanguardGuard.shared.removeListener(_check);
     _player.removeListener(_visibility.request);
     _visibility.dispose();
     _stop();

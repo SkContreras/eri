@@ -7,6 +7,7 @@ import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
 import 'package:jiruhub/services/media/music_playback.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 
 export 'package:jiruhub/services/media/music_playback.dart'
     show
@@ -32,8 +33,7 @@ class MusicController extends ChangeNotifier {
   }) : _createPlayer =
            createSource ??
            (createPlayer == null ? createMusicPlayer : (_) => createPlayer()),
-       _allowYouTube =
-           allowYouTube ?? (preferVideo && embeddedYouTubeAvailable),
+       _youtubeOverride = allowYouTube,
        _isolation = isolation ?? PlaybackIsolation.shared,
        _enabled = enabled {
     _shutdownRegistration = _isolation.shutdown.register(
@@ -41,10 +41,24 @@ class MusicController extends ChangeNotifier {
       close: _close,
     );
     _isolation.addListener(_episodeChanged);
+    VanguardGuard.shared.addListener(_compatibilityChanged);
   }
 
   final MusicSourceFactory _createPlayer;
-  final bool preferVideo, _allowYouTube;
+  final bool preferVideo;
+  final bool? _youtubeOverride;
+  bool get _allowYouTube => !VanguardGuard.shared.protected &&
+      (_youtubeOverride ?? (preferVideo && embeddedYouTubeAvailable));
+
+  void _compatibilityChanged() {
+    if (_disposed) return;
+    if (VanguardGuard.shared.protected &&
+        (_source == MusicSource.youtube || _source == MusicSource.video)) {
+      unawaited(stop());
+    } else {
+      notifyListeners();
+    }
+  }
   bool _youtubeSurfaceFits = true;
   bool _floating = false, _audioOnly = false;
 
@@ -656,6 +670,7 @@ class MusicController extends ChangeNotifier {
     _disposed = true;
     _enabled = false;
     _isolation.removeListener(_episodeChanged);
+    VanguardGuard.shared.removeListener(_compatibilityChanged);
     // The queued stop also waits for a pending creation or open. Those paths
     // see the invalidated generation and dispose their result without playing.
     return _stop().then((_) {

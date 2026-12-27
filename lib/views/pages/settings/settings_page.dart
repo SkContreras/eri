@@ -1,4 +1,5 @@
 import 'package:jiruhub/services/media/preview_recovery.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/edition.dart';
 import 'appearance_settings.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
@@ -99,8 +100,27 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    VanguardGuard.shared.addListener(_compatibilityChanged);
     c=Get.isRegistered<SettingsController>()?Get.find<SettingsController>():Get.put(SettingsController(),permanent:true);
   }
+
+  void _compatibilityChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    VanguardGuard.shared.removeListener(_compatibilityChanged);
+    super.dispose();
+  }
+
+  Widget _compatibilityNotice() => Padding(
+    padding: const EdgeInsets.all(12),
+    child: Text(_t(
+      'Compatibilidad con Vanguard activa. El vídeo se reproduce por CPU. Los avances, el vídeo web integrado, Anime4K y las actualizaciones de Sameeri están en pausa. Se conservan tus preferencias.',
+      'Vanguard compatibility is active. Video uses the CPU. Previews, embedded web video, Anime4K and Sameeri updates are paused. Your preferences are preserved.',
+    )),
+  );
 
   Future<void> _saveTmdbCredential(String input) async {
     final value = input.trim();
@@ -655,6 +675,7 @@ class _SettingsPageState extends State<SettingsPage> {
     title: _t('Motor de vídeo', 'Video engine'),
     content: Column(
       children: [
+        if (VanguardGuard.shared.protected) _compatibilityNotice(),
         if (Platform.isLinux || Platform.isWindows)
           SettingsRadiosTile<String>(
             title:
@@ -1303,6 +1324,7 @@ class _SettingsPageState extends State<SettingsPage> {
       fullPreview:_setting(SettingKey.homeFullPreview,false));
     return SettingsSection(icon:Icons.ondemand_video,title:_t('Avances de vídeo','Video previews'),
       content:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if (VanguardGuard.shared.protected) _compatibilityNotice(),
         if (PreviewRecovery.shared.safeMode)
           Padding(padding: const EdgeInsets.all(12), child: Text(_t(
             'Modo seguro. YouTube integrado está pausado durante esta sesión. Cierra Sameeri normalmente y vuelve a abrirlo para recuperar tus ajustes.',
@@ -1581,6 +1603,8 @@ class _SettingsPageState extends State<SettingsPage> {
               'Microsoft Store manages updates for Eri.',
             ),
           )
+        : VanguardGuard.shared.protected
+        ? _compatibilityNotice()
         : Column(
             children: [
               SettingsSwitchTile(

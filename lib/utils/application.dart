@@ -4,7 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
-import 'package:dio/dio.dart' show DioException;
+import 'package:dio/dio.dart' show CancelToken, DioException;
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/request.dart';
 import 'package:jiruhub/utils/linux_updater.dart';
@@ -69,8 +70,24 @@ class ApplicationUtils {
   static Future<void> checkUpdate(BuildContext context,
       {bool showSnackbar = false}) async {
     if (WindowsUpdater.packaged) return;
+    final guard = VanguardGuard.shared;
+    final token = CancelToken();
+    bool paused({required bool notify}) {
+      if (!guard.blockNow && !token.isCancelled) return false;
+      if (notify && context.mounted) {
+        showPlatformSnackbar(context: context, title: 'Sameeri',
+            content: WindowsUpdater.pausedMessage);
+      }
+      return true;
+    }
+    if (paused(notify: showSnackbar)) return;
+    void cancelCheck() {
+      if (guard.protected && !token.isCancelled) token.cancel();
+    }
+    guard.addListener(cancelCheck);
     try {
-      final res = await dio.get<dynamic>(_releaseApi);
+      final res = await dio.get<dynamic>(_releaseApi, cancelToken: token);
+      if (paused(notify: showSnackbar)) return;
       final data = res.data;
       if (data is! Map || data['tag_name'] is! String) {
         throw const FormatException('Invalid release metadata');
@@ -123,6 +140,7 @@ class ApplicationUtils {
           Builder(builder: (dialogContext) => PlatformFilledButton(
             onPressed: () async {
               Navigator.of(dialogContext).pop();
+              if (paused(notify: true)) return;
               if (automatic) {
                 await _installDesktopUpdate(context, tag);
                 return;
@@ -147,6 +165,7 @@ class ApplicationUtils {
         ],
       );
     } on DioException catch (e) {
+      if (paused(notify: showSnackbar)) return;
       if (!context.mounted || !showSnackbar) return;
       showPlatformSnackbar(
         context: context,
@@ -162,6 +181,8 @@ class ApplicationUtils {
         title: 'upgrade.check-update'.i18n,
         content: 'upgrade.error'.i18n,
       );
+    } finally {
+      guard.removeListener(cancelCheck);
     }
   }
   static Future<void> _installDesktopUpdate(BuildContext context, String tag) async {

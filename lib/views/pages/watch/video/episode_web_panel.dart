@@ -1,6 +1,7 @@
 import 'server_choice_panel.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:get/get.dart' show Obx;
 import 'package:jiruhub/views/widgets/extension/web_surface.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
@@ -127,6 +128,9 @@ class _EpisodeWebPanelState extends State<EpisodeWebPanel> {
                         Text(c.error.value.isNotEmpty ? c.error.value : blocked
                             ? (es ? 'La página intentó salir del sitio permitido.' : 'Navigation outside the site was blocked.')
                             : failed ? (es ? 'El reproductor web no respondió.' : 'The web player did not respond.')
+                            : VanguardGuard.shared.protected
+                            ? (es ? 'El vídeo web integrado está en pausa por compatibilidad con Vanguard. Puedes abrir el episodio en el navegador.'
+                                : 'Embedded web video is paused for Vanguard compatibility. You can open the episode in your browser.')
                             : (es ? 'Este episodio necesita una página web.' : 'This episode needs a web page.')),
                         const SizedBox(height: 14),
                         Wrap(spacing: 8, runSpacing: 8, children: [
