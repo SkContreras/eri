@@ -4,6 +4,7 @@ import 'package:hive/hive.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/home_trailer_audio.dart';
+import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
 void main() {
@@ -14,6 +15,37 @@ void main() {
     expect(HomeMediaPreferences.effectiveLimit(HomePerformanceProfile.cinematic, 10), const Duration(seconds:10));
     expect(HomeMediaPreferences.parseSeconds('30'), 0);
     expect(HomeMediaPreferences.parseSeconds(-1), 0);
+  });
+  test('a recovery session keeps saved quality and respects an explicit opt-out', () async {
+    final directory = await Directory.systemTemp.createTemp('desktop-recovery-');
+    Hive.init(directory.path);
+    final marker = File('${directory.path}/.desktop-session');
+    final recovery = PreviewRecovery();
+    final next = PreviewRecovery();
+    try {
+      final settings = await Hive.openBox('settings');
+      await settings.putAll({
+        SettingKey.homeYouTubePreview: true,
+        SettingKey.homePerformanceProfile: 'cinematic',
+        SettingKey.homeAutoplay: true,
+      });
+      await marker.writeAsBytes([1], flush: true);
+      await recovery.begin(marker);
+      expect(recovery.safeMode, isTrue);
+      expect(settings.get(SettingKey.homeYouTubePreview), isTrue);
+      await settings.put(SettingKey.homeYouTubePreview, false);
+      await recovery.cleanExit();
+      await next.begin(marker);
+      expect(next.safeMode, isFalse);
+      expect(settings.get(SettingKey.homeYouTubePreview), isFalse);
+      expect(settings.get(SettingKey.homeAutoplay), isTrue);
+      expect(settings.get(SettingKey.homePerformanceProfile), 'cinematic');
+    } finally {
+      await recovery.cleanExit();
+      await next.cleanExit();
+      await Hive.close();
+      await directory.delete(recursive: true);
+    }
   });
   test('existing Hive settings persist new preferences across reopen', () async {
     final directory = await Directory.systemTemp.createTemp('home-media-settings-');

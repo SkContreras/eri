@@ -1327,9 +1327,11 @@ class _SettingsPageState extends State<SettingsPage> {
             'Applies to Home and anime details. The player remembers your volume.'),
           onChanged:JiruHubStorage.setTrailerSound),
         SettingsSwitchTile(title:_t('Reproductor integrado de YouTube','Embedded YouTube player'),
-          enabled: !PreviewRecovery.shared.safeMode,
+          // Saved permission remains editable without lifting this session's
+          // block. This lets a user opt out before leaving recovery mode.
           buildSubtitle:()=>PreviewRecovery.shared.safeMode
-            ? _t('Pausado temporalmente.', 'Temporarily paused.')
+            ? _t('Este permiso se aplicará al volver a abrir Sameeri. Desactívalo para mantener los avances integrados apagados.',
+              'This permission applies on the next normal start. Turn it off to keep embedded trailers disabled.')
             : embeddedYouTubeAvailable?_t('Permitir conexiones con YouTube para avances integrados.','Allow YouTube connections for embedded previews.'):
             _t('El permiso se guarda, pero la integración nativa no está disponible en esta configuración.','Permission is saved, but native integration is unavailable in this configuration.'),
           buildValue:()=>_setting(SettingKey.homeYouTubePreview,false),
