@@ -2700,7 +2700,15 @@ class NativePlayer extends PlatformPlayer {
     final parser = URIParser(uri);
     switch (parser.type) {
       case URIType.file:
-        return addPrefix(parser.file!.path);
+        final path = parser.file!.path;
+        // FFmpeg treats the '?' of a Windows extended path as the query
+        // delimiter when resolving relative HLS segments. For file-only
+        // playback pass the local playlist path directly to loadfile.
+        if (_localOnly && Platform.isWindows &&
+            path.toLowerCase().endsWith('.m3u8')) {
+          return path;
+        }
+        return addPrefix(path);
       case URIType.directory:
         return addPrefix(parser.directory!.path);
       case URIType.network:
