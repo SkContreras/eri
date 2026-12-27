@@ -48,9 +48,10 @@ jobs:
       - name: Comparar una y dos CNN y verificar cada filtro en mpv
         run: |
           for vo in gpu-next gpu; do
-            xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python3 scripts/video_benchmark.py --vo "$vo" --ultra-sd --output "video-results/ultra-sd-$vo"
+            xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python3 scripts/video_benchmark.py --vo "$vo" --ultra-sd --width 256 --height 144 --output "video-results/ultra-sd-$vo"
           done
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: sameeri-video-mesa
           path: video-results/

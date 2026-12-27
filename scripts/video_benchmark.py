@@ -170,6 +170,7 @@ def main():
                         ('artcnn', ['ArtCNN_C4F16'])]
             for label, shaders in (SD if opts.ultra_sd else profiles):
                 row = render(folder, opts, w, h, shaders)
+                shutil.copyfile(folder / 'result.png', opts.output / f'{w}-{label}.png')
                 if not opts.motion:
                     row.update(scores(folder, vmaf))
                     if not opts.reference and row['ssim'] < .75:
@@ -178,7 +179,6 @@ def main():
                 row.update(name=label, shaders=shaders)
                 print(w, label, {k: row.get(k) for k in ['ssim', 'psnr_db', 'vmaf', 'cambi',
                       'render_ms_median', 'render_ms_p95', 'drops', 'avsync_max_s', 'vram_mib']}, flush=True)
-                shutil.copyfile(folder / 'result.png', opts.output / f'{w}-{label}.png')
                 result['rows'].append(row)
     (opts.output / 'metrics.json').write_text(json.dumps(result, indent=2), encoding='utf8')
 
