@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'package:jiruhub/services/accounts/account_preferences.dart';
 import 'package:jiruhub/services/accounts/account_library.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
@@ -129,6 +130,15 @@ void main(List<String> args) async {
       ResourceBudget.linuxMemory().then<void>((value) => linuxMiB = value),
       if (!Platform.isAndroid) windowManager.ensureInitialized(),
     ]);
+    if (Platform.isWindows || Platform.isLinux) {
+      await PreviewRecovery.shared.begin(
+        File('${JiruHubDirectory.root}/.desktop-session'),
+        force: args.contains('--safe-mode'),
+      );
+      if (PreviewRecovery.shared.safeMode) {
+        logger.warning('[Preview] Safe mode active. Embedded YouTube suspended for this session.');
+      }
+    }
     final budget = ResourceBudget.forDevice(
       processors: Platform.numberOfProcessors,
       memoryMiB: Platform.isWindows ? windowsDeviceInfo.systemMemoryInMegabytes
@@ -259,6 +269,11 @@ class _MainAppState extends State<MainApp> {
     }
     await DesktopLinks.shared.close();
     await MiruRequest.flushCookies();
+    try {
+      await PreviewRecovery.shared.cleanExit();
+    } on FileSystemException {
+      logger.warning('[Preview] Recovery marker could not be cleared');
+    }
     logger.info('Application exit: playback cleanup completed');
     try {
       await MiruLog.flush();

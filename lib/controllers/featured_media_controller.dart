@@ -321,6 +321,11 @@ class FeaturedMediaController extends ChangeNotifier {
     state = FeaturedMediaState.waiting;
     _log(PreviewDiagnosticEvent.stateChanged);
     if (!_current(generation)) return;
+    if (!_circuit.allows(TrailerSource.youtube)) {
+      _log(PreviewDiagnosticEvent.circuitBlocked);
+      _finish(generation, error: const TrailerError(TrailerErrorKind.circuitOpen));
+      return;
+    }
     final recommendation = anime.anilistId != null;
     _recommendationLookup = allowYouTube ? recommendation : null;
     final primary = allowYouTube
@@ -505,6 +510,9 @@ class FeaturedMediaController extends ChangeNotifier {
           PreviewDiagnostics.trace(PreviewTraceStage.sessionCreate, generation: generation);
           session = await _createSession(asset.source, _profile);
           PreviewDiagnostics.trace(PreviewTraceStage.sessionCreated, generation: generation, hasSurface: session?.surface != null);
+        } on TrailerError {
+          lease.release();
+          rethrow;
         } catch (_) {
           lease.release();
           throw const TrailerError(TrailerErrorKind.infrastructure);

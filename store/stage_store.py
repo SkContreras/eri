@@ -34,6 +34,7 @@ def stage(destination: Path):
     # Share origin checks and HTML media controls, without the desktop site's
     # frame scripts. The Windows runner includes these paths relative to itself.
     (destination / 'desktop').mkdir()
+    shutil.copyfile(ROOT / 'desktop/preview_health.cmake', destination / 'desktop/preview_health.cmake')
     shutil.copyfile(ROOT / 'desktop/episode_web_media.h', destination / 'desktop/episode_web_media.h')
     shutil.copyfile(ROOT / 'store/episode_web_policy.h', destination / 'desktop/episode_web_policy.h')
 

@@ -9,11 +9,14 @@ class PreviewCircuitBreaker {
   final DateTime Function() _clock;
   final _failures = <TrailerSource, int>{};
   final _until = <TrailerSource, DateTime>{};
+  final _nativeUntil = <TrailerSource, DateTime>{};
   final _identityBlocked = <TrailerSource>{};
 
   int failures(TrailerSource source) => _failures[source] ?? 0;
   bool allows(TrailerSource source) {
     if (_identityBlocked.contains(source)) return false;
+    final nativeUntil = _nativeUntil[source];
+    if (nativeUntil != null && _clock().isBefore(nativeUntil)) return false;
     final until = _until[source];
     return until == null || !_clock().isBefore(until);
   }
@@ -29,8 +32,11 @@ class PreviewCircuitBreaker {
       _identityBlocked.add(source);
       return;
     }
-    if (error.reason == PreviewFailureReason.graphics) {
-      _until[source] = _clock().add(cooldown);
+    if (error.reason == PreviewFailureReason.graphics ||
+        error.kind == TrailerErrorKind.infrastructure &&
+            const {'nativeTimeout', 'processExited', 'nativeCreation'}.contains(error.code)) {
+      // A late playing event cannot undo a native fault in another surface.
+      _nativeUntil[source] = _clock().add(cooldown);
       return;
     }
     if (!error.countsForCircuit) return;

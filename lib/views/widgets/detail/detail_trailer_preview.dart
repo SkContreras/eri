@@ -6,6 +6,8 @@ import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/services/media/preview_recovery.dart';
+import 'package:jiruhub/services/media/preview_circuit_breaker.dart';
 import 'package:jiruhub/views/widgets/home/preview_visibility.dart';
 import 'package:jiruhub/views/widgets/home/preview_visibility_observer.dart';
 
@@ -65,6 +67,8 @@ class _DetailTrailerPreviewState extends State<DetailTrailerPreview> with Widget
     final state = WidgetsBinding.instance.lifecycleState;
     return mounted && _active && (state == null || state == AppLifecycleState.resumed) &&
         widget.profile.autoplay && widget.allowed() &&
+        !PreviewRecovery.shared.safeMode &&
+        PreviewCircuitBreaker.shared.allows(TrailerSource.youtube) &&
         !PlaybackIsolation.shared.episodeReserved &&
         PreviewVisibility.check(_bounds.currentContext, youtube: true);
   }

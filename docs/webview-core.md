@@ -1,5 +1,7 @@
 # D4.1 — WebView Core
 
+> These notes document the original integration experiment. For the desktop builds using Flutter 3.50.1, see [Recuperación del reproductor integrado](desktop-preview-recovery.md). The packaged player is enabled for supported builds with permission. Native readiness, safe mode and release are handled by the desktop adapters.
+
 The production manifest pins `webview_core: 1.1.0` without a caret. Existing WebView packages are retained for existing authentication and other features. The home YouTube preview still uses the external fallback: this change does not activate a native player or alter episode playback.
 
 ## Toolchain

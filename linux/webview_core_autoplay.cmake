@@ -1,12 +1,14 @@
 # webview_core 1.1.0 has no website-policies option. Compile a local copy
 # of its Linux source, leaving the shared pub cache and other targets intact.
+include(../desktop/preview_health.cmake)
 function(sameeri_webview_autoplay)
   get_target_property(plugin_dir webview_core_plugin SOURCE_DIR)
   get_target_property(sources webview_core_plugin SOURCES)
   set(original "${plugin_dir}/webview_core_plugin.cc")
   set(overlay "${CMAKE_CURRENT_BINARY_DIR}/sameeri_webview_core.cc")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${original}")
-  file(READ "${original}" source)
+  sameeri_preview_health("${original}" healthy)
+  file(READ "${healthy}" source)
   set(factory "inst->webview = webkit_web_view_new_with_user_content_manager(inst->ucm);")
   string(FIND "${source}" "${factory}" index)
   if(index EQUAL -1 OR NOT "webview_core_plugin.cc" IN_LIST sources)

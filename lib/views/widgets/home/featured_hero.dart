@@ -26,6 +26,7 @@ import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/services/media/youtube_preview_player.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
+import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'youtube_preview_view.dart';
 import 'youtube_preview_layout.dart';
 import 'package:jiruhub/models/trailer_asset.dart';
@@ -526,6 +527,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     if (!_allowsTrailerLookup(item)) return _previewPermissionRequired;
     if (!_hasYouTube(item)) return 'No hay una fuente de avance disponible.';
     if (!widget.youtubeAllowed) return _previewPermissionRequired;
+    if (PreviewRecovery.shared.safeMode) return 'YouTube está pausado durante esta sesión en modo seguro.';
     if (!embeddedYouTubeAvailable) return 'Esta compilación no admite YouTube integrado.';
     return null;
   }

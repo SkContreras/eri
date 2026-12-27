@@ -1,3 +1,7 @@
+import 'dart:io';
+import 'package:flutter/services.dart' show MethodCall;
+import 'package:jiruhub/services/media/preview_recovery.dart';
+import 'package:jiruhub/services/media/preview_native_health.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
@@ -159,5 +163,117 @@ void main() {
     expect(media.error?.kind,TrailerErrorKind.circuitOpen);
     expect(isolation.previewReserved,isFalse);
     media.dispose(); await tester.pump(); isolation.dispose();
+  });
+
+  test('dirty exit protects exactly the next session, explicit mode is local', () async {
+    final temp = await Directory.systemTemp.createTemp('sameeri-preview-');
+    addTearDown(() => temp.delete(recursive: true));
+    final file = File('${temp.path}/session');
+    for (final dirty in [true, false]) {
+      if (dirty) await file.writeAsBytes([1]);
+      final session = PreviewRecovery();
+      await session.begin(file);
+      expect(session.safeMode, dirty);
+      await session.cleanExit();
+      await session.cleanExit();
+      expect(await file.length(), 0);
+    }
+    final forced = PreviewRecovery();
+    await forced.begin(file, force: true);
+    expect(forced.safeMode, isTrue);
+    await forced.cleanExit();
+    final unavailable = PreviewRecovery();
+    await unavailable.begin(File('${temp.path}/missing/session'));
+    expect(unavailable.safeMode, isTrue);
+    await unavailable.cleanExit();
+  });
+
+  testWidgets('only native ready can unblock a registered surface, late events are ignored', (tester) async {
+    final circuit = PreviewCircuitBreaker();
+    var ready = 0;
+    final errors = <TrailerError>[];
+    final hook = PreviewNativeHealth(27, () => ready++, errors.add, circuit: circuit)..attach();
+    addTearDown(hook.detach);
+    Future<void> send(String method, int id, [String? stage]) =>
+        PreviewNativeHealth.dispatch(MethodCall(method, {
+          'controllerId': id, 'stage': stage, 'status': -2005270523,
+        }));
+    await send('onViewCreated', 27);
+    await send('ready', 28);
+    await send('failure', 27, 'unknown');
+    expect(ready, 0);
+    expect(errors, isEmpty);
+    await send('ready', 27);
+    await send('ready', 27);
+    expect(ready, 1);
+    await send('failure', 27, 'deviceLost');
+    await send('failure', 27, 'gpuExited');
+    expect(errors.single.kind, TrailerErrorKind.graphics);
+    expect(circuit.allows(yt), isFalse);
+    hook.detach();
+    await send('ready', 27);
+    expect(ready, 1);
+  });
+
+  testWidgets('native timeouts, WebKit exits and GPU faults block reentry before resolution', (tester) async {
+    for (final stage in [NativeStage.nativeWait, NativeStage.webkitExited, NativeStage.gpuExited]) {
+      var now = DateTime.utc(2026, 12, 26);
+      final gate = PreviewCircuitBreaker(clock: () => now);
+      final isolation = PlaybackIsolation();
+      var calls = 0;
+      final media = FeaturedMediaController(isolation: isolation, circuit: gate,
+        createSession: (_, __) { calls++; return null; });
+      final errors = <TrailerError>[];
+      final hook = PreviewNativeHealth(42, () {}, errors.add, circuit: gate)..attach();
+      if (stage == NativeStage.nativeWait) {
+        hook.timeout(stage);
+      } else {
+        await PreviewNativeHealth.dispatch(MethodCall('failure', {
+          'controllerId': 42, 'stage': stage.name, 'status': 1,
+        }));
+      }
+      gate.success(yt);
+      expect(gate.allows(yt), isFalse);
+      expect(errors.single.kind, stage == NativeStage.gpuExited
+          ? TrailerErrorKind.graphics : TrailerErrorKind.infrastructure);
+      const anime = Featured(title:'Anime',overview:'',meta:[],backdrop:'',reason:'',match:null);
+      media.selectAnime(anime, enabled:true, profile:HomePerformanceProfile.balanced,
+        resolve:(_,__) async { calls++; return TrailerAsset.youtube('abcdefghijk'); });
+      await tester.pump(const Duration(seconds: 4));
+      expect(media.error?.kind, TrailerErrorKind.circuitOpen);
+      expect(calls, 0);
+      expect(isolation.previewReserved, isFalse);
+      now = now.add(PreviewCircuitBreaker.cooldown);
+      expect(gate.allows(yt), isTrue);
+      hook.detach();
+      media.dispose();
+      await tester.pump();
+      isolation.dispose();
+    }
+  });
+
+  testWidgets('GPU failure during playback closes the player and holds its lease until release', (tester) async {
+    final isolation = PlaybackIsolation();
+    final gate = PreviewCircuitBreaker();
+    final barrier = Completer<void>();
+    final host = FakeHost(disposalBarrier: barrier.future);
+    final media = FeaturedMediaController(isolation: isolation, circuit: gate,
+        createSession: (_, __) => PreviewSession(YouTubePreviewPlayer(host)));
+    media.select(TrailerAsset.youtube('abcdefghijk'), enabled:true);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    host.stream.add(const PreviewEvent.failure(TrailerError(TrailerErrorKind.graphics)));
+    await tester.pump();
+    expect(media.state, FeaturedMediaState.failed);
+    expect(media.videoVisible, isFalse);
+    expect(gate.allows(yt), isFalse);
+    expect(isolation.previewReserved, isTrue);
+    expect(host.calls, containsAllInOrder(['stop', 'dispose']));
+    barrier.complete();
+    await tester.pump();
+    expect(isolation.previewReserved, isFalse);
+    media.dispose();
+    await tester.pump();
+    isolation.dispose();
   });
 }
