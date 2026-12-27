@@ -15,6 +15,13 @@ ASSETS = HERE.parent / 'assets/anime4k'
 BASE = ['Anime4K_Clamp_Highlights', 'Anime4K_Restore_CNN_Soft_M',
         'Anime4K_Upscale_CNN_x2_M']
 CFL = ['CfL_Lite']
+PREP = ['Eri_Color', 'Eri_Clean', 'Eri_AA']
+SECOND = ['Anime4K_Upscale_CNN_x2_S', 'CAS']
+SD = [('original', []),
+      ('una-cnn', PREP + BASE + ['CAS']),
+      ('ultra-sd', PREP + BASE + SECOND),
+      ('ultra-sd-denoise', PREP + ['Anime4K_Clamp_Highlights',
+                                  'Anime4K_Upscale_Denoise_CNN_x2_M'] + SECOND)]
 OPTIONS = ['--scale=ewa_lanczossharp', '--cscale=spline36', '--correct-downscaling=yes',
            '--sigmoid-upscaling=yes', '--dither-depth=auto', '--dither=fruit',
            '--deband=yes', '--deband-iterations=1', '--deband-threshold=24',
@@ -93,8 +100,11 @@ def render(folder, opts, w, h, shaders):
         cmd += ['--opengl-glfinish=yes']
     if shaders:
         paths = [str(ASSETS / (name + '.glsl')) for name in shaders]
+        downscale = 'mitchell' if 'SSIM_Downscale' in shaders else 'catmull_rom'
+        if SECOND[0] in shaders:
+            downscale = 'spline36'
         cmd += OPTIONS + ['--glsl-shaders=' + os.pathsep.join(paths),
-                          '--dscale=' + ('mitchell' if 'SSIM_Downscale' in shaders else 'catmull_rom')]
+                          '--dscale=' + downscale]
     log = run(cmd + ['test.mkv'], folder, opts.seconds + 60,
               dict(os.environ, ERI_BENCH_SECONDS=str(opts.seconds),
                    ERI_BENCH_VRAM='1' if opts.vram else '0'))
@@ -135,6 +145,8 @@ def main():
     parser.add_argument('--hwdec', choices=['no', 'auto', 'auto-copy'], default='no')
     parser.add_argument('--vram', action='store_true', help='Sample process dedicated memory after timing')
     parser.add_argument('--motion', action='store_true', help='Measure moving video without still-image metrics')
+    parser.add_argument('--ultra-sd', action='store_true',
+                        help='Compare one and two neural passes at the 320p to 1080p ratio')
     parser.add_argument('--output', type=Path, default=Path('video-results'))
     opts = parser.parse_args()
     if opts.seconds < 1 or any(v <= 0 or v % 4 for v in (opts.width, opts.height)):
@@ -146,16 +158,17 @@ def main():
     result = dict(mpv=run(['mpv', '--version'], opts.output).splitlines()[0],
                   input=[opts.width, opts.height], fps=24, motion=opts.motion, vo=opts.vo,
                   software_gl=os.getenv('LIBGL_ALWAYS_SOFTWARE') == '1', rows=[])
-    for ratio in [1.5, 2]:
-        w, h = int(opts.width * ratio), int(opts.height * ratio)
+    for ratio in ([1080 / 320] if opts.ultra_sd else [1.5, 2]):
+        w, h = 2 * round(opts.width * ratio / 2), 2 * round(opts.height * ratio / 2)
         finish = 'SSIM_Downscale' if ratio < 2 else 'CAS'
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)
             fixture(folder, opts, w, h)
             shutil.copyfile(folder / 'target.png', opts.output / f'{w}-target.png')
-            for label, shaders in [('original', []), ('alta', BASE), ('cfl', CFL + BASE),
-                                   (finish, BASE + [finish]), ('detalle', CFL + BASE + [finish]),
-                                   ('artcnn', ['ArtCNN_C4F16'])]:
+            profiles = [('original', []), ('alta', BASE), ('cfl', CFL + BASE),
+                        (finish, BASE + [finish]), ('detalle', CFL + BASE + [finish]),
+                        ('artcnn', ['ArtCNN_C4F16'])]
+            for label, shaders in (SD if opts.ultra_sd else profiles):
                 row = render(folder, opts, w, h, shaders)
                 if not opts.motion:
                     row.update(scores(folder, vmaf))

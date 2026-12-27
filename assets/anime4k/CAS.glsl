@@ -19,6 +19,8 @@
 //!BIND HOOKED
 //!DESC EriCAS (sharpen)
 
+#define ERI_CAS 0.35
+
 vec4 hook() {
     vec4 center = HOOKED_tex(HOOKED_pos);
     vec3 a = HOOKED_texOff(vec2(-1, 0)).rgb;
@@ -35,5 +37,5 @@ vec4 hook() {
     float w = -amp / (8.0 - 3.0 * 0.2);
     vec3 sum = a*a + b*b + d*d + e*e;
     vec3 sharp = sqrt(max((c*c + w * sum) / (1.0 + 4.0 * w), 0.0));
-    return vec4(mix(c, clamp(sharp, lo, hi), 0.35), center.a);
+    return vec4(mix(c, clamp(sharp, lo, hi), ERI_CAS), center.a);
 }

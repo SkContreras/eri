@@ -45,6 +45,11 @@ jobs:
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python3 scripts/video_benchmark.py --vo gpu-next
       - name: Medir descartes y sincronización con movimiento
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python3 scripts/video_benchmark.py --vo gpu-next --motion --output video-results/movimiento
+      - name: Comparar una y dos CNN y verificar cada filtro en mpv
+        run: |
+          for vo in gpu-next gpu; do
+            xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python3 scripts/video_benchmark.py --vo "$vo" --ultra-sd --output "video-results/ultra-sd-$vo"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: sameeri-video-mesa
