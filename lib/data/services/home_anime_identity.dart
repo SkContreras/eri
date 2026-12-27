@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/data/services/discovery_identity_key.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/database_service.dart';
@@ -93,7 +94,7 @@ class KnownAnimeDestination {
 /// discovery permission purge removes these keys; reading them requires no I/O.
 class HomeAnimeIdentityStore {
   static String key(AnimeDestination source) =>
-      'sameeri.discovery.v3.rec.identity.${jsonEncode([source.package, source.url])}';
+      discoveryIdentityKey(source.package, source.url);
 
   static Map? cached(AnimeDestination source) {
     if (!AnimeDiscovery.enabled) return null;
