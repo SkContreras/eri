@@ -8,6 +8,7 @@ import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
+import 'package:jiruhub/data/services/discovery_identity_key.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -132,7 +133,7 @@ class DiscoverMetadataController extends ChangeNotifier {
     if (id == null && AnimeDiscovery.enabled) {
       // Compatible with the Home identity store from PR #16. No automatic
       // association is written here or used to change manual tracking IDs.
-      final key = 'sameeri.discovery.v3.rec.identity.${jsonEncode([source.package, source.url])}';
+      final key = discoveryIdentityKey(source.package, source.url);
       final saved = JiruHubStorage.settings.get(key);
       if (saved is Map) id = ExtensionListItem.readPositiveInt(saved['id']);
     }
