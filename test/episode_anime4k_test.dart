@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_anime4k_policy.dart';
 import 'package:jiruhub/services/media/episode_video_viewport.dart';
+import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
@@ -85,6 +86,14 @@ class _Platform extends Fake implements PlatformVideoController {}
 
 class _MissingAssets extends Fake implements AssetBundle {}
 
+class _TextureClock extends Stopwatch {
+  @override
+  Duration elapsed = Duration.zero;
+
+  @override
+  void reset() => elapsed = Duration.zero;
+}
+
 class _Video extends Fake implements VideoController {
   @override
   final platform = Completer<PlatformVideoController>()..complete(_Platform());
@@ -112,7 +121,9 @@ void main() {
   late Size? display;
   late List<Anime4KNotice> notices;
   late Completer<void> qualityReduced;
+  late _TextureClock clock;
   setUp(() {
+    clock = _TextureClock();
     display = const Size(3840, 2160);
     notices = [];
     qualityReduced = Completer<void>();
@@ -134,6 +145,7 @@ void main() {
     EpisodeVideoDetail detail = EpisodeVideoDetail.standard,
     AssetBundle? assets,
     EpisodeViewport? viewport,
+    Duration? timeout,
   }) =>
       attachEpisodeAnime4K(
         player,
@@ -143,6 +155,8 @@ void main() {
         assets: assets,
         viewport: viewport,
         checks: checks.stream,
+        textureClock: clock,
+        textureTimeout: timeout ?? const Duration(seconds: 8),
         displaySize: () => display,
         onNotice: (notice) {
           notices.add(notice);
@@ -481,15 +495,65 @@ void main() {
     },
   );
 
-  test('a rejected texture size cannot leave a 2x preset enabled', () async {
+  test('queued checks do not consume the texture deadline', () async {
+    final logs = <String>[];
+    final sub = logger.onRecord.listen((e) => logs.add(e.message));
+    addTearDown(sub.cancel);
     await apply(EpisodeAnime4K.high);
     video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
+    for (var i = 0; i < 5; i++) {
+      checks.add(null);
+    }
+    await pumpEventQueue();
+    clock.elapsed = const Duration(milliseconds: 7999);
     await sample(2, 0);
     expect(player.shaders, isNotEmpty);
+    expect(logs, contains(contains('actual=1920.0x1080.0 elapsedMs=7999 state=waiting')));
+    clock.elapsed = const Duration(seconds: 8);
     await sample(4, 0);
+    expect(logs, contains(contains('expected=3840x2160 actual=1920.0x1080.0 elapsedMs=8000 state=timeout')));
     expect(player.shaders, isEmpty);
     expect(video.sizes.last, (null, null));
     expect(notices, [Anime4KNotice.unavailable]);
+    expect(checks.hasListener, isFalse);
+  });
+
+  test('a late texture is accepted and stops the deadline', () async {
+    final logs = <String>[];
+    final sub = logger.onRecord.listen((e) => logs.add(e.message));
+    addTearDown(sub.cancel);
+    await apply(EpisodeAnime4K.high);
+    video.rect.value = null;
+    clock.elapsed = const Duration(seconds: 5);
+    await sample(2, 0);
+    expect(logs, contains(contains('actual=null elapsedMs=5000 state=waiting')));
+    video.rect.value = const Rect.fromLTWH(0, 0, 3840, 2160);
+    clock.elapsed = const Duration(seconds: 7);
+    await sample(4, 0);
+    expect(clock.isRunning, isFalse);
+    expect(logs, contains(contains('actual=3840.0x2160.0 elapsedMs=7000 state=ready')));
+    await sample(6, 0);
+    expect(logs.where((line) => line.contains('state=ready')), hasLength(1));
+    expect(player.shaders, isNotEmpty);
+    expect(notices, isEmpty);
+  });
+
+  test('a new size gets its own timeout and reports a missing texture', () async {
+    await apply(EpisodeAnime4K.high, timeout: const Duration(seconds: 3));
+    clock.elapsed = const Duration(seconds: 6);
+    final changed = video.changes.stream.first;
+    player.data.change(hd);
+    await changed;
+    await pumpEventQueue();
+    expect(clock.elapsed, Duration.zero);
+    video.rect.value = null;
+    await sample(2, 0);
+    expect(notices, isEmpty);
+    clock.elapsed = const Duration(seconds: 3);
+    await sample(4, 0);
+    expect(notices, [Anime4KNotice.unavailable]);
+    expect(video.sizes.last, (null, null));
+    expect(clock.isRunning, isFalse);
     expect(checks.hasListener, isFalse);
   });
 

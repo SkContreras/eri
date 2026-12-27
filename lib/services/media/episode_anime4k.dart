@@ -88,6 +88,8 @@ Future<void> attachEpisodeAnime4K(
   EpisodeVideoDetail detail = EpisodeVideoDetail.standard,
   AssetBundle? assets,
   Stream<void>? checks,
+  Duration textureTimeout = const Duration(seconds: 8),
+  Stopwatch? textureClock,
   Size? Function() displaySize = _displaySize,
   EpisodeViewport? viewport,
   void Function(Anime4KNotice)? onNotice,
@@ -116,6 +118,8 @@ Future<void> attachEpisodeAnime4K(
       displaySize,
       viewport,
       onNotice,
+      textureTimeout,
+      textureClock ?? Stopwatch(),
     );
     native.release.add(session.dispose);
     await session.start(
@@ -141,6 +145,8 @@ class _Session {
     this.displaySize,
     this.viewport,
     this.onNotice,
+    this.textureTimeout,
+    this._textureWait,
   );
 
   final NativePlayer native;
@@ -169,7 +175,8 @@ class _Session {
   // A source can change during a property write and then return to the
   // previous dimensions. Reconcile any partially installed chain as well.
   bool _reconcile = false;
-  bool _waitingForTexture = false;
+  final Duration textureTimeout;
+  final Stopwatch _textureWait;
   bool _closed = false;
   bool get _stopped => _closed || native.disposed;
   Future<void> _pending = Future.value();
@@ -383,16 +390,28 @@ class _Session {
     if (plan != _active || _reconcile) return _apply(plan, params);
     if (!check) return;
 
-    final rect = video.rect.value;
-    if (output != null &&
-        (rect?.width != output.width || rect?.height != output.height)) {
-      if (_waitingForTexture) {
-        _waitingForTexture = false;
-        return;
+    if (output != null) {
+      final rect = video.rect.value;
+      final matches = rect?.width == output.width && rect?.height == output.height;
+      if (!matches || _textureWait.isRunning) {
+        // A surface may also be replaced after an earlier successful check.
+        if (!_textureWait.isRunning) _startTextureWait();
+        final elapsed = _textureWait.elapsed;
+        final actual = rect == null ? 'null' : '${rect.width}x${rect.height}';
+        final message = '[Anime4K] texture expected=${output.width}x${output.height} '
+            'actual=$actual elapsedMs=${elapsed.inMilliseconds}';
+        if (!matches) {
+          if (elapsed < textureTimeout) {
+            logger.info('$message state=waiting');
+            return;
+          }
+          logger.warning('$message state=timeout');
+          return _disable('requested texture unavailable');
+        }
+        logger.info('$message state=ready');
+        _textureWait.stop();
       }
-      return _disable('requested texture unavailable');
     }
-    _waitingForTexture = false;
     final count = (await _number('frame-drop-count'))?.toInt();
     final sync = await _number('avsync');
     final load = await _gpuLoad(fps, native.state, plan);
@@ -434,6 +453,12 @@ class _Session {
     logger.info('[Anime4K] $reason, dropping optional filters');
     await _update(false);
     if (!_stopped) _notify(Anime4KNotice.reduced);
+  }
+
+  void _startTextureWait() {
+    _textureWait
+      ..reset()
+      ..start();
   }
 
   Future<void> _apply(Anime4KPlan plan, VideoParams params) async {
@@ -485,7 +510,7 @@ class _Session {
     _reconcile = false;
     _playback.reset();
     if (output != previous?.output || plan.input != previous?.input) {
-      _waitingForTexture = output != null;
+      _textureWait.stop();
       if (output != null) {
         // media_kit_video caches our explicit size even when a source
         // change sends the plugin new dimensions. Invalidate on collision.
@@ -494,6 +519,8 @@ class _Session {
           if (_stale(params)) return;
         }
         await video.setSize(width: output.width, height: output.height);
+        // Checks queued behind setSize must not consume the grace period.
+        _startTextureWait();
       } else if (previous?.output != null) {
         await video.setSize();
       }
@@ -514,6 +541,7 @@ class _Session {
     if (_stopped) return;
     final previous = _active;
     _active = null;
+    _textureWait.stop();
     _missingPasses = 0;
     _reconcile = false;
     _sampledInput = null;

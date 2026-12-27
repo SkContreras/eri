@@ -46,6 +46,8 @@ Tras dos intervalos seguidos por encima del presupuesto o con cuatro o más cuad
 
 La pérdida de aceleración, una textura rechazada, dos intervalos con el reloj detenido o un desfase sostenido de al menos 0,5 segundos devuelven la reproducción al vídeo original. Un aviso informa del cambio. La preferencia guardada se conserva.
 
+El margen para recibir la textura es de ocho segundos desde que termina `setSize`. Cada cambio de tamaño inicia su propio cronómetro. Si la primera comprobación a partir de ese plazo todavía detecta un tamaño distinto o ausente, Eri vuelve al vídeo original sin reintentar el cambio automáticamente. Con el registro habilitado, las líneas `[Anime4K] texture` indican el tamaño solicitado (`expected`), el observado en `video.rect` (`actual` o `null`), los milisegundos transcurridos y el estado (`waiting`, `ready` o `timeout`). El tiempo corresponde a la observación, que puede ser posterior a la llegada del cuadro.
+
 ## Verificación
 
 Con la versión de Flutter fijada en `.fvmrc`, ejecuta desde la raíz del repositorio
