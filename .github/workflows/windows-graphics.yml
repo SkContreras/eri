@@ -4,6 +4,18 @@ on:
   workflow_dispatch:
   push:
     branches: [fix/windows-vanguard-rendering]
+    paths:
+      - '.fvmrc'
+      - '.github/actions/flutter-desktop/**'
+      - 'assets/**'
+      - 'docs/pruebas/cadencia-60fps/cadence-24.mp4'
+      - 'lib/**'
+      - 'pubspec.*'
+      - 'scripts/build-windows.ps1'
+      - 'test/**'
+      - 'third_party/**'
+      - 'tools/windows_graphics/**'
+      - 'windows/**'
 
 permissions:
   contents: read

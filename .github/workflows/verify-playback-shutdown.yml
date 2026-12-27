@@ -98,6 +98,13 @@ jobs:
           cmake -S tools/linux_shutdown -B build/linux-shutdown-tests -G Ninja
           cmake --build build/linux-shutdown-tests
           ctest --test-dir build/linux-shutdown-tests --output-on-failure
+      - name: Probar el candidato de Flutter 3.50.4 en la copia de integración
+        if: github.ref == 'refs/heads/fix/windows-vanguard-rendering'
+        run: |
+          # The five wrapper and five support files are unchanged. Exercise
+          # the exact candidate in a disposable checkout before accepting it.
+          test "$(cat "$RUNNER_TEMP/flutter/bin/internal/engine.version")" = "9cd60c2018612c4602571f959abc20236181c996"
+          sed -i 's/4d35714800b9266b6693a58e1225ecd7e9e45ed7/9cd60c2018612c4602571f959abc20236181c996/g' linux/terminal_shutdown.cmake
       - name: Verificar parada real del motor Flutter bajo X11
         run: tools/linux_shutdown/run_fixture.sh "$RUNNER_TEMP/eri-shutdown-fixture"
       - name: Compilar ERI Linux release
