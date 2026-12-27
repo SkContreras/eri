@@ -81,7 +81,11 @@
       session.audioTimer = null;
       if (!current(session)) return;
       sampleAudio(session);
-      if (session.music && session.ready) {
+      // Reuse the audio sampler. Trailers need only one liveness sample per
+      // second, while the music timeline keeps its existing update rate.
+      const sampleProgress = session.music ||
+        (session.playing && ++session.progressTicks % 5 === 0);
+      if (sampleProgress && session.ready && visible(session)) {
         try {
           const duration = Math.round(session.player.getDuration() * 1000);
           const position = Math.min(duration, Math.round(session.player.getCurrentTime() * 1000));
@@ -160,12 +164,15 @@
           onStateChange(event) {
             if (!current(session)) return;
             const state = event.data;
+            session.playing = state === 1;
+            if (!session.playing) session.progressTicks = 0;
             if (state === 1 && !visible(session)) {
               finish(session, 'stopped', {reason: 'hidden'});
               return;
             }
             if (state === 1 && !session.started) {
               session.started = true;
+              session.progressTicks = 0;
               viewport.setAttribute('data-started', '');
               clearTimeout(session.deadline);
               scheduleAudioSample(session);

@@ -13,6 +13,8 @@ on:
       - 'lib/services/media/episode_video_viewport.dart'
       - 'lib/services/media/episode_mpv_options.dart'
       - 'test/episode_anime4k_test.dart'
+      - 'windows/**'
+      - 'test/windows_recovery_test.dart'
   workflow_dispatch:
     inputs:
       publish_release:
@@ -262,7 +264,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verificar Inicio, historial y navegación de fichas en Windows
         run: |
-          flutter test --no-pub --reporter expanded test/detail_navigation_regression_test.dart test/home_playback_history_test.dart test/history_playback_test.dart test/continue_watching_test.dart test/home_shared_poster_test.dart test/featured_hero_layout_test.dart test/featured_carousel_controller_test.dart test/featured_media_state_test.dart
+          flutter test --no-pub --reporter expanded test/windows_recovery_test.dart test/detail_navigation_regression_test.dart test/home_playback_history_test.dart test/history_playback_test.dart test/continue_watching_test.dart test/home_shared_poster_test.dart test/featured_hero_layout_test.dart test/featured_carousel_controller_test.dart test/featured_media_state_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Probar reproducción MP4 y HLS por HTTP local y sin conexión
         run: |

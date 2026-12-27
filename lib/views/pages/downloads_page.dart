@@ -826,7 +826,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       // Closing a route that is still waiting for a preview must not depend
       // on that preview successfully releasing its lease.
       await Future.any<void>([
-        lease.ready,
+        lease.ready.timeout(const Duration(seconds: 12)),
         _shutdownRegistration!.whenClosing,
       ]);
       if (closing || lease.shutdown.isShuttingDown) return;

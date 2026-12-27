@@ -327,3 +327,28 @@ test('offline handshake retries are bounded', () => {
   assert.equal(h.timers.size, 0);
   assert.equal(h.players.length, 0);
 });
+
+test('full trailers report progress once per second, with no duplicate or paused positions', () => {
+  const h = harness();
+  h.load(1, {fullPreview: true}); h.show(); h.send('play');
+  const p = h.players[0]; h.ready(p);
+  p.getDuration = () => 180;
+  p.getCurrentTime = () => 1.25;
+  p.events.onStateChange({data:1});
+  const samples = () => h.messages.filter(m => m.type === 'timeline');
+  for (let i=0; i<4; i++) h.tick(200);
+  assert.equal(samples().length, 0);
+  h.tick(200);
+  assert.equal(samples()[0].time.position, 1250);
+  for (let i=0; i<5; i++) h.tick(200);
+  assert.equal(samples().length, 1);
+  p.events.onStateChange({data:2});
+  p.getCurrentTime = () => 43;
+  for (let i=0; i<10; i++) h.tick(200);
+  assert.equal(samples().length, 1);
+  p.events.onStateChange({data:1});
+  for (let i=0; i<5; i++) h.tick(200);
+  assert.equal(samples()[1].time.position, 43000);
+  h.send('dispose');
+  assert.equal(h.timers.size, 0);
+});
