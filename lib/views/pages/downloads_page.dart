@@ -838,7 +838,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       ]);
       if (closing || lease.shutdown.isShuttingDown) return;
       final p = player = Player(configuration:const PlayerConfiguration(
-        protocolWhitelist:['file','data']));
+        protocolWhitelist:['file']));
       video = createEpisodeVideoController(p, viewport: _viewport, anime4K: _anime4K, onAnime4KNotice: (notice) {
         if (!mounted || closing || !(ModalRoute.isCurrentOf(context) ?? true)) return;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(

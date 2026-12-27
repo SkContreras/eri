@@ -96,7 +96,7 @@ void main() {
         final local=await restored.open(id);
         expect(local,isNotNull);
         final player=Player(configuration:const PlayerConfiguration(
-          vo:'null',muted:true,protocolWhitelist:['file','data']));
+          vo:'null',muted:true,protocolWhitelist:['file']));
         final errors=<String>[];
         final subscription=player.stream.error.listen(errors.add);
         try {
@@ -112,7 +112,9 @@ void main() {
             await player.play().timeout(const Duration(seconds:15));
             await advanced.future.timeout(const Duration(seconds:15),
               onTimeout:()=>fail('Native playback did not advance: '+errors.join('; ')));
-            expect(player.state.duration.inMilliseconds,greaterThan(0));
+            // A playlist of separate one-second segments also starts playing.
+            // The seek bar must span the entire offline episode.
+            expect(player.state.duration.inMilliseconds,greaterThanOrEqualTo(2900));
           } finally { await position.cancel(); }
         } finally {
           await subscription.cancel();
