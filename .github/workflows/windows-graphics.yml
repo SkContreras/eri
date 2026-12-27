@@ -1,0 +1,117 @@
+name: Comparar motores gráficos de Sameeri para Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/windows-vanguard-rendering]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-graphics-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+  FLUTTER_SUPPRESS_ANALYTICS: 'true'
+  DART_SUPPRESS_ANALYTICS: 'true'
+
+jobs:
+  windows:
+    name: Windows x64 · ${{ matrix.channel }}
+    runs-on: windows-2022
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: control
+            flutter: '3.50.1'
+            revision: ae9b586f34a8443573f82ef57c3bf914a908cbf7
+            angle: a8d74ca3e5e9e4ffa241330ceedcbe302443e472
+          - channel: estable
+            flutter: '3.50.4'
+            revision: fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+            angle: a8d74ca3e5e9e4ffa241330ceedcbe302443e472
+          - channel: experimental
+            flutter: '3.52.0-0.2.pre'
+            revision: b351702df555f55bce10eee760f8384477644750
+            angle: 41c0f6c453cc35c6750c3ef7137f1ef395cc2bc8
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Seleccionar el SDK solo en la copia de prueba
+        run: |
+          $pin = Get-Content .fvmrc -Raw | ConvertFrom-Json
+          if ('${{ matrix.channel }}' -eq 'estable' -and $pin.flutter -ne '${{ matrix.flutter }}') {
+            throw 'El motor estable debe coincidir con .fvmrc'
+          }
+          $pin.flutter = '${{ matrix.flutter }}'
+          $pin | ConvertTo-Json -Compress | Set-Content .fvmrc -Encoding utf8
+      - name: Preparar Flutter y la caché
+        uses: ./.github/actions/flutter-desktop
+      - name: Verificar las revisiones de Flutter y ANGLE
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP flutter
+          if ((git -C $sdk rev-parse HEAD) -ne '${{ matrix.revision }}') { throw 'Revisión inesperada de Flutter' }
+          if (!(Select-String -Path "$sdk/DEPS" -Pattern "third_party/angle.*${{ matrix.angle }}")) { throw 'Revisión inesperada de ANGLE' }
+          flutter --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ('${{ matrix.channel }}' -eq 'experimental') {
+            # The beta SDK pins a newer test_api. Record every solver change.
+            flutter pub get
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            git diff -- pubspec.lock
+          }
+      - name: Compilar Sameeri y comprobar el bloqueo de versiones
+        run: |
+          ./scripts/build-windows.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ('${{ matrix.channel }}' -ne 'experimental') {
+            git diff --exit-code -- pubspec.lock
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Comprobar el arranque del ejecutable
+        run: |
+          $exe = (Resolve-Path build/windows/x64/runner/Release/sameeri.exe).Path
+          $app = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            do {
+              if ($app.HasExited) { throw "Cierre prematuro de Sameeri ($($app.ExitCode))" }
+              $app.Refresh()
+              $ready = $app.MainWindowHandle -ne 0 -and $app.Responding -and
+                (Test-Path "$env:APPDATA/SkContreras/Sameeri/jiruhub/default.isar")
+              if (!$ready) { Start-Sleep -Milliseconds 500 }
+            } until ($ready -or [DateTime]::UtcNow -gt $deadline)
+            if (!$ready) { throw 'No se confirmó la ventana de Sameeri' }
+            Start-Sleep -Seconds 3
+            $app.Refresh()
+            if ($app.HasExited -or !$app.Responding) { throw 'La ventana dejó de responder' }
+          } finally {
+            if (!$app.HasExited) {
+              $null = $app.CloseMainWindow()
+              if (!$app.WaitForExit(20000)) { $app.Kill(); throw 'Tiempo de cierre agotado' }
+            }
+          }
+          if ($app.ExitCode -ne 0) { throw "Salida con error $($app.ExitCode)" }
+      - name: Pruebas de reproducción, imágenes y cierre
+        run: |
+          flutter test --no-pub --reporter expanded --concurrency=2 test/windows_vanguard_test.dart test/windows_recovery_test.dart test/preview_error_recovery_test.dart test/artwork_palette_test.dart test/hero_artwork_test.dart test/featured_carousel_controller_test.dart test/home_performance_profile_test.dart test/episode_render_mode_test.dart test/episode_player_initialization_test.dart test/media_owners_shutdown_test.dart test/playback_shutdown_test.dart test/application_exit_test.dart
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Guardar copia de prueba sin publicar una versión
+        if: matrix.channel != 'control'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sameeri-${{ matrix.channel }}-flutter-${{ matrix.flutter }}-windows-x64
+          path: |
+            build/windows/sameeri-windows-x86_64.zip
+            build/windows/sameeri-windows-x86_64.zip.sha256
+            pubspec.lock
+          if-no-files-found: error
+          compression-level: 0
