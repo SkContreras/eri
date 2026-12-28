@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:jiruhub/data/services/episode_download_manager.dart';
 import 'package:jiruhub/data/services/episode_download_resolver.dart';
 import 'package:jiruhub/data/services/episode_download_transport.dart';
+import 'package:jiruhub/services/media/episode_stream_startup.dart';
 import 'package:jiruhub/models/extension.dart';
 
 // Protocol fixture, not a playable movie. The native decoder needs separate
@@ -32,6 +33,29 @@ Future<void> until(bool Function() check) async {
 }
 
 void main() {
+  test('a late duration restarts a finished download and keeps partial progress', () async {
+    final updates = StreamController<Duration>.broadcast();
+    addTearDown(updates.close);
+    final finished = offlineResumePosition(99, Duration.zero, updates.stream);
+    updates.add(Duration.zero);
+    updates.add(const Duration(seconds: 100));
+    expect(await finished, Duration.zero);
+    expect(updates.hasListener, isFalse);
+    expect(await offlineResumePosition(35, const Duration(seconds: 100), updates.stream),
+        const Duration(seconds: 35));
+    expect(await offlineResumePosition(0, Duration.zero, updates.stream), Duration.zero);
+    expect(updates.hasListener, isFalse);
+    expect(await offlineResumePosition(35, Duration.zero, updates.stream,
+        timeout: const Duration(milliseconds: 20)), const Duration(seconds: 35));
+    expect(updates.hasListener, isFalse);
+    final closed = Completer<void>();
+    final pending = offlineResumePosition(35, Duration.zero, updates.stream,
+        closing: closed.future);
+    closed.complete();
+    await pending.timeout(const Duration(milliseconds: 300));
+    expect(updates.hasListener, isFalse);
+  });
+
   test('offline presence requires a recorded non-adult source',(){
     final json=DownloadEntry(id:'example',title:'Test',group:'1',episode:'1',allowPresence:true).toJson();
     expect(DownloadEntry.fromJson(json,'example').allowPresence,isTrue);

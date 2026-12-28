@@ -34,6 +34,7 @@ class PartyPlayer {
     required this.pause,
     required this.rate,
     this.temporaryRate,
+    this.completed,
   });
   final PartyFrame? Function() read;
   final bool Function(String) select;
@@ -41,6 +42,7 @@ class PartyPlayer {
   final Future<void> Function() play, pause;
   final Future<void> Function(double) rate;
   final void Function(double?)? temporaryRate;
+  final bool Function()? completed;
 }
 
 class PartySession {
@@ -82,8 +84,9 @@ class PartySession {
   }
 
   void _holdForGuest() {
-    if (_holding || following || !navigates || _destination?.watching != true)
+    if (_holding || following || !navigates || _destination?.watching != true) {
       return;
+    }
     _resumeAfterWait = player.read()?.playing == true;
     _holding = true;
     if (_resumeAfterWait) player.pause().ignore();
@@ -130,7 +133,7 @@ class PartySession {
     if (_destination?.episode != frame?.episode && _destination != null) {
       return null;
     }
-    if (_holding && frame != null) {
+    if (frame != null && (_holding || prepared?.call() == false)) {
       return PartyFrame(
         frame.episode,
         frame.position,
@@ -189,12 +192,12 @@ class PartySession {
       _events.add(null);
       return;
     }
-    if (target.episode != player.read()?.episode || prepared?.call() == false) {
-      return;
-    }
+    if (target.episode != player.read()?.episode) return;
+    final finished = player.completed?.call() == true;
+    if (!finished && prepared?.call() == false) return;
     _holding = false;
     _events.add(null);
-    if (!_resumeAfterWait) return;
+    if (!_resumeAfterWait || finished) return;
     final current = _revision;
     player.play().then((_) {
       if (_connected && current == _revision && !following) changed();
@@ -328,24 +331,39 @@ class PartySession {
     }
   }
 
+  // Matching releases can differ in duration by a few seconds. Calling
+  // play() on a guest already at EOF makes mpv restart the old episode.
+  // Keep its receipt while the host finishes, but still follow a rewind.
+  bool _finishedTogether(PartyFrame remote, PartyFrame local) {
+    if (player.completed?.call() != true || !remote.matches(local)) return false;
+    final target = remote.target(_age.elapsedMilliseconds + _delay);
+    final end = local.duration < remote.duration ? local.duration : remote.duration;
+    return target >= end - (remote.playing ? 450 : 120);
+  }
+
   void confirmPlayback() {
     if (!navigates ||
         _destination?.watching != true ||
         !following ||
         !_connected ||
-        _opening)
+        _opening) {
       return;
+    }
     final local = player.read(), remote = _latest;
     if (local == null ||
         remote == null ||
         !remote.matches(local) ||
-        local.episode != _destination?.episode ||
-        prepared?.call() == false) {
+        local.episode != _destination?.episode) {
+      _withdraw();
+      return;
+    }
+    final finished = _finishedTogether(remote, local);
+    if (!finished && prepared?.call() == false) {
       _withdraw();
       return;
     }
     _checkReady?.cancel();
-    if (remote.correction(local, _age.elapsedMilliseconds + _delay) != null) {
+    if (!finished && remote.correction(local, _age.elapsedMilliseconds + _delay) != null) {
       _withdraw();
       if (!remote.playing && _seekAttempts >= 3) {
         _set(PartyPhase.mismatch);
@@ -837,6 +855,10 @@ class PartySession {
             _set(PartyPhase.mismatch);
             continue;
           }
+          if (_finishedTogether(remote, local)) {
+            if (navigates) confirmPlayback();
+            continue;
+          }
           if (!remote.playing && local.playing) await player.pause();
           if (!current()) continue;
           if ((remote.rate - (_tempo?.base ?? local.rate)).abs() > .01) {
@@ -876,7 +898,7 @@ class PartySession {
           if (!current()) continue;
           final next = player.read();
           if (next == null || !remote.matches(next)) continue;
-          if (remote.playing && !next.playing) {
+          if (remote.playing && !next.playing && !_finishedTogether(remote, next)) {
             await player.play();
             // Measure once the decoder actually starts. Seeking for network-sized
             // errors can take longer than the whole offset, especially on HTTP.

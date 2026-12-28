@@ -14,6 +14,7 @@ import 'package:jiruhub/views/widgets/compatible_video.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:jiruhub/services/media/episode_video_controller.dart';
+import 'package:jiruhub/services/media/episode_stream_startup.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/views/pages/watch/video/anime4k_button.dart';
 import 'package:file_picker/file_picker.dart';
@@ -856,6 +857,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   StreamSubscription<String>? errors;
   final _medals = MedalPlayback(MedalBook.shared);
   StreamSubscription<Duration>? _medalPositions;
+  StreamSubscription<bool>? _playingChanges;
   Timer? saveTimer;
   final _discord = DiscordPlayback();
   final _viewport = EpisodeViewport();
@@ -910,7 +912,6 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
         await p.setAudioTrack(AudioTrack.uri(widget.local.audio!.uri.toString()));
       }
       if (closing || failed) return;
-      opened = true;
       final medalId = widget.entry.medalId ?? widget.entry.id;
       _medalPositions = p.stream.position.listen((position) {
         if (closing || failed || !lease.isActive || !p.state.playing || p.state.buffering) {
@@ -921,14 +922,20 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
           series: widget.entry.seriesKey == widget.entry.id ? null : widget.entry.seriesKey,
           offline:true);
       });
-      if (widget.entry.position > 0) {
-        final duration = p.state.duration.inSeconds;
-        final resume = duration > 0 && widget.entry.position >= duration - 2 ? 0 : widget.entry.position;
-        if (resume > 0) await p.seek(Duration(seconds: resume));
-      }
-      if (closing) return;
+      final resume = await offlineResumePosition(
+        widget.entry.position, p.state.duration, p.stream.duration,
+        closing: _shutdownRegistration!.whenClosing);
+      if (closing || failed) return;
+      if (resume > Duration.zero) await p.seek(resume);
+      if (closing || failed) return;
+      _playingChanges = p.stream.playing.listen((playing) {
+        if (playing || closing || failed || !opened) return;
+        _medals.reset();
+        unawaited(_savePosition(p));
+      });
       await p.play();
       if (closing) return;
+      opened = true;
       if (!failed && lease.isActive && widget.entry.allowPresence) {
         final entry = widget.entry;
         _discord.attach(p, () => DiscordEpisode.download(
@@ -937,7 +944,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       }
       saveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
         if (!closing && !failed && opened && p.state.playing) {
-          unawaited(episodeDownloads.savePosition(widget.entry.id, p.state.position));
+          unawaited(_savePosition(p));
         }
       });
       if (mounted) setState(() => loading = false);
@@ -945,6 +952,9 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       if (mounted && !closing) setState(() { failed = true; loading = false; });
     }
   }
+
+  Future<void> _savePosition(Player p) => episodeDownloads.savePosition(
+    widget.entry.id, p.state.completed ? Duration.zero : p.state.position);
 
   Future<void> _release() async {
     closing = true;
@@ -957,8 +967,9 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       await stopDiscord;
       await errors?.cancel();
       await _medalPositions?.cancel();
+      await _playingChanges?.cancel();
       if (p != null) {
-        if (opened && !failed) await episodeDownloads.savePosition(widget.entry.id, p.state.position);
+        if (opened && !failed) await _savePosition(p);
       }
     } finally {
       // Persistence or subscription failures must not skip native cleanup.

@@ -8,6 +8,40 @@ final _openFailure = RegExp(
   caseSensitive: false,
 );
 
+/// A paused open can return before mpv publishes the duration. In particular
+/// don't seek an already finished download straight back to EOF. Bound the
+/// wait and release the listener even when the route closes during startup.
+Future<Duration> offlineResumePosition(
+  int savedSeconds,
+  Duration duration,
+  Stream<Duration> updates, {
+  Duration timeout = const Duration(seconds: 2),
+  Future<void>? closing,
+}) async {
+  if (savedSeconds <= 0) return Duration.zero;
+  if (duration.inSeconds <= 0) {
+    final ready = Completer<Duration>();
+    void finish(Duration value) {
+      if (!ready.isCompleted) ready.complete(value);
+    }
+    final subscription = updates.listen((value) {
+      if (value.inSeconds > 0) finish(value);
+    }, onDone: () => finish(Duration.zero), onError: (Object _) => finish(Duration.zero));
+    try {
+      duration = await Future.any([
+        ready.future,
+        if (closing != null) closing.then((_) => Duration.zero),
+      ]).timeout(timeout, onTimeout: () => Duration.zero);
+    } finally {
+      await subscription.cancel();
+    }
+  }
+  if (duration.inSeconds > 0 && savedSeconds >= duration.inSeconds - 2) {
+    return Duration.zero;
+  }
+  return Duration(seconds: savedSeconds);
+}
+
 /// Sampled by the existing one-second playback timer. A paused player,
 /// seek or episode change must never contribute to a stall.
 class EpisodeStallMonitor {

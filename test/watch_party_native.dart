@@ -158,7 +158,7 @@ void registerNativePartyTest() {
       }
     },
     skip:
-        !Platform.isLinux ||
+        !(Platform.isLinux || Platform.isWindows) ||
         Platform.environment['ERI_NATIVE_SHUTDOWN_TEST'] != '1',
     timeout: const Timeout(Duration(minutes: 2)),
   );
