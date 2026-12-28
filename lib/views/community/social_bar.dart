@@ -26,10 +26,10 @@ import 'welcome.dart';
 class SocialBar extends StatefulWidget {
   const SocialBar({super.key});
   @override
-  State<SocialBar> createState() => _SocialBarState();
+  State<SocialBar> createState() => SocialBarState();
 }
 
-class _SocialBarState extends State<SocialBar> {
+class SocialBarState extends State<SocialBar> {
   final c = Community.shared;
   final desktop = DesktopRoom.shared;
   PartySession get room => desktop.session;
@@ -40,7 +40,7 @@ class _SocialBarState extends State<SocialBar> {
   final _pending = Queue<Future<void> Function()>();
   bool get es => JiruHubStorage.getSetting(SettingKey.language) == 'es';
   String t(String spanish, String english) => es ? spanish : english;
-  static const _welcomed = 'eri-welcome-v2';
+  Future<void> openRoom() => _open();
 
   @override
   void initState() {
@@ -54,35 +54,9 @@ class _SocialBarState extends State<SocialBar> {
       if (mounted) unawaited(_handlePending());
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_start());
+      // Restore existing accounts. Sign-in is requested only by social actions.
+      if (mounted) unawaited(c.start());
     });
-  }
-
-  Future<void> _start() async {
-    await c.start();
-    if (!mounted ||
-        _showing ||
-        _pending.isNotEmpty ||
-        router.routeInformationProvider.value.uri.path != '/' ||
-        JiruHubStorage.settings.get(_welcomed) == true) {
-      return;
-    }
-    // Existing linked identities may need to finish their secure-store read.
-    if (c.available ||
-        JiruHubStorage.settings.get('eri-oauth-enabled') == true) {
-      return;
-    }
-    _showing = true;
-    try {
-      final joined = await welcome(context, es: es, first: true);
-      await JiruHubStorage.settings.put(_welcomed, true);
-      if (mounted && joined && _pending.isEmpty) {
-        await _panel(c.alias == null ? SocialPage.edit : SocialPage.me);
-      }
-    } finally {
-      _showing = false;
-      unawaited(_handlePending());
-    }
   }
 
   Future<void> _handlePending() async {
@@ -144,7 +118,6 @@ class _SocialBarState extends State<SocialBar> {
     if (!mounted) return;
     if (!c.linked) {
       if (!await welcome(context, es: es) || !mounted) return;
-      await JiruHubStorage.settings.put(_welcomed, true);
     }
     if (!mounted || !c.linked) return;
     final result = await showDialog<EriLink>(

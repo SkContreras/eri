@@ -1,6 +1,7 @@
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/views/widgets/shell/empty_section.dart';
+import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 
 import 'package:file_picker/file_picker.dart';
@@ -367,7 +368,9 @@ class _ExtensionPageState extends State<ExtensionPage> {
                   ? EmptySection(
                       icon: Icons.extension_outlined,
                       title: 'common.no-extension'.i18n,
-                      description: 'home.sources-hint'.i18n,
+                      description: eriSpanish(context)
+                          ? 'Una fuente conecta Eri con un catálogo. Si tienes su dirección, usa «Agregar fuente».'
+                          : 'A source connects Eri to a catalog. If you have its address, choose “Add source”.',
                       action: isStoreEdition
                           ? TextButton.icon(
                               icon: const Icon(Icons.policy_outlined, size: 18),

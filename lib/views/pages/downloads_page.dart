@@ -1,6 +1,7 @@
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/services/discord/discord_playback.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
+import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -620,6 +621,18 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     color: colors.onSurfaceVariant,
                   ),
                 ),
+                const SizedBox(height: 16),
+                Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 6, children: [
+                  FilledButton.icon(
+                    onPressed: () => openEriPage(context, '/search'),
+                    icon: const Icon(Icons.search_rounded, size: 19),
+                    label: Text(downloadsText(context, 'Buscar una serie', 'Find a series')),
+                  ),
+                  TextButton(
+                    onPressed: () => showEriGuide(context, topic: GuideTopic.downloads),
+                    child: Text(downloadsText(context, 'Cómo descargar', 'How to download')),
+                  ),
+                ]),
               ],
             ],
           ],
