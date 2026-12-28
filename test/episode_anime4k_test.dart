@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_anime4k_policy.dart';
 import 'package:jiruhub/services/media/episode_video_viewport.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -431,6 +432,39 @@ void main() {
     expect(video.sizes, [(3840, 2160)]);
     expect(player.shaders, shaders);
     expect(notices, isEmpty);
+  });
+
+  test('a failed restore notice cannot block player cleanup or music', () async {
+    final isolation = PlaybackIsolation();
+    addTearDown(isolation.dispose);
+    final lease = isolation.reserveEpisode();
+    await lease.ready;
+    final control = Anime4KControl();
+    addTearDown(control.dispose);
+    await attachEpisodeAnime4K(
+      player, video, EpisodeAnime4K.high,
+      displaySize: () => const Size(878, 494),
+      checks: checks.stream,
+      control: control,
+      onNotice: (notice) {
+        notices.add(notice);
+        throw StateError('No messenger on desktop');
+      },
+    );
+    expect(notices, [Anime4KNotice.restoreOnly]);
+    expect(player.shaders, isNotEmpty);
+    expect(control.state, Anime4KState.restore);
+    expect(isolation.tryAcquirePreview(), isNull);
+    player.decoder = 'no';
+    await sample(2, 0);
+    expect(notices.last, Anime4KNotice.noGpu);
+    expect(control.state, Anime4KState.unavailable);
+    expect(checks.hasListener, isFalse);
+    await player.release.single();
+    lease.release();
+    final music = isolation.tryAcquirePreview();
+    expect(music, isNotNull);
+    music!.release();
   });
 
   test('mpv comma readback survives window to fullscreen and reset', () async {

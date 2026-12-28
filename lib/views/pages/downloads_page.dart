@@ -787,6 +787,25 @@ class _DownloadIcon extends StatelessWidget {
   );
 }
 
+/// FluentApp has no root Material messenger. Keep notices on this route only,
+/// even if a late video event arrives during navigation.
+class OfflineEpisodeNotices {
+  final _key = GlobalKey<ScaffoldMessengerState>();
+
+  Widget wrap(Scaffold player) => ScaffoldMessenger(key: _key, child: player);
+
+  void show(String message) {
+    final messenger = _key.currentState;
+    if (messenger == null || !messenger.mounted) return;
+    messenger
+      ..removeCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 3),
+      ));
+  }
+}
+
 /// Local-only route. No extension runtime, catalog lookup or playback recovery.
 class _OfflineEpisodePlayer extends StatefulWidget {
   const _OfflineEpisodePlayer({required this.entry, required this.local});
@@ -806,6 +825,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   Timer? saveTimer;
   final _discord = DiscordPlayback();
   final _viewport = EpisodeViewport();
+  final _notices = OfflineEpisodeNotices();
   final _anime4K = Platform.isWindows || Platform.isLinux
       ? Anime4KControl(blocked: () => VanguardGuard.shared.blockNow)
       : null;
@@ -841,10 +861,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
         protocolWhitelist:['file']));
       video = createEpisodeVideoController(p, viewport: _viewport, anime4K: _anime4K, onAnime4KNotice: (notice) {
         if (!mounted || closing || !(ModalRoute.isCurrentOf(context) ?? true)) return;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(downloadsText(context, notice.es, notice.en)),
-          duration: const Duration(seconds: 3),
-        ));
+        _notices.show(downloadsText(context, notice.es, notice.en));
       });
       errors = p.stream.error.listen((_) {
         unawaited(_discord.close());
@@ -921,7 +938,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   @override
   Widget build(BuildContext context) {
     final p = player;
-    return Scaffold(backgroundColor: Colors.black, appBar: AppBar(
+    return _notices.wrap(Scaffold(backgroundColor: Colors.black, appBar: AppBar(
       title: Text(widget.entry.title + ' · ' + widget.entry.episode),
       actions: [
         if (!loading && !failed && _anime4K != null)
@@ -972,6 +989,6 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
               } else { await p.setSubtitleTrack(SubtitleTrack.no()); }
             }),
         ])),
-      ]));
+      ])));
   }
 }
