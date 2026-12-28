@@ -33,7 +33,7 @@ Todos los métodos permiten añadir `atadenoise` con una ventana de cinco fotogr
 
 Se aceptan MP4 y listas HLS locales verificadas por el gestor, en SDR, con píxeles cuadrados y sin rotación. La salida es H.264 4:2:0 en MKV, CRF 17, ajustada al rectángulo de 1920 × 1080 con dimensiones pares. Un vídeo 4:3 queda en 1440 × 1080. Se copian las pistas de audio compatibles y los subtítulos de texto se convierten a SubRip. Esta conversión puede perder estilos. Si una pista no se puede convertir o falta un motor, la exportación falla y conserva el original.
 
-El gestor valida las rutas antes de abrirlas, limita FFmpeg a archivos locales y mantiene la descarga en uso durante la operación. Codifica en una carpeta temporal junto al destino. Comprueba dimensiones, duración y número de pistas antes de publicar la copia. Rechaza nombres existentes. El tiempo y espacio necesarios dependen del material y del equipo.
+El gestor valida las rutas antes de abrirlas, limita FFmpeg a archivos locales y mantiene la descarga en uso durante la operación. Codifica en una carpeta temporal junto al destino. Comprueba las dimensiones, el número de pistas y la duración del archivo. Cuando el contenedor la ofrece, comprueba también la duración de la pista de vídeo antes de publicar la copia. Rechaza nombres existentes. El tiempo y espacio necesarios dependen del material y del equipo.
 
 ## Preparar los modelos opcionales
 

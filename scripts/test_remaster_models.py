@@ -5,8 +5,6 @@ import runpy
 import subprocess
 import tempfile
 
-import vapoursynth as vs
-
 SCRIPT = Path(__file__).resolve().parents[1] / 'assets' / 'anime4k' / 'Remaster.vpy'
 
 
@@ -15,6 +13,12 @@ def run(*args):
 
 
 def main():
+    # The optional runtime is only needed for this explicit integration test.
+    # Standard unittest discovery must also work on a base Python install.
+    try:
+        import vapoursynth as vs
+    except ImportError as error:
+        raise SystemExit('VapourSynth is required. See docs/remaster.md.') from error
     print(vs.__version__, vs.core.ncnn.Version(), flush=True)
     with tempfile.TemporaryDirectory() as folder:
         src = Path(folder) / 'Prueba local.mp4'

@@ -150,15 +150,15 @@ LIBGL_ALWAYS_SOFTWARE=1 python3 tools/video_quality/check_signals.py /tmp/render
 LIBGL_ALWAYS_SOFTWARE=1 python3 scripts/video_benchmark.py --libmpv /tmp/render_mpv --ultra-sd --width 568 --height 320 --output resultados-libmpv
 ```
 
-La prueba de selectividad usa patrones sin pérdidas para comprobar que disminuyan los bloques y el ruido cromático sin borrar contornos fuertes. También verifica el nivel de negro, la identidad del color neutro y el efecto del antialiasing sobre diagonales, bordes axiales y trazos de un píxel.
+La prueba de selectividad usa patrones sin pérdidas. En la prueba de bloques, el salto medio de luminancia en la cuadrícula bajó de 9,34 a 6,61 sobre 255, mientras que el salto del borde fuerte se mantuvo en 101,26. La desviación del indicador de croma rojo menos azul bajó de 14,49 a 3,18. También se verifican el nivel de negro, la identidad del color neutro y el efecto del antialiasing sobre diagonales, bordes axiales y trazos de un píxel.
 
-En una ejecución con Arch Linux, libmpv 0.42 y Mesa 26 por software, la entrada de 568 × 320 se obtuvo comprimiendo un patrón estático de 1916 × 1080. La prueba redondea a anchura par para las métricas en 4:2:0.
+En [la comparación con Arch Linux, libmpv y Mesa por software](https://github.com/SkContreras/eri/actions/runs/52200961007), la entrada de 568 × 320 se obtuvo comprimiendo un patrón estático de 1916 × 1080. La prueba redondea a anchura par para las métricas en 4:2:0.
 
 | Cadena | VMAF ↑ | SSIM ↑ | CAMBI ↓ |
 | --- | ---: | ---: | ---: |
 | Sin filtros | 47,96 | 0,965002 | 0,207 |
-| Una CNN | 62,28 | 0,968693 | 0,135 |
-| Ultra SD | 66,51 | 0,968166 | 0,217 |
+| Una CNN | 62,29 | 0,968692 | 0,135 |
+| Ultra SD | 66,52 | 0,968166 | 0,216 |
 | Ultra SD con reducción de ruido | 68,04 | 0,968965 | 0,431 |
 
 En este patrón la segunda CNN mejoró VMAF, con una pequeña pérdida de SSIM y un aumento del indicador de bandas. Para valorar el resultado en un episodio real conviene comparar fondos, letras pequeñas, líneas finas y escenas con movimiento. La prueba no mide los FPS de una GPU física.
