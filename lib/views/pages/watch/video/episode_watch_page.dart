@@ -132,20 +132,21 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
     );
     final result = <int>{};
     for (var i = 0; i < c.playList.length; i++) {
-      final key = c.canonicalKeys[i];
+      final key = c.progressKeyAt(i);
       final ep = c.playList[i];
       final canonical = key == null
           ? null
           : EpisodeProgressStore.canonical(key, raw);
-      final stored =
-          canonical ??
-          (c.segmented
-              ? null
-              : local[EpisodeProgressStore.episodeKey(
-                  c.episodeGroupId,
-                  ep.name,
-                  ep.url,
-                )]);
+      final stored = EpisodeProgressStore.reconcile(
+        canonical,
+        c.segmented
+            ? null
+            : local[EpisodeProgressStore.episodeKey(
+                c.episodeGroupId,
+                ep.name,
+                ep.url,
+              )],
+      );
       if (stored?.completed == true) result.add(i);
     }
     return result;
@@ -718,10 +719,13 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
                 valueListenable: JiruHubStorage.settings.listenable(
                   keys: [SettingKey.episodeProgress],
                 ),
-                builder: (context, _, __) {
-                  final watched = _watched();
-                  return Obx(() => _layout(bounds.biggest, full, watched));
-                },
+                builder: (context, _, __) => StreamBuilder(
+                  stream: c.canonicalKeys.isEmpty ? c.episodeContext?.catalogUpdates : null,
+                  builder: (context, _) {
+                    final watched = _watched();
+                    return Obx(() => _layout(bounds.biggest, full, watched));
+                  },
+                ),
               ),
             ),
           ),

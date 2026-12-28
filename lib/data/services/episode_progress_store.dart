@@ -38,6 +38,23 @@ class EpisodeProgressStore {
     final row=raw[_canonicalTitle(key.releaseId)];
     return row is Map<Object?,Object?>?EpisodeProgress.decode(row[key.number.toString()]):null;
   }
+
+  /// Merge only records already matched to the same release and episode.
+  /// Resume follows the latest position. Finishing survives a partial rewatch
+  /// or a source change, but an explicit "unwatched" is authoritative.
+  static EpisodeProgress? reconcile(EpisodeProgress? shared, EpisodeProgress? local) {
+    if (shared == null) return local;
+    if (local == null) return shared;
+    if (shared.manual && (!local.manual || local.savedAt <= shared.savedAt)) {
+      return shared;
+    }
+    final newer = local.savedAt > shared.savedAt ? local : shared;
+    if (newer.manual || newer.completed || !shared.completed && !local.completed) {
+      return newer;
+    }
+    return EpisodeProgress(newer.position, newer.duration, completed: true,
+        savedAt: newer.savedAt, edition: newer.edition, scope: newer.scope);
+  }
   static Map<CanonicalEpisodeKey,EpisodeProgress> canonicalSnapshot(UnifiedEpisodeCatalog catalog,Object? snapshot){
     if(snapshot is! Map<Object?,Object?>)return {};
     final releases=<int,Object?>{};
@@ -108,19 +125,20 @@ class EpisodeProgressStore {
           final position=_legacySeconds(h.progress),duration=_legacySeconds(h.totalProgress);
           if(position!=null&&duration!=null&&duration>0&&p?.manual!=true&&(p==null||h.date.millisecondsSinceEpoch>p.savedAt)){
             p=EpisodeProgress(position.clamp(0,duration).toInt(),duration,
-              completed:position>=duration,savedAt:h.date.millisecondsSinceEpoch);
+              completed:position>=duration || p?.completed==true,savedAt:h.date.millisecondsSinceEpoch);
           }
         }
         if(p==null)continue;
         final release=episode.key.releaseId,number=episode.key.number.toString();
         final oldRows=pending[release]??snapshot[_canonicalTitle(release)];
         final old=oldRows is Map?EpisodeProgress.decode(oldRows[number]):null;
-        if(old==null||p.savedAt>old.savedAt&&(old.manual!=true||p.manual)){
+        final merged = reconcile(old, p)!;
+        if(!identical(merged, old)){
           final rows=pending.putIfAbsent(release,(){
             final stored=snapshot[_canonicalTitle(release)];
             return stored is Map<Object?,Object?>?Map<Object?,Object?>.of(stored):<Object?,Object?>{};
           });
-          rows[number]=p.toMap();
+          rows[number]=merged.toMap();
         }
       }
     }
@@ -186,15 +204,19 @@ class EpisodeProgressStore {
     final entries=existing is Map<Object?,Object?>?Map<Object?,Object?>.of(existing):<Object?,Object?>{};
     final epKey=episodeKey(group,episodeName,episodeUrl);
     final previous=EpisodeProgress.decode(entries.remove(epKey));
+    final old = canonicalKey == null ? null : canonical(canonicalKey, all);
+    final cleared = old?.manual == true && old?.completed == false;
+    final seenHere = completed || !cleared && previous?.completed == true;
+    final now = DateTime.now().millisecondsSinceEpoch;
     entries[epKey]=EpisodeProgress(position.clamp(0,duration).toInt(),duration,
-      completed:completed || previous?.completed==true,manual:previous?.manual==true&&previous?.completed==true,savedAt:DateTime.now().millisecondsSinceEpoch,edition:edition?.name,scope:scope).toMap();
+      completed:seenHere,manual:!cleared&&previous?.manual==true&&previous?.completed==true,
+      savedAt:now,edition:edition?.name,scope:scope).toMap();
     while(entries.length>2000){entries.remove(entries.keys.first);}
     all[key]=entries;
     if(canonicalKey!=null){
-      final old = canonical(canonicalKey, all);
-      final keepMark = old?.manual == true && old?.completed == true;
       _putCanonical(all,canonicalKey,EpisodeProgress(position.clamp(0,duration).toInt(),duration,
-        manual:keepMark,completed:completed||keepMark,savedAt:DateTime.now().millisecondsSinceEpoch,edition:edition?.name,scope:scope));
+        manual:old?.manual==true && (!cleared || !completed),
+        completed:seenHere || old?.completed==true,savedAt:now,edition:edition?.name,scope:scope));
     }
     while(all.length>400){all.remove(all.keys.first);}
     await JiruHubStorage.setSetting(SettingKey.episodeProgress,all);
@@ -205,8 +227,9 @@ class EpisodeProgressStore {
     final position=completed?segment.canonicalEnd:segment.canonicalPosition(physicalPosition);
     final all=_read();
     final old = canonical(window.key, all);
-    final keepMark = old?.manual == true && old?.completed == true;
-    _putCanonical(all,window.key,EpisodeProgress(position,total,manual:keepMark,completed:keepMark||completed&&window.last,
+    final finished = completed && window.last;
+    _putCanonical(all,window.key,EpisodeProgress(position,total,
+      manual:old?.manual==true && (old?.completed==true || !finished),completed:old?.completed==true || finished,
       savedAt:DateTime.now().millisecondsSinceEpoch,edition:window.binding.edition.name,scope:window.binding.scope));
     while(all.length>400){all.remove(all.keys.first);}
     await JiruHubStorage.setSetting(SettingKey.episodeProgress,all);

@@ -626,6 +626,12 @@ class VideoPlayerController extends GetxController {
     return previous == null ? null : () => chooseEpisode(previous);
   }
 
+  // A source handoff can finish before its catalog. Only use a late match
+  // when the parent verified the exact source, group, index and episode URL.
+  CanonicalEpisodeKey? progressKeyAt(int i) =>
+      canonicalKeys[i] ?? (canonicalKeys.isEmpty && !segmented
+          ? episodeContext?.latestKey?.call(i) : null);
+
   Future<void> markWatched(int i, bool value) async {
     if (_closing || i < 0 || i >= playList.length || (segmented && i != playIndex)) return;
     final episode = playList[i];
@@ -635,7 +641,7 @@ class VideoPlayerController extends GetxController {
       duration: playbackWindow?.binding.canonicalDuration ??
           (i == _progressEpisode && duration.value.inSeconds > 0
               ? duration.value.inSeconds : episode.durationSeconds),
-      canonicalKey: canonicalKeys[i], edition: canonicalEditions[i],
+      canonicalKey: progressKeyAt(i), edition: canonicalEditions[i],
       scope: playbackWindow?.binding.scope ?? _scope(i), canonicalOnly: segmented,
     );
   }
@@ -1433,7 +1439,7 @@ class VideoPlayerController extends GetxController {
       final legacy=history!=null&&history.episodeId==requested&&
         history.episodeGroupId==episodeGroupId&&history.episodeTitle==episode.name
           ?parseHistorySeconds(history.progress):null;
-      final key=canonicalKeys[requested];
+      final key=progressKeyAt(requested);
       final shared=key==null?null:EpisodeProgressStore.canonical(key);
       final resume=EpisodeProgressStore.compatibleResume(shared,event.inSeconds,
         edition:canonicalEditions[requested]??EpisodeEdition.unknown,scope:_scope(requested));
@@ -2457,7 +2463,7 @@ class VideoPlayerController extends GetxController {
       ..totalProgress = total.toString();
     await EpisodeProgressStore.record(package:runtime.extension.package,url:detailUrl,
       group:episodeGroupId,episodeName:ep.name,episodeUrl:ep.url,
-      position:completed?total:position,duration:total,completed:completed,canonicalKey:canonicalKeys[i],
+      position:completed?total:position,duration:total,completed:completed,canonicalKey:progressKeyAt(i),
       edition:canonicalEditions[i]??EpisodeEdition.unknown,scope:_scope(i))
       .catchError((Object _){});
     await _persistHistory(history);
