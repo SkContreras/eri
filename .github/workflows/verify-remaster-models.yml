@@ -72,6 +72,7 @@ jobs:
               pacman -Syu --noconfirm --needed mpv ffmpeg python vulkan-swrast
               vsdir=$(python -c "import pathlib, vapoursynth as vs; print(pathlib.Path(vs.__file__).parent)")
               cp -R /tmp/ncnn/. "$vsdir/../"
+              export VSSCRIPT_PATH="$(python -m vapoursynth get-vsscript)"
               python -m vapoursynth config
               python -m vapoursynth check-env
               python -c "import vapoursynth as vs; print(vs.core.ncnn.Version())"

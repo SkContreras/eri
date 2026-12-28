@@ -67,6 +67,13 @@ Si el gestor de paquetes no encuentra una distribución compatible, consulta las
 
 En una instalación de VapourSynth R81 para reproducción en vivo, comprueba el entorno con `python -m vapoursynth check-env`. Si VSScript indica que desconoce la ruta de Python, ejecuta `python -m vapoursynth config` con el Python que deba usar mpv. Este comando actualiza la configuración de VapourSynth del usuario. Para comprobar qué instalación carga el complemento, consulta `python -m vapoursynth get-plugin-dir`.
 
+En Arch, si inicias mpv sin cargar el perfil de la sesión, puede faltar la ruta de VSScript aunque la configuración sea válida. Usa el Python que tiene NCNN para comprobar la ruta antes de abrir el reproductor.
+
+```sh
+export VSSCRIPT_PATH="$(python -m vapoursynth get-vsscript)"
+python -m vapoursynth check-env
+```
+
 Inicia Sameeri desde la misma terminal para que encuentre `vspipe`, `ffmpeg` y `ffprobe`. Si prefieres el lanzador del escritorio, configura su entorno para incluir las carpetas de los ejecutables en el `PATH`. Instalar VSPipe por separado no añade el filtro VapourSynth a una compilación de libmpv que carezca de él.
 
 ### 2. Pesos de las redes
