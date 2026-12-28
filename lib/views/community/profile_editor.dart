@@ -7,6 +7,7 @@ import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/community/anime_share.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/profile_book.dart';
+import 'package:jiruhub/views/achievements/showcase.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'profile_art.dart';
 import 'text_limit.dart';
@@ -295,6 +296,18 @@ class _ProfileEditorState extends State<ProfileEditor> {
             ),
             _choices('avatar'),
             _choices('cover'),
+            OutlinedButton.icon(
+              onPressed: reading ? null : () async {
+                final cover = await openMedalShowcase(context, es: widget.es, pickCover: true);
+                if (!mounted || cover == null || owner != c.code) return;
+                setState(() {
+                  presets.remove('cover');
+                  photos['cover'] = cover;
+                });
+              },
+              icon: const Icon(Icons.emoji_events_outlined, size: 18),
+              label: Text(t('Elegir portada de logros', 'Choose achievement cover')),
+            ),
             if (reading) const LinearProgressIndicator(),
             const SizedBox(height: 16),
             TextField(
