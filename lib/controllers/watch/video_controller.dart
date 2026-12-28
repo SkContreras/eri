@@ -232,6 +232,26 @@ class VideoPlayerController extends GetxController {
   }
   final _failedMirrors = <String>{};
   final _stall = EpisodeStallMonitor();
+  final _episodeEnd = EpisodeEndGuard();
+  bool _retryingInterruption = false;
+  String? _interruptionNotice;
+
+  bool get interrupted => !segmented && _hasLocalVideo &&
+      player.state.completed && !_episodeEnd.reached(player.state);
+
+  Future<void> retryInterrupted() async {
+    if (_retryingInterruption || !interrupted) return;
+    _retryingInterruption = true;
+    try {
+      // Native play() after EOF restarts at zero. Reload this episode and
+      // let the regular resume path restore the saved position or host clock.
+      final server = currentServerName.value;
+      await retryEpisode(EpisodeEngine.native,
+          server: availableServers.containsKey(server) ? server : null);
+    } finally {
+      _retryingInterruption = false;
+    }
+  }
 
   bool get _canRecoverServer => _hasLocalVideo && canTryNative && !segmented &&
       !_recovering && _sourceRequest == null &&
@@ -668,7 +688,8 @@ class VideoPlayerController extends GetxController {
     if (cues.sample(state.position, advancing: advancing,
         hasNext: nextIndex != null && canControlPlayback && _party?.active != true,
         autoSkipIntro: _introAutoSkip && _party?.active != true,
-        autoNext: creditsAutoNext.value && playMode.value == PlaylistMode.none)) {
+        autoNext: creditsAutoNext.value && playMode.value == PlaylistMode.none &&
+            _episodeEnd.allowCreditCountdown(state))) {
       if (!advancing) return;
       if (cues.active?.kind == SkipKind.opening) {
         unawaited(skipInterval());
@@ -779,7 +800,7 @@ class VideoPlayerController extends GetxController {
   PartySession _makeParty(){
     final bridge=PartyPlayer(
       read:_partyFrame,
-      completed: () => _hasLocalVideo && _nativePlayer?.state.completed == true,
+      completed: () => _hasLocalVideo && _episodeEnd.reached(player.state),
       select:(key){
         final target=_party?.destination;
         final i=target!=null&&target.episode==key&&target.sourceKey!=null&&
@@ -789,7 +810,9 @@ class VideoPlayerController extends GetxController {
         if (i == index.value) {
           // Selecting the same GetX index emits no event. An explicit room
           // retry must restart a failed load, never duplicate an active one.
-          if (!isGettingWatchData.value && !_qualityChanging &&
+          if (interrupted) {
+            unawaited(retryInterrupted());
+          } else if (!isGettingWatchData.value && !_qualityChanging &&
               _progressEpisode == null && !_recovering) {
             isGettingWatchData.value = true;
             unawaited(play());
@@ -804,7 +827,7 @@ class VideoPlayerController extends GetxController {
         _noteQualitySeek();
         await player.seek(Duration(milliseconds:ms));
       },
-      play:()async{if(_party?.active==true&&_hasLocalVideo)await player.play();},
+      play:()async{if(_party?.active==true&&_hasLocalVideo&&!interrupted)await player.play();},
       pause:()async{if((_following||_party?.holding==true)&&_hasLocalVideo)await player.pause();},
       temporaryRate:(rate){
         if(_closing||!_hasLocalVideo||!playbackLease.isActive)return;
@@ -866,7 +889,11 @@ class VideoPlayerController extends GetxController {
       }
     },
     LogicalKeyboardKey.keyF: () => toggleFullscreen(),
-    LogicalKeyboardKey.mediaPlay: () {if(!_closing&&allowPartyControl()&&(!segmented||_windowReady&&!_segmentFinishing))player.play();},
+    LogicalKeyboardKey.mediaPlay: () {
+      if (!_closing && allowPartyControl() && (!segmented || _windowReady && !_segmentFinishing)) {
+        unawaited(interrupted ? retryInterrupted() : player.play());
+      }
+    },
     LogicalKeyboardKey.mediaPause: () {if(!_closing&&allowPartyControl())player.pause();},
     LogicalKeyboardKey.mediaPlayPause: () => playOrPause(),
     LogicalKeyboardKey.mediaTrackNext: () {if (nextIndex case final next?) chooseEpisode(next);},
@@ -1310,6 +1337,10 @@ class VideoPlayerController extends GetxController {
     ]);
     // 自动切换下一集
     _playerSubscriptions.add(player.stream.completed.listen((event) {
+      if (!event && _interruptionNotice != null) {
+        if (serverFailedMessage.value == _interruptionNotice) serverFailedMessage.value = '';
+        _interruptionNotice = null;
+      }
       if (_closing || _qualityChanging || isGettingWatchData.value || _advancing) return;
       if(segmented){
         if(event&&_windowReady){
@@ -1324,6 +1355,23 @@ class VideoPlayerController extends GetxController {
       // A queued EOF from a stopped stream must never advance its replacement.
       if (!event || !player.state.completed || !_hasLocalVideo ||
           !playbackLease.isActive || _recovering) {
+        return;
+      }
+      final state = player.state;
+      if (!_episodeEnd.reached(state)) {
+        logger.warning('[EpisodeEnd] interrupted positionMs=${state.position.inMilliseconds} '
+            'durationMs=${state.duration.inMilliseconds} '
+            'expectedMs=${_episodeEnd.expected(state.duration).inMilliseconds} '
+            'room=${_party?.active == true}');
+        _qualitySession?.fail();
+        unawaited(_recordEpisodeProgress());
+        final message = JiruHubStorage.getSetting(SettingKey.language) == 'es'
+            ? 'El video se interrumpió. Reintenta este episodio o cambia de servidor.'
+            : 'Playback was interrupted. Retry this episode or switch servers.';
+        _interruptionNotice = message;
+        serverFailedMessage.value = message;
+        if (Platform.isAndroid || Platform.isIOS) sendMessage(Message(Text(message)));
+        if (_following) _party?.confirmPlayback();
         return;
       }
       unawaited(_flushTaste());
@@ -1367,7 +1415,10 @@ class VideoPlayerController extends GetxController {
     _playerSubscriptions.add(player.stream.duration.listen((event) async {
       if (_closing) return;
       if (dlnaDevice.value == null) duration.value = displayDuration(event);
-      if (_hasLocalVideo) _updateSkips();
+      if (_hasLocalVideo) {
+        _episodeEnd.observe(player.state.duration);
+        _updateSkips();
+      }
       if (_following || segmented || _isAutoSeekPosition || event.inSeconds == 0) {
         return;
       }
@@ -1487,7 +1538,7 @@ class VideoPlayerController extends GetxController {
     final requestedIndex = index.value;
     bool current() => !_closing && progressGeneration == _progressLoadGeneration &&
         requestedIndex == index.value && playbackLease.isActive;
-    final existing = requested != null || server != null ? watchData : null;
+    final existing = (requested != null || server != null) && !interrupted ? watchData : null;
     final stopWeb = web.stop();
     _canRetryNative = false;
     error.value = '';
@@ -1646,6 +1697,7 @@ class VideoPlayerController extends GetxController {
       if (!current()) return;
       if (dlnaDevice.value == null) {
         _progressEpisode=requestedIndex;
+        _episodeEnd.reset(player.state.duration);
 
         if(segmented&&_windowReady&&player.state.position.inSeconds>=playbackWindow!.segment.end)unawaited(_finishWindow());
       }
@@ -1832,6 +1884,7 @@ class VideoPlayerController extends GetxController {
         currentServerName.value = name;
         _failedMirrors.remove(name);
         watchData = openedWatch;
+        _episodeEnd.reset(player.state.duration);
         serverFailedMessage.value = '';
         if (early != null) {
           unawaited(_publishHlsProbe(openedWatch, early));
@@ -2258,6 +2311,7 @@ class VideoPlayerController extends GetxController {
       early?.token.cancel('Cancelled quality or server change');
       return false;
     }
+    _episodeEnd.reset(player.state.duration);
     if (early != null) {
       unawaited(_publishHlsProbe(watch!, early));
     } else if (_qualityManifest == null) {
@@ -2381,11 +2435,12 @@ class VideoPlayerController extends GetxController {
     if(i==null||i<0||i>=playList.length||dlnaDevice.value!=null||
         isGettingWatchData.value)return;
     final ep=playList[i];
-    final total=player.state.duration.inSeconds;
-    final position=player.state.position.inSeconds;
+    final state = player.state;
+    final total = _episodeEnd.expected(state.duration).inSeconds;
+    final position = state.position.inSeconds;
     // Switching episodes and closing also save progress. Don't replace a
     // completed entry with mpv's last sampled position just short of EOF.
-    completed = completed || player.state.completed;
+    completed = completed || _episodeEnd.reached(state);
     if(total<=0||(!completed&&position<=0))return;
     // Snapshot the active episode before stopping or changing the playlist.
     // A missing screenshot must never discard watch history.
@@ -2665,7 +2720,11 @@ class VideoPlayerController extends GetxController {
     if(!allowPartyControl())return;
     if (_closing||segmented&&(!_windowReady||_segmentFinishing)) return;
     if (dlnaDevice.value == null) {
-      player.playOrPause();
+      if (interrupted) {
+        await retryInterrupted();
+      } else {
+        await player.playOrPause();
+      }
       return;
     }
     if (isPlaying.value) {
@@ -2701,6 +2760,7 @@ class VideoPlayerController extends GetxController {
   Future<void> close() => _shutdownRegistration.close();
 
   Future<void> _close() async {
+    final interruptedAtClose = interrupted;
     if(_boundPlayer!=null)DesktopRoom.shared.detach(_boundPlayer!);
     if(_boundPlayer!=null)_party=null;
     final saveProgress=_recordEpisodeProgress();
@@ -2754,7 +2814,7 @@ class VideoPlayerController extends GetxController {
     await _flushTaste();
     _resetTaste();
     final tracking=canonicalKeys[index.value];
-    if (_progressEpisode == index.value && !_recovering&&(!segmented||_segmentCompleted&&playbackWindow!.last)&&JiruHubStorage.getSetting(SettingKey.autoTracking)==true && anilistID != "" &&
+    if (!interruptedAtClose && _progressEpisode == index.value && !_recovering&&(!segmented||_segmentCompleted&&playbackWindow!.last)&&JiruHubStorage.getSetting(SettingKey.autoTracking)==true && anilistID != "" &&
       (canonicalKeys.isEmpty||tracking?.releaseId.toString()==anilistID&&tracking!.number>0)) {
       AniListProvider.editList(
         status: AnilistMediaListStatus.current,

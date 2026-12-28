@@ -261,6 +261,14 @@ class _VideoPlayerDesktopControlsState
                                     ),
                                   )),
                                 const SizedBox(width: 16),
+                                if (_c.interrupted)
+                                  Tooltip(
+                                    message: 'common.retry'.i18n,
+                                    child: IconButton(
+                                      icon: const Icon(FluentIcons.refresh, size: 16),
+                                      onPressed: _c.retryInterrupted,
+                                    ),
+                                  ),
                                 IconButton(
                                   icon: const Icon(
                                     FluentIcons.chrome_close,

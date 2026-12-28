@@ -42,6 +42,43 @@ Future<Duration> offlineResumePosition(
   return Duration(seconds: savedSeconds);
 }
 
+/// mpv also signals EOF when a server stops sending data mid-episode.
+/// Keep the longest duration advertised by this stream in case its final
+/// update only describes the bytes that made it through.
+class EpisodeEndGuard {
+  Duration _duration = Duration.zero;
+
+  void reset(Duration duration) {
+    _duration = Duration.zero;
+    observe(duration);
+  }
+
+  void observe(Duration duration) {
+    if (duration > _duration) _duration = duration;
+  }
+
+  Duration expected(Duration reported) =>
+      reported > _duration ? reported : _duration;
+
+  bool reached(PlayerState state) {
+    final total = expected(state.duration);
+    if (!state.completed || total <= Duration.zero || state.position <= Duration.zero) {
+      return false;
+    }
+    // Allow a late position sample, but never a large part of a short clip.
+    final gap = (total - state.position).abs();
+    return gap <= const Duration(seconds: 3) && gap <= total ~/ 20;
+  }
+
+  bool allowCreditCountdown(PlayerState state) {
+    final total = expected(state.duration);
+    final remaining = total - state.position;
+    return remaining > Duration.zero &&
+        remaining <= const Duration(minutes: 3) &&
+        remaining <= total ~/ 5;
+  }
+}
+
 /// Sampled by the existing one-second playback timer. A paused player,
 /// seek or episode change must never contribute to a stall.
 class EpisodeStallMonitor {

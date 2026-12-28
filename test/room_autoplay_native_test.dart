@@ -8,6 +8,7 @@ import 'package:hive/hive.dart';
 import 'package:isar/isar.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/index.dart';
@@ -25,6 +26,18 @@ import 'package:media_kit/media_kit.dart';
 const _package = 'animeav1.com';
 const _detail = 'https://animeav1.com/media/eri-fixture';
 const _title = 'Autoplay fixture';
+
+class _ObservedPlayer extends Player {
+  _ObservedPlayer({required super.configuration});
+
+  final seeks = <Duration>[];
+
+  @override
+  Future<void> seek(Duration duration) {
+    seeks.add(duration);
+    return super.seek(duration);
+  }
+}
 
 class _Source extends ExtensionService {
   _Source(this.origin) {
@@ -63,6 +76,7 @@ class _Source extends ExtensionService {
     }
     if (url != 'episode-1' &&
         url != 'episode-3' &&
+        url != 'episode-4' &&
         url != 'https://example.invalid/video') {
       throw StateError('Unexpected server');
     }
@@ -85,7 +99,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final isar = Platform.environment['ERI_TEST_ISAR'];
   test(
-    'native EOF follows the next episode through a same-language mirror and waits for the guest',
+    'native autoplay waits for guests and rejects a premature EOF when watching alone',
     () async {
       final tmp = await Directory.systemTemp.createTemp('eri-autoplay-');
       addTearDown(() => tmp.delete(recursive: true));
@@ -127,7 +141,7 @@ void main() {
       MediaKit.ensureInitialized(
         libmpv: Platform.environment['ERI_TEST_LIBMPV'],
       );
-      final player = Player(
+      final player = _ObservedPlayer(
         configuration: const PlayerConfiguration(
           vo: 'null',
           muted: true,
@@ -149,7 +163,7 @@ void main() {
         runtime: source,
         anilistID: '',
         playList: [
-          for (final n in [1, 2, 3])
+          for (final n in [1, 2, 3, 4])
             ExtensionEpisode(name: 'Episodio $n', url: 'episode-$n'),
         ],
         player: player,
@@ -274,6 +288,75 @@ void main() {
         status,
       );
       expect(starts, 3);
+      await guest.leave();
+      await host.leave();
+      expect(host.active, isFalse);
+
+      // Stop decoding well before the end of the same 19-second file.
+      // mpv still publishes eof-reached, exactly as for a natural ending.
+      final length = player.state.duration;
+      final ended = player.stream.completed.firstWhere((done) => done);
+      await engine.setProperty('end', '4');
+      await player.seek(const Duration(seconds: 2));
+      await player.play();
+      await ended.timeout(const Duration(seconds: 7));
+      final stoppedAt = player.state.position;
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(stoppedAt, greaterThan(Duration.zero));
+      expect(stoppedAt, lessThan(length ~/ 2));
+      expect(controller.index.value, 2, reason: 'EOF at $stoppedAt of $length');
+      expect(source.requests, isNot(contains('episode-4')));
+      final partial = EpisodeProgressStore.read(
+        _package,
+        _detail,
+      )[EpisodeProgressStore.episodeKey(0, 'Episodio 3', 'episode-3')];
+      expect(partial?.completed, isFalse);
+      expect(partial?.position, stoppedAt.inSeconds);
+      expect(partial?.duration, length.inSeconds);
+      expect(controller.serverFailedMessage.value, isNotEmpty);
+      final interruptedHistory =
+          await DatabaseService.getHistoryByPackageAndUrl(_package, _detail);
+      expect(interruptedHistory?.episodeId, 2);
+      expect(interruptedHistory?.progress, stoppedAt.inSeconds.toString());
+      expect(interruptedHistory?.totalProgress, length.inSeconds.toString());
+
+      // Resuming a stopped decoder directly would restart from zero.
+      await engine.setProperty('end', 'none');
+      player.seeks.clear();
+      await Future.wait([controller.playOrPause(), controller.playOrPause()]);
+      await _until(
+        () => player.state.playing && player.state.position.inSeconds >= 3,
+        status,
+      );
+      expect(player.seeks, [Duration(seconds: stoppedAt.inSeconds)]);
+      expect(controller.index.value, 2);
+      expect(source.requests.where((url) => url == 'episode-3'), hasLength(2));
+      expect(controller.serverFailedMessage.value, isEmpty);
+      expect(controller.interrupted, isFalse);
+      await controller.seek(length - const Duration(seconds: 1));
+      await _until(() => controller.index.value == 3, status);
+      await _until(
+        () =>
+            !controller.isGettingWatchData.value &&
+            source.requests.contains('episode-4') &&
+            player.state.playing,
+        status,
+      );
+      expect(source.requests.where((url) => url == 'episode-4'), hasLength(1));
+
+      // A second interruption followed by close must not promote the
+      // partial save to completed, even on the last episode in the list.
+      await engine.setProperty('end', '4');
+      await player.seek(const Duration(seconds: 2));
+      await _until(() => controller.interrupted, status);
+      await controller.close();
+      final fourth = EpisodeProgressStore.read(
+        _package,
+        _detail,
+      )[EpisodeProgressStore.episodeKey(0, 'Episodio 4', 'episode-4')];
+      expect(fourth?.completed, isFalse);
+      expect(fourth?.position, inInclusiveRange(2, 4));
+      expect(fourth?.duration, length.inSeconds);
     },
     skip:
         isStoreEdition ||
