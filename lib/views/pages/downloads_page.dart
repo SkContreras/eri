@@ -1,4 +1,6 @@
 import 'package:jiruhub/services/discord/discord_episode.dart';
+import 'package:jiruhub/edition.dart';
+import 'package:jiruhub/views/dialogs/remaster_dialog.dart';
 import 'package:jiruhub/views/widgets/watch/restoration_comparison.dart';
 import 'package:jiruhub/services/discord/discord_playback.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
@@ -484,7 +486,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                 ),
                 const SizedBox(width: 6),
                 if (entry.canOpen)
-                  if (constraints.maxWidth >= 460 &&
+                  if (constraints.maxWidth >= 510 &&
                       MediaQuery.textScalerOf(context).scale(14) <= 20)
                     FilledButton.tonalIcon(
                       onPressed: play,
@@ -497,6 +499,21 @@ class _DownloadsPageState extends State<DownloadsPage> {
                       tooltip: playLabel,
                       onPressed: play,
                     ),
+                if (entry.canOpen && !isStoreEdition && (Platform.isLinux || Platform.isWindows))
+                  IconButton(
+                    key: ValueKey('remaster-${entry.id}'),
+                    icon: const Icon(Icons.auto_fix_high_rounded),
+                    tooltip: downloadsText(context, 'Remasterizar episodio', 'Remaster episode'),
+                    onPressed: playing ? null : () => showDialog<void>(
+                      context: context,
+                      barrierDismissible: false,
+                      builder: (_) => RemasterDialog(
+                        entry: entry,
+                        manager: manager,
+                        spanish: downloadsText(context, 'es', 'en') == 'es',
+                      ),
+                    ),
+                  ),
                 if (entry.running) ...[
                   IconButton(
                     icon: const Icon(Icons.pause_rounded),

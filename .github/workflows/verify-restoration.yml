@@ -8,7 +8,6 @@ on:
       - 'lib/**'
       - 'test/**'
       - 'assets/anime4k/**'
-      - 'tools/video_quality/**'
       - '.github/workflows/verify-restoration.yml'
 
 permissions:
@@ -52,10 +51,16 @@ jobs:
       - name: Probar perfiles, controles, compatibilidad y cierre
         run: >-
           flutter --no-version-check test --no-pub --concurrency=2 --reporter expanded
-          test/episode_anime4k_test.dart test/restoration_test.dart
+          test/episode_anime4k_test.dart test/restoration_test.dart test/episode_remaster_test.dart
+          test/episode_downloads_test.dart test/episode_download_runtime_test.dart
           test/episode_render_mode_test.dart test/episode_player_initialization_test.dart
           test/settings_organization_test.dart test/windows_vanguard_test.dart
           test/playback_shutdown_test.dart test/episode_watch_page_test.dart
+      - name: Validar la exportación sin modelos instalados
+        if: runner.os == 'Linux'
+        env:
+          ERI_TEST_MISSING_MODEL: '1'
+        run: flutter --no-version-check test --no-pub --reporter expanded test/episode_remaster_test.dart --plain-name 'missing AI'
       - name: Compilar y verificar el paquete Linux
         if: runner.os == 'Linux'
         run: |

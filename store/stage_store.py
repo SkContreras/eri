@@ -22,7 +22,7 @@ def stage(destination: Path):
         'test/discover_source_section_test.dart', 'test/discover_catalog_test.dart',
     ], cwd=ROOT).decode('utf8').split('\0')
     for name in names:
-        if not name or name.startswith('assets/desktop/'):
+        if not name or name.startswith('assets/desktop/') or name == 'assets/anime4k/Remaster.vpy':
             continue
         source = ROOT / name
         if source.is_symlink() or not source.is_file():

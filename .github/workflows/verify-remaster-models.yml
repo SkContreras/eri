@@ -20,12 +20,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: AmusementClub/vs-mlrt
-          ref: 885e8bb827fc431fce8e3109e7d60b0c38aa2035
-          path: vsmlrt-src
-          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -37,7 +31,7 @@ jobs:
           sudo apt-get "${args[@]}" update
           sudo apt-get "${args[@]}" install -y --no-install-recommends ffmpeg p7zip-full mesa-vulkan-drivers libvulkan1
           python -m pip install --only-binary=:all: VapourSynth==81 vapoursynth-bestsource==23 vapoursynth-mlrt-ncnn==17.1.1
-          echo "PYTHONPATH=$GITHUB_WORKSPACE/vsmlrt-src/scripts" >> "$GITHUB_ENV"
+          echo "SAMEERI_REMASTER_MODELS=$RUNNER_TEMP/models" >> "$GITHUB_ENV"
           echo "VK_DRIVER_FILES=$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)" >> "$GITHUB_ENV"
       - name: Reutilizar los tres pesos de prueba
         id: models
@@ -55,7 +49,8 @@ jobs:
           ls -lh weights
       - name: Verificar inferencia y marcas de tiempo en ambos motores
         run: |
-          models=$(python -c 'import vsmlrt; print(vsmlrt.models_path)')
+          python -c 'import inspect, vapoursynth as vs; print(inspect.signature(vs.core.ncnn.Model))'
+          models="$SAMEERI_REMASTER_MODELS"
           mkdir -p "$models/RealESRGANv2" "$models/cugan"
           cp "$RUNNER_TEMP"/weights/up*x-latest-conservative.onnx "$models/cugan/"
           cp "$RUNNER_TEMP"/weights/realesr-animevideov3.onnx "$models/RealESRGANv2/"

@@ -1,6 +1,18 @@
 """Sameeri's optional local VapourSynth bridge. No network or model installer."""
+import os
+from pathlib import Path
+
 import vapoursynth as vs
-import vsmlrt as ml
+
+
+def weights():
+    custom = os.environ.get('SAMEERI_REMASTER_MODELS')
+    if custom:
+        if not Path(custom).is_absolute():
+            raise ValueError('SAMEERI_REMASTER_MODELS must be an absolute path')
+        return Path(custom)
+    # The API 4 NCNN plugin returns a str, older versions return bytes.
+    return Path(os.fsdecode(vs.core.ncnn.Version()['path'])).parent / 'models'
 
 
 def remaster(source, model, scale, matrix, levels):
@@ -16,17 +28,25 @@ def remaster(source, model, scale, matrix, levels):
     # can have a variable frame rate and is driven by the decoder.
     rgb = source.resize.Bicubic(format=vs.RGBS, matrix_in_s=matrix,
                                  range_in_s=levels, range_s='full')
-    backend = ml.Backend.NCNN_VK(fp16=True, num_streams=1)
     if model == 'cugan':
-        enlarged = ml.CUGAN(rgb, noise=0, scale=scale, version=1,
-                            tiles=2, backend=backend)
+        path = weights() / 'cugan' / f'up{scale}x-latest-conservative.onnx'
     elif model == 'animeVideoV3':
-        # AnimeVideoV3 has a native 4x network. Let zimg do a requested
-        # reduction in the same operation as RGB to YUV conversion.
-        enlarged = ml.RealESRGAN(rgb, model=ml.RealESRGANModel.animevideov3,
-                                 tiles=2, backend=backend)
+        # Native 4x. zimg can reduce directly during RGB to YUV conversion.
+        path = weights() / 'RealESRGANv2' / 'realesr-animevideov3.onnx'
     else:
         raise ValueError('Unsupported restoration model')
+    if not path.is_file():
+        raise FileNotFoundError(path.name)
+    # Call the VS-MLRT NCNN plugin directly. Bounded tiles share an overlap
+    # to avoid seams. A single stream keeps peak memory modest on integrated GPUs.
+    tile = [min(n, 320) for n in (source.width, source.height)]
+    overlap = [16 if n > 320 else 0 for n in (source.width, source.height)]
+    enlarged = vs.core.ncnn.Model(
+        rgb, str(path), device_id=0, num_streams=1, builtin=False, fp16=True,
+        tilesize=tile, overlap=overlap)
+    factor = scale if model == 'cugan' else 4
+    if (enlarged.width, enlarged.height) != (source.width * factor, source.height * factor):
+        raise ValueError('Unexpected network output dimensions')
     result = enlarged.resize.Spline36(
         width=source.width * scale, height=source.height * scale,
         format=source.format.id, matrix_s=matrix, range_s=levels,
