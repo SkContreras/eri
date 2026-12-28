@@ -1,6 +1,7 @@
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/services/discord/discord_playback.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
+import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -618,6 +619,18 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     color: colors.onSurfaceVariant,
                   ),
                 ),
+                const SizedBox(height: 16),
+                Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 6, children: [
+                  FilledButton.icon(
+                    onPressed: () => openEriPage(context, '/search'),
+                    icon: const Icon(Icons.search_rounded, size: 19),
+                    label: Text(downloadsText(context, 'Buscar una serie', 'Find a series')),
+                  ),
+                  TextButton(
+                    onPressed: () => showEriGuide(context, topic: GuideTopic.downloads),
+                    child: Text(downloadsText(context, 'Cómo descargar', 'How to download')),
+                  ),
+                ]),
               ],
             ],
           ],
@@ -785,6 +798,25 @@ class _DownloadIcon extends StatelessWidget {
   );
 }
 
+/// FluentApp has no root Material messenger. Keep notices on this route only,
+/// even if a late video event arrives during navigation.
+class OfflineEpisodeNotices {
+  final _key = GlobalKey<ScaffoldMessengerState>();
+
+  Widget wrap(Scaffold player) => ScaffoldMessenger(key: _key, child: player);
+
+  void show(String message) {
+    final messenger = _key.currentState;
+    if (messenger == null || !messenger.mounted) return;
+    messenger
+      ..removeCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 3),
+      ));
+  }
+}
+
 /// Local-only route. No extension runtime, catalog lookup or playback recovery.
 class _OfflineEpisodePlayer extends StatefulWidget {
   const _OfflineEpisodePlayer({required this.entry, required this.local});
@@ -804,6 +836,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   Timer? saveTimer;
   final _discord = DiscordPlayback();
   final _viewport = EpisodeViewport();
+  final _notices = OfflineEpisodeNotices();
   bool loading = true, failed = false, closing = false, opened = false;
 
   @override
@@ -836,10 +869,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
         protocolWhitelist:['file','data']));
       video = createEpisodeVideoController(p, viewport: _viewport, onAnime4KNotice: (notice) {
         if (!mounted || closing || !(ModalRoute.isCurrentOf(context) ?? true)) return;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(downloadsText(context, notice.es, notice.en)),
-          duration: const Duration(seconds: 3),
-        ));
+        _notices.show(downloadsText(context, notice.es, notice.en));
       });
       errors = p.stream.error.listen((_) {
         unawaited(_discord.close());
@@ -915,7 +945,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   @override
   Widget build(BuildContext context) {
     final p = player;
-    return Scaffold(backgroundColor: Colors.black, appBar: AppBar(
+    return _notices.wrap(Scaffold(backgroundColor: Colors.black, appBar: AppBar(
       title: Text(widget.entry.title + ' · ' + widget.entry.episode)),
       body: failed ? Center(child: Text(downloadsText(context, 'No se pudo reproducir el archivo local.', 'Could not play the local file.'),
         style: const TextStyle(color: Colors.white)))
@@ -959,6 +989,6 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
               } else { await p.setSubtitleTrack(SubtitleTrack.no()); }
             }),
         ])),
-      ]));
+      ])));
   }
 }

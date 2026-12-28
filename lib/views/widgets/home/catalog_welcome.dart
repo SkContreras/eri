@@ -23,7 +23,7 @@ class CatalogWelcome extends StatelessWidget {
       final ratio = MediaQuery.devicePixelRatioOf(context);
       final cacheWidth = (box.maxWidth * ratio / 256).ceil().clamp(2, 7).toInt() * 256;
       final title = hasSources ? 'home.explore-title' : 'home.sources-title';
-      final label = hasSources ? 'search.discover' : 'common.extension';
+      final label = hasSources ? 'search.discover' : 'extension.add-source.title';
       return ClipRRect(
         borderRadius: BorderRadius.circular(20),
         child: Stack(

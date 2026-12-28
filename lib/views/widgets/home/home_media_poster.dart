@@ -8,6 +8,7 @@ import 'package:jiruhub/views/pages/search/discover_grid_layout.dart';
 import 'package:jiruhub/views/pages/search/discover_lighting.dart';
 import 'package:jiruhub/views/pages/search/discover_motion.dart';
 import 'package:jiruhub/views/widgets/media_poster.dart';
+import 'package:jiruhub/views/widgets/home/home_scroll_cache.dart';
 import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
 
 /// One bounded palette cache for the home screen; no change to the Hero's
@@ -221,14 +222,17 @@ class HomePosterRail extends StatelessWidget {
             IconButton(tooltip:'Ver más',onPressed:()=>_move(context,1),
               icon:const Icon(Icons.chevron_right)),
           ]),
-        SizedBox(height:height+16,child:ListView.separated(
-          controller:controller,scrollDirection:Axis.horizontal,
-          padding:const EdgeInsets.fromLTRB(8,8,8,8),
-          cacheExtent:DiscoverEffectsScope.maybeOf(context)?.effects.cacheExtent ?? 220,
-          addAutomaticKeepAlives:false,itemCount:itemCount,
-          separatorBuilder:(_,__)=>SizedBox(width:gap),
-          itemBuilder:(context,index)=>SizedBox(width:width,child:itemBuilder(context,index)),
-        )),
+        HomeScrollCache.rail(
+          context, Size(constraints.maxWidth, height+16),
+          SizedBox(height:height+16,child:ListView.separated(
+            controller:controller,scrollDirection:Axis.horizontal,
+            padding:const EdgeInsets.fromLTRB(8,8,8,8),
+            cacheExtent:DiscoverEffectsScope.maybeOf(context)?.effects.cacheExtent ?? 220,
+            addAutomaticKeepAlives:false,itemCount:itemCount,
+            separatorBuilder:(_,__)=>SizedBox(width:gap),
+            itemBuilder:(context,index)=>SizedBox(width:width,child:itemBuilder(context,index)),
+          )),
+        ),
       ]);
     });
   }

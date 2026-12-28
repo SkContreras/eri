@@ -1,5 +1,4 @@
 import 'package:jiruhub/views/pages/detail_page.dart';
-import 'package:jiruhub/views/dialogs/add_url_source_dialog.dart';
 import 'package:jiruhub/services/app_resources.dart';
 import 'dart:async';
 
@@ -21,6 +20,10 @@ import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/views/widgets/home/featured_carousel.dart';
 import 'package:jiruhub/views/widgets/home/catalog_welcome.dart';
+import 'package:jiruhub/views/widgets/home/eri_start.dart';
+import 'package:jiruhub/views/widgets/home/first_source.dart';
+import 'package:jiruhub/views/widgets/home/home_privacy_choice.dart';
+import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
 import 'package:jiruhub/views/widgets/home/my_library.dart';
 import 'package:jiruhub/views/widgets/home/featured_feedback_controls.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
@@ -42,6 +45,7 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/views/widgets/home/featured_hero.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
+import 'package:jiruhub/views/widgets/home/home_scroll_cache.dart';
 import 'package:jiruhub/views/widgets/home/continue_watching.dart';
 import 'package:jiruhub/views/widgets/home/anime_catalog_rail.dart';
 import 'package:jiruhub/views/widgets/home/announcement_list_button.dart';
@@ -290,7 +294,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
             if (current()) _searchTitle(item.title, animeOnly: true, animeId: item.anilistId);
           },
           addSource: !announced && _recommendationSources().isEmpty
-              ? (context) => showAddUrlSourceDialog(context: context) : null));
+              ? (context) => chooseFirstSource(context, forTitle: true) : null));
     } finally {
       _openDialog = false;
     }
@@ -452,33 +456,10 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
   }
 
   Widget _homeConsent() => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Recomendaciones y avances', style: Theme.of(context).textTheme.titleMedium),
-        const Text(
-          'AniList proporciona el catálogo y sugerencias a partir de hasta cinco títulos representativos, '
-          'que cambian al renovar. Para identificar tu perfil, podemos consultar hasta veinte nombres '
-          'de tu historial y biblioteca, metadatos de sus IDs conocidos y hasta tres géneros o etiquetas derivados de tus gustos. '
-          'Tus notas, progreso y contadores de clics se quedan en este dispositivo. Jikan ayuda a buscar avances y YouTube '
-          'los reproduce. Con una credencial válida de TMDB, el destacado consulta imágenes, logotipos y la sinopsis en español por título y año. '
-          'Al pulsar Activar, permites el catálogo, los metadatos, YouTube y las imágenes de TMDB. '
-          'Por defecto, los avances de Inicio y las fichas se reproducen automáticamente con sonido. '
-          'Puedes cambiar estas preferencias en Ajustes → General → Avances y sonido. El perfil Económico desactiva los avances integrados. '
-          'Si eliges «Ahora no», se conservan tus preferencias actuales.',
-        ),
-        Wrap(spacing: 8, children: [
-          FilledButton(
-            onPressed: _savingHomeConsent ? null : () => _saveHomeConsent(allow: true),
-            child: const Text('Activar'),
-          ),
-          TextButton(
-            onPressed: _savingHomeConsent ? null : () => _saveHomeConsent(allow: false),
-            child: const Text('Ahora no'),
-          ),
-        ]),
-      ],
+    padding: const EdgeInsets.only(top: 20),
+    child: HomePrivacyChoice(
+      busy: _savingHomeConsent,
+      onChoice: (allow) => _saveHomeConsent(allow: allow),
     ),
   );
 
@@ -789,8 +770,8 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
             return source != null && (adultAllowed || !source.extension.nsfw);
           }).toList(growable: false)
         : const <Favorite>[];
+    final starting = histories.isEmpty && favorites.values.every((items) => items.isEmpty);
     final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (showHomeConsent && visibleHero.isEmpty) _homeConsent(),
       if (visibleHero.isNotEmpty)
         FeaturedCarousel(
           key: ValueKey(presentationKey),
@@ -832,6 +813,26 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
             child: const CircularProgressIndicator(semanticsLabel: 'Cargando recomendaciones'),
           );
         })
+      else if (starting)
+        ValueListenableBuilder(
+          valueListenable: ExtensionUtils.runtimeChanges,
+          builder: (context, _, _) {
+            final ready = ExtensionUtils.runtimes.values.any(
+              (source) => adultAllowed || !source.extension.nsfw,
+            );
+            return EriStart(
+              desktop: true, hasSources: ready,
+              onStart: () {
+                if (ready) {
+                  _searchTitle('');
+                } else {
+                  chooseFirstSource(context);
+                }
+              },
+              onHelp: (topic) => showEriGuide(context, topic: topic),
+            );
+          },
+        )
       else
         CatalogWelcome(
           hasSources: hasSources,
@@ -839,8 +840,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
             if (hasSources) {
               _searchTitle('');
             } else {
-              Get.find<MainController>().changeTab(2);
-              router.go('/extension');
+              chooseFirstSource(context);
             }
           },
         ),
@@ -854,7 +854,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
         const SizedBox(height: 24),
         continueWatching,
       ],
-      if (showHomeConsent && visibleHero.isNotEmpty) _homeConsent(),
+      if (showHomeConsent) _homeConsent(),
       if (!online && !showHomeConsent)
         Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
           Expanded(child: Text('home.offline-note'.i18n, style: const TextStyle(color: Colors.white70))),
@@ -961,7 +961,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
         HomeRecent(data: histories.where((h) => h.type != ExtensionType.bangumi).toList()),
       ],
     ]);
-    return _HomeViewport(child: content);
+    return HomeScrollCache(child: _HomeViewport(child: content));
   }),
   );
 }

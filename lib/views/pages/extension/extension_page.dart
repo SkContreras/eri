@@ -1,6 +1,7 @@
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/views/widgets/shell/empty_section.dart';
+import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 
 import 'package:file_picker/file_picker.dart';
@@ -9,12 +10,11 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/extension/extension_controller.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
-import 'package:jiruhub/views/dialogs/add_url_source_dialog.dart';
+import 'package:jiruhub/views/widgets/home/first_source.dart';
 import 'package:jiruhub/views/dialogs/create_source_dialog.dart';
 import 'package:jiruhub/views/dialogs/extension_repositories.dart';
 import 'package:jiruhub/views/widgets/extension/extension_tile.dart';
 import 'package:jiruhub/views/pages/extension/extension_repo_page.dart';
-import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -68,11 +68,11 @@ class _ExtensionPageState extends State<ExtensionPage> {
           showPlatformSnackbar(context: context, content: 'extension.create-source.saved'.i18n);
         }
       } else {
-        final added = await showAddUrlSourceDialog(
-          context: context,
+        final added = await chooseFirstSource(
+          context,
           cancellation: cancellation,
         );
-        if (mounted && added == true) {
+        if (mounted && added) {
           showPlatformSnackbar(context: context,
             content: 'extension.add-source.success'.i18n,
             severity: fluent.InfoBarSeverity.success);
@@ -367,7 +367,11 @@ class _ExtensionPageState extends State<ExtensionPage> {
                   ? EmptySection(
                       icon: Icons.extension_outlined,
                       title: 'common.no-extension'.i18n,
-                      description: 'home.sources-hint'.i18n,
+                      description: isStoreEdition
+                          ? (eriSpanish(context) ? 'Usa «Agregar fuente» para conectar tu catálogo mediante un enlace.'
+                              : 'Choose “Add source” to connect your catalog using a link.')
+                          : (eriSpanish(context) ? 'Elige un catálogo incluido en Eri o usa tu propio enlace.'
+                              : 'Choose a catalog bundled with Eri or use your own link.'),
                       action: isStoreEdition
                           ? TextButton.icon(
                               icon: const Icon(Icons.policy_outlined, size: 18),
@@ -377,9 +381,9 @@ class _ExtensionPageState extends State<ExtensionPage> {
                               label: Text('extension.add-source.terms'.i18n),
                             )
                           : OutlinedButton.icon(
-                              icon: const Icon(Icons.inventory_2_outlined, size: 18),
-                              onPressed: () => router.push('/extension_repo'),
-                              label: Text('common.extension-repo'.i18n),
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              onPressed: _addSource,
+                              label: Text(eriSpanish(context) ? 'Ver fuentes disponibles' : 'See available sources'),
                             ),
                     )
                   : _installedExtensions(c.extensions.values.toList(growable: false)),

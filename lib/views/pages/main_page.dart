@@ -2,7 +2,10 @@ import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/views/widgets/music/music_workspace.dart';
 import 'package:jiruhub/views/community/social_bar.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
-import 'package:jiruhub/views/widgets/shell/eri_wordmark.dart';
+import 'package:jiruhub/views/widgets/shell/mobile_navigation.dart';
+import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/views/widgets/shell/desktop_toolbar.dart';
+import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
 import 'package:jiruhub/views/pages/downloads_page.dart';
 import 'package:jiruhub/views/pages/identify_anime_page.dart';
 import 'dart:async';
@@ -45,10 +48,20 @@ class DesktopMainPage extends StatefulWidget {
 
 class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   late MainController c;
+  final _social = GlobalKey<SocialBarState>();
+  final _searchFocus = FocusNode();
+  bool? _railPreference;
+  bool get _canExpand => MediaQuery.sizeOf(context).width >= 1024;
+  bool get _expanded =>
+      _canExpand &&
+      (_railPreference ??
+          (MediaQuery.sizeOf(context).width >= 1180 &&
+              desktopTabs.contains(widget.state.uri.path)));
+  void _help() => showEriGuide(_social.currentContext ?? context);
 
   @override
   void initState() {
-    DesktopRoom.shared.enabled=true;
+    DesktopRoom.shared.enabled = true;
     c = Get.put(MainController());
     if (JiruHubStorage.getSetting(SettingKey.autoCheckUpdate) == true) {
       ApplicationUtils.checkUpdate(context);
@@ -59,14 +72,17 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
 
   @override
   void dispose() {
-    DesktopRoom.shared.enabled=false;
+    _searchFocus.dispose();
+    DesktopRoom.shared.enabled = false;
     windowManager.removeListener(this);
     _geometry.dispose();
     super.dispose();
   }
 
   void _go(int i) {
-    if (widget.state.uri.toString() == desktopTabs[i] && !router.canPop()) return;
+    if (widget.state.uri.toString() == desktopTabs[i] && !router.canPop()) {
+      return;
+    }
     c.changeTab(i);
     router.go(desktopTabs[i]);
   }
@@ -75,80 +91,84 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
   Widget build(BuildContext context) {
     final palette = Get.find<PaletteController>();
     final base = Theme.of(context);
-    return Material(
-      type: MaterialType.transparency,
-      child: DefaultTextStyle.merge(
-        style: const TextStyle(color: Colors.white),
-        child: Column(
-          children: [
-            Obx(() => Theme(
-              data: palette.chrome.materialTheme(base),
-              child: _titleBar(context),
-            )),
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Obx(() {
-                    // Always subscribe before selecting the route-derived value.
-                    final fallback = c.selectedTab.value;
-                    final routeIndex = desktopTabs.indexOf(widget.state.uri.path);
-                    return DesktopSideRail(
-                      selected: routeIndex >= 0 ? routeIndex : fallback,
-                      onSelect: _go,
-                    );
-                  }),
-                  Expanded(
-                    child: MusicWorkspace(
-                      libraryVisible: musicLibraryVisible(router),
-                      openLibrary: () => _go(desktopTabs.indexOf('/music')),
-                      child: widget.child,
-                    ),
+    return EriGuideHost(
+      openRoom: () => _social.currentState?.openRoom(),
+      child: EriShortcuts(
+        searchFocus: _searchFocus,
+        onGuide: _help,
+        onDiscover: () => _go(1),
+        child: Material(
+          type: MaterialType.transparency,
+          child: DefaultTextStyle.merge(
+            style: const TextStyle(color: Colors.white),
+            child: Column(
+              children: [
+                Obx(
+                  () => Theme(
+                    data: palette.chrome.materialTheme(base),
+                    child: _titleBar(context),
                   ),
-                ],
-              ),
+                ),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Obx(() {
+                        // Always subscribe before selecting the route-derived value.
+                        final fallback = c.selectedTab.value;
+                        final routeIndex = desktopTabs.indexOf(
+                          widget.state.uri.path,
+                        );
+                        return DesktopSideRail(
+                          selected: routeIndex >= 0 ? routeIndex : fallback,
+                          onSelect: _go,
+                          expanded: _expanded,
+                        );
+                      }),
+                      Expanded(
+                        child: MusicWorkspace(
+                          libraryVisible: musicLibraryVisible(router),
+                          openLibrary: () => _go(desktopTabs.indexOf('/music')),
+                          child: widget.child,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _titleBar(BuildContext context) => SizedBox(
-        height: 56,
-        child: Row(
-          children: [
-            const SizedBox(width: 18),
-            if (router.routerDelegate.currentConfiguration.matches
-                .any((match) => match is ImperativeRouteMatch)) ...[
-              IconButton(
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                icon: const Icon(Icons.arrow_back_rounded, size: 22),
-                onPressed: () { if (router.canPop()) context.pop(); },
-              ),
-              const SizedBox(width: 8),
-            ],
-            const Expanded(
-              child: DragToMoveArea(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: EriWordmark(),
-                ),
-              ),
-            ),
-            Obx(() => Row(children: [...c.actions])),
-            const SocialBar(),
-            const SizedBox(
-              width: 138,
-              height: 56,
-              child: WindowCaption(
-                brightness: Brightness.dark,
-                backgroundColor: Colors.transparent,
-              ),
-            ),
-          ],
-        ),
-      );
+  Widget _titleBar(BuildContext context) => DesktopToolbar(
+    actions: Obx(
+      () => Row(mainAxisSize: MainAxisSize.min, children: [...c.actions]),
+    ),
+    social: SocialBar(key: _social),
+    caption: const WindowCaption(
+      brightness: Brightness.dark,
+      backgroundColor: Colors.transparent,
+    ),
+    searchFocus: _searchFocus,
+    onGuide: _help,
+    expanded: _expanded,
+    toggleRail: _canExpand
+        ? () => setState(() => _railPreference = !_expanded)
+        : null,
+    onSearch: (query) =>
+        openEriPage(context, DiscoverNavigation.searchLocation(query)),
+    onBack:
+        router.routerDelegate.currentConfiguration.matches.any(
+          (match) => match is ImperativeRouteMatch,
+        )
+        ? () {
+            if (router.canPop()) context.pop();
+          }
+        : null,
+  );
 
   final _geometry = WindowGeometry(
     read: () => windowManager.getBounds(),
@@ -181,154 +201,239 @@ class _DesktopMainPageState extends State<DesktopMainPage> with WindowListener {
 }
 
 class DesktopSideRail extends StatelessWidget {
-  const DesktopSideRail({super.key, required this.selected, required this.onSelect});
-
+  const DesktopSideRail({
+    super.key,
+    required this.selected,
+    required this.onSelect,
+    this.expanded = false,
+  });
   final int selected;
   final ValueChanged<int> onSelect;
+  final bool expanded;
 
   @override
   Widget build(BuildContext context) {
     final pc = Get.find<PaletteController>();
+    final es = eriSpanish(context);
+    String t(String a, String b) => es ? a : b;
+    String label(String key, String a, String b) {
+      final translated = key.i18n;
+      return translated == key ? t(a, b) : translated;
+    }
+
     return Container(
-      width: 64,
-      margin: const EdgeInsets.fromLTRB(10, 4, 0, 12),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: RepaintBoundary(
-          child: Obx(() {
-            final p = pc.chrome;
-            Widget item(IconData icon, int i, String label) => _RailButton(
-                  icon: icon,
-                  label: label,
-                  active: selected == i,
-                  accent: p.accent,
-                  onTap: () => onSelect(i),
-                );
-            return DecoratedBox(
-              decoration: BoxDecoration(
-                color: p.surface.withValues(alpha: .82),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: Colors.white.withValues(alpha: .08)),
-              ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final destinations = Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      item(Icons.home_outlined, 0, 'common.home'.i18n),
-                      item(Icons.favorite_outline_rounded, 7, 'common.library'.i18n),
-                      item(Icons.library_music_outlined, 8, 'music.library'.i18n),
-                      item(Icons.search_rounded, 1, 'search.discover'.i18n),
-                      item(Icons.newspaper_outlined, 9, sceneText(context, 'Comunidad y noticias', 'Community and news')),
-                      item(Icons.image_search_rounded, 6, sceneText(context,'Identificar anime','Identify anime')),
-                      item(Icons.download_outlined, 5, downloadsText(context,'Descargas','Downloads')),
-                    ],
-                  );
-                  final tools = Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(height: 1, width: 28,
-                          color: Colors.white.withValues(alpha: .12)),
-                      const SizedBox(height: 8),
-                      item(Icons.grid_view_rounded, 2, 'common.extension'.i18n),
-                      if (!isStoreEdition) item(Icons.inventory_2_outlined, 3, 'common.extension-repo'.i18n),
-                      item(Icons.settings_outlined, 4, 'common.settings'.i18n),
-                      const SizedBox(height: 10),
-                    ],
-                  );
-                  // Keep every option reachable in short floating windows.
-                  if (constraints.maxHeight < 240) {
-                    return SingleChildScrollView(
-                      primary: false,
-                      child: Column(children: [destinations, tools]),
-                    );
-                  }
-                  return Column(
-                    children: [
-                      SizedBox(height: constraints.maxHeight < 485 ? 4 : 10),
-                      Expanded(child: SingleChildScrollView(
-                        primary: false, child: destinations,
-                      )),
-                      tools,
-                    ],
-                  );
-                },
-              ),
-            );
-          }),
-        ),
+      width: expanded ? 204 : 72,
+      decoration: const BoxDecoration(
+        color: Color(0xff101422),
+        border: Border(right: BorderSide(color: Color(0xff252a3c))),
       ),
-    );
-  }
-}
-
-class _RailButton extends StatelessWidget {
-  const _RailButton({
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.accent,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool active;
-  final Color accent;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: 64,
-        height: 50,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            if (active)
-              Positioned(
-                left: 0,
-                child: Container(
-                  width: 3,
-                  height: 26,
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(3),
-                    boxShadow: [
-                      BoxShadow(color: accent.withValues(alpha: .8), blurRadius: 10),
-                    ],
+      child: RepaintBoundary(
+        child: Obx(() {
+          final accent = pc.chrome.accentSoft;
+          Widget item(
+            IconData icon,
+            int index,
+            String text, {
+            String? tooltip,
+          }) {
+            final active = selected == index || (index == 9 && selected == 10);
+            final foreground = active ? accent : const Color(0xffc1c6dc);
+            return Semantics(
+              selected: active,
+              button: true,
+              child: Tooltip(
+                message: tooltip ?? text,
+                excludeFromSemantics: true,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: expanded ? 12 : 11,
+                    vertical: 4,
+                  ),
+                  child: Material(
+                    color: active
+                        ? accent.withValues(alpha: .14)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(13),
+                    child: InkWell(
+                      onTap: () => onSelect(index),
+                      borderRadius: BorderRadius.circular(13),
+                      child: SizedBox(
+                        height: 42,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (expanded) const SizedBox(width: 14),
+                            Icon(
+                              icon,
+                              size: 21,
+                              color: foreground,
+                              semanticLabel: expanded ? null : text,
+                            ),
+                            if (expanded) ...[
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  text,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: active
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: foreground,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                              if (active)
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: accent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              const SizedBox(width: 13),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            Semantics(
-              selected: active,
-              child: Tooltip(
-                message: label,
-                child: AnimatedContainer(
-                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 150),
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: active ? accent.withValues(alpha: .16) : Colors.transparent,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: active ? accent.withValues(alpha: .55) : Colors.transparent,
+            );
+          }
+
+          Widget group(String text) => expanded
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(25, 14, 8, 6),
+                  child: Text(
+                    text.toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xff9fa8c3),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.5,
                     ),
                   ),
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: onTap,
-                      child: Icon(icon, size: 22,
-                          color: active ? Colors.white : const Color(0xFFC2C6D7)),
+                )
+              : const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 20),
+                  child: Divider(height: 16, color: Colors.white12),
+                );
+          return LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              primary: false,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (expanded)
+                          group(t('Explorar', 'Explore'))
+                        else
+                          const SizedBox(height: 12),
+                        item(
+                          Icons.home_outlined,
+                          0,
+                          label('common.home', 'Inicio', 'Home'),
+                        ),
+                        item(
+                          Icons.search_rounded,
+                          1,
+                          label('search.discover', 'Descubrir', 'Discover'),
+                        ),
+                        item(
+                          Icons.image_search_rounded,
+                          6,
+                          t('Identificar', 'Identify'),
+                          tooltip: t('Identificar anime', 'Identify anime'),
+                        ),
+                        item(
+                          Icons.newspaper_outlined,
+                          9,
+                          t('Comunidad', 'Community'),
+                          tooltip: t(
+                            'Comunidad y noticias',
+                            'Community and news',
+                          ),
+                        ),
+                        group(t('Mi espacio', 'My space')),
+                        item(
+                          Icons.favorite_outline_rounded,
+                          7,
+                          label(
+                            'common.library',
+                            'Mi biblioteca',
+                            'My library',
+                          ),
+                        ),
+                        item(
+                          Icons.library_music_outlined,
+                          8,
+                          t('Música', 'Music'),
+                          tooltip: label(
+                            'music.library',
+                            'Biblioteca de música',
+                            'Music library',
+                          ),
+                        ),
+                        item(
+                          Icons.download_outlined,
+                          5,
+                          t('Descargas', 'Downloads'),
+                        ),
+                      ],
                     ),
-                  ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        group(t('Herramientas', 'Tools')),
+                        item(
+                          Icons.grid_view_rounded,
+                          2,
+                          label(
+                            'common.extension',
+                            'Extensiones',
+                            'Extensions',
+                          ),
+                        ),
+                        if (!isStoreEdition)
+                          item(
+                            Icons.inventory_2_outlined,
+                            3,
+                            t('Repositorio', 'Repository'),
+                            tooltip: label(
+                              'common.extension-repo',
+                              'Repositorio de extensiones',
+                              'Extension repository',
+                            ),
+                          ),
+                        item(
+                          Icons.settings_outlined,
+                          4,
+                          label('common.settings', 'Ajustes', 'Settings'),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ),
-          ],
-        ),
-      );
+          );
+        }),
+      ),
+    );
+  }
 }
 
 class AndroidMainPage extends fluent.StatefulWidget {
@@ -362,7 +467,11 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
 
   Widget _body() {
     final index = c.selectedTab.value;
-    return RetainedTabs(index: index, retain: const {0, 1, 6}, child: pages[index]);
+    return RetainedTabs(
+      index: index,
+      retain: const {0, 1, 6},
+      child: pages[index],
+    );
   }
 
   @override
@@ -371,12 +480,30 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
       _Destination(Icons.home_outlined, Icons.home, 'common.home'.i18n),
       _Destination(Icons.search_outlined, Icons.search, 'common.search'.i18n),
       _Destination(
-          Icons.extension_outlined, Icons.extension, 'common.extension'.i18n),
+        Icons.extension_outlined,
+        Icons.extension,
+        'common.extension'.i18n,
+      ),
       _Destination(
-          Icons.settings_outlined, Icons.settings, 'common.settings'.i18n),
-      _Destination(Icons.download_outlined, Icons.download, downloadsText(context,'Descargas','Downloads')),
-      _Destination(Icons.image_search_outlined, Icons.image_search, sceneText(context,'Identificar anime','Identify anime')),
-      _Destination(Icons.favorite_outline_rounded, Icons.favorite_rounded, 'common.library'.i18n),
+        Icons.settings_outlined,
+        Icons.settings,
+        'common.settings'.i18n,
+      ),
+      _Destination(
+        Icons.download_outlined,
+        Icons.download,
+        downloadsText(context, 'Descargas', 'Downloads'),
+      ),
+      _Destination(
+        Icons.image_search_outlined,
+        Icons.image_search,
+        sceneText(context, 'Identificar anime', 'Identify anime'),
+      ),
+      _Destination(
+        Icons.favorite_outline_rounded,
+        Icons.favorite_rounded,
+        'common.library'.i18n,
+      ),
     ];
     return Obx(
       () => Scaffold(
@@ -387,33 +514,27 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
                     groupAlignment: 0,
                     labelType: NavigationRailLabelType.all,
                     destinations: destinations
-                        .map((e) => NavigationRailDestination(
-                              icon: Icon(e.icon),
-                              selectedIcon: Icon(e.selectedIcon),
-                              label: Text(e.label),
-                            ))
+                        .map(
+                          (e) => NavigationRailDestination(
+                            icon: Icon(e.icon),
+                            selectedIcon: Icon(e.selectedIcon),
+                            label: Text(e.label),
+                          ),
+                        )
                         .toList(),
                     selectedIndex: c.selectedTab.value,
                     onDestinationSelected: c.changeTab,
                   ),
-                  Expanded(child: _body())
+                  Expanded(child: _body()),
                 ],
               )
             : _body(),
         bottomNavigationBar: LayoutUtils.isTablet
             ? null
-            : NavigationBar(
-                destinations: destinations
-                    .map((e) => NavigationDestination(
-                          icon: Icon(e.icon),
-                          selectedIcon: Icon(e.selectedIcon),
-                          label: e.label,
-                        ))
-                    .toList(),
-                labelBehavior:
-                    NavigationDestinationLabelBehavior.onlyShowSelected,
-                selectedIndex: c.selectedTab.value,
-                onDestinationSelected: c.changeTab,
+            : EriMobileNavigation(
+                selected: c.selectedTab.value,
+                onSelect: c.changeTab,
+                onGuide: () => showEriGuide(context),
               ),
       ),
     );

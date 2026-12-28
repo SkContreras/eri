@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_anime4k_policy.dart';
 import 'package:jiruhub/services/media/episode_video_viewport.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
@@ -265,6 +266,35 @@ void main() {
     expect(video.sizes, [(3840, 2160)]);
     expect(player.shaders, shaders);
     expect(notices, isEmpty);
+  });
+
+  test('a failed restore notice cannot block player cleanup or music', () async {
+    final isolation = PlaybackIsolation();
+    addTearDown(isolation.dispose);
+    final lease = isolation.reserveEpisode();
+    await lease.ready;
+    await attachEpisodeAnime4K(
+      player, video, EpisodeAnime4K.high,
+      displaySize: () => const Size(878, 494),
+      checks: checks.stream,
+      onNotice: (notice) {
+        notices.add(notice);
+        throw StateError('No messenger on desktop');
+      },
+    );
+    expect(notices, [Anime4KNotice.restoreOnly]);
+    expect(player.shaders, isNotEmpty);
+    expect(isolation.tryAcquirePreview(), isNull);
+    player.decoder = 'no';
+    await sample(2, 0);
+    expect(notices.last, Anime4KNotice.noGpu);
+    expect(player.shaders, isEmpty);
+    expect(checks.hasListener, isFalse);
+    await player.release.single();
+    lease.release();
+    final music = isolation.tryAcquirePreview();
+    expect(music, isNotNull);
+    music!.release();
   });
 
   test('Light restores without changing the texture size', () async {

@@ -76,6 +76,17 @@ VideoSize? _anime4KInput(VideoParams params) {
       : (width: w, height: h);
 }
 
+// UI errors must never reject the serialized shader queue. The native player
+// awaits that queue on disposal before releasing its playback reservation.
+void _deliverNotice(void Function(Anime4KNotice)? callback, Anime4KNotice notice) {
+  try {
+    callback?.call(notice);
+  } catch (error, stack) {
+    logger.warning('[Anime4K] Could not display ${notice.name} (${error.runtimeType})',
+        null, stack);
+  }
+}
+
 /// Leave the user's decoder, stream, subtitles and existing shaders alone.
 Future<void> attachEpisodeAnime4K(
   NativePlayer native,
@@ -100,7 +111,7 @@ Future<void> attachEpisodeAnime4K(
     final existing = await native.getProperty(_key);
     if (native.disposed) return;
     if (existing.isNotEmpty) {
-      onNotice?.call(Anime4KNotice.unavailable);
+      _deliverNotice(onNotice, Anime4KNotice.unavailable);
       return;
     }
     final session = _Session(
@@ -118,7 +129,7 @@ Future<void> attachEpisodeAnime4K(
       checks ?? Stream<void>.periodic(const Duration(seconds: 2)),
     );
   } catch (error) {
-    if (!native.disposed) onNotice?.call(Anime4KNotice.unavailable);
+    if (!native.disposed) _deliverNotice(onNotice, Anime4KNotice.unavailable);
     logger.warning(
       '[Anime4K] Unavailable (${error.runtimeType}), using original video.',
     );
@@ -199,7 +210,7 @@ class _Session {
   void _notify(Anime4KNotice? value) {
     if (_stopped || value == _lastNotice) return;
     _lastNotice = value;
-    if (value != null) onNotice?.call(value);
+    if (value != null) _deliverNotice(onNotice, value);
   }
 
   // Serialize adaptive quality changes, sampling and player shutdown.

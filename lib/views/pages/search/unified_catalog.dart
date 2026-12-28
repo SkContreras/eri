@@ -21,6 +21,7 @@ import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/widgets/search/search_all_extension.dart';
+import 'package:jiruhub/views/widgets/home/first_source.dart';
 import 'catalog_results.dart';
 import 'package:jiruhub/views/widgets/media_poster.dart';
 import 'discover_grid_layout.dart';
@@ -393,6 +394,10 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         }),
     ]);
     final actions = Wrap(spacing: 8, runSpacing: 6, children: [
+      if (sources.isNotEmpty)
+        _pill('extension.add-source.title'.i18n, false,
+          () => chooseFirstSource(context, type: widget.type, query: widget.query),
+          icon: Icons.add_rounded),
       _pill('${'search.filter'.i18n}${filterCount == 0 ? '' : ' ($filterCount)'}',
           filtersOpen || filterCount > 0, () => setState(() {
             filtersOpen = !filtersOpen;
@@ -783,7 +788,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
               ])),
             )),
             if (sources.isEmpty)
-              SliverToBoxAdapter(child: SearchAllExtSearch(kw: widget.query, runtimeList: const [], onClickMore: (_) {}))
+              SliverToBoxAdapter(child: SearchAllExtSearch(kw: widget.query, type: widget.type, runtimeList: const [], onClickMore: (_) {}))
             else if (rows.isEmpty && !busy && !bySource)
               SliverToBoxAdapter(child: Center(child: Column(children: [
                 Text((failed.isNotEmpty ? 'search.incomplete-results' :

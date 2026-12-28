@@ -375,6 +375,9 @@ void main() {
     expect(created, 0);
     expect(music.issue, MusicPlaybackIssue.busy);
     episode.release();
+    await music.play(0);
+    expect(created, 1);
+    expect(music.issue, isNull);
     await music.close();
     music.dispose();
     isolation.dispose();

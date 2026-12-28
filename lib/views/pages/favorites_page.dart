@@ -1,6 +1,7 @@
 import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/services/app_resources.dart';
 import 'package:jiruhub/views/widgets/shell/empty_section.dart';
+import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'package:jiruhub/views/pages/search/discover_grid_layout.dart';
 import 'dart:async';
@@ -435,6 +436,11 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
           icon: Icons.favorite_border_rounded,
           title: 'home.empty-library'.i18n,
           description: 'home.empty-library-hint'.i18n,
+          action: FilledButton.icon(
+            icon: const Icon(Icons.search_rounded, size: 20),
+            label: Text('search.discover'.i18n),
+            onPressed: () => openEriPage(context, '/search'),
+          ),
         );
       }
       return LayoutBuilder(
