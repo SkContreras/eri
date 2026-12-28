@@ -105,6 +105,10 @@ set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 
 # Ship the x64 Visual C++ runtime alongside the executable when available.
 set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+if("$ENV{SAMEERI_BUNDLE_RESTORATION}" STREQUAL "1")
+  # The optional VSNCNN plugin links the x64 Visual C++ OpenMP runtime.
+  set(CMAKE_INSTALL_OPENMP_LIBRARIES TRUE)
+endif()
 include(InstallRequiredSystemLibraries)
 if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
   install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS}

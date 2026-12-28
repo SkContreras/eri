@@ -148,13 +148,15 @@ def local_assets(root, sha, full_version, branch="main"):
         require(archive.read("build-info.json") == windows_info, "Wrong Windows ZIP build info")
         if full_version == PATCH_VERSION:
             folder = "restoration/Lib/site-packages/vapoursynth/plugins/"
-            files = {entry.filename.replace("\\", "/"): entry for entry in archive.infolist()}
-            for name in ("restoration/python313.dll", folder + "vsncnn.dll",
+            files = {entry.filename.replace("\\", "/").lower(): entry for entry in archive.infolist()}
+            for name in ("vulkan-1.dll", "vcomp140.dll", "libmpv-2.dll",
+                         "restoration/python313.dll", folder + "vsncnn.dll",
                          folder + "models/cugan/up2x-latest-conservative.onnx",
                          folder + "models/cugan/up4x-latest-conservative.onnx",
                          folder + "models/RealESRGANv2/RealESRGANv2-animevideo-xsx2.onnx",
                          folder + "models/RealESRGANv2/realesr-animevideov3.onnx"):
-                require(name in files and files[name].file_size > 0, f"Missing video component: {name}")
+                require(name.lower() in files and files[name.lower()].file_size > 0,
+                        f"Missing video component: {name}")
     return assets
 
 

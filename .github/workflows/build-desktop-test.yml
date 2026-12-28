@@ -256,6 +256,8 @@ jobs:
           & "$env:RUNNER_TEMP/ai-runtime/restoration/python.exe" -B scripts/test_live_remaster.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compilar el paquete Windows
+        env:
+          SAMEERI_BUNDLE_RESTORATION: '1'
         run: |
           ./scripts/build-windows.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -267,6 +269,18 @@ jobs:
           if ((Get-FileHash "$release/libmpv-2.dll").Hash -ne '0CDEA144D82472C0FA7B74E6184D30CBEA123D2BCAD9F4F8DEC9BDED4FCCB62A') {
             throw 'La DLL de reproducción no corresponde al motor probado.'
           }
+          # Load the shipped DLLs in a fresh process before testing the app.
+          $env:SAMEERI_TEST_RELEASE = (Resolve-Path $release).Path
+          @'
+          import ctypes, os, pathlib
+          folder = pathlib.Path(os.environ["SAMEERI_TEST_RELEASE"])
+          with os.add_dll_directory(str(folder)):
+              for name in ("vulkan-1.dll", "vcomp140.dll", "libmpv-2.dll",
+                           "restoration/Lib/site-packages/vapoursynth/plugins/vsncnn.dll"):
+                  print("Loading", name, flush=True)
+                  ctypes.WinDLL(str(folder / name))
+          '@ | python -B -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter test --no-pub --reporter expanded test/restoration_test.dart test/episode_restoration_native_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verificar preferencias y arranque del reproductor en Windows
@@ -290,6 +304,9 @@ jobs:
           }
           $env:ERI_NATIVE_OFFLINE_TEST = '1'
           $env:ERI_TEST_LIBMPV = (Resolve-Path 'build/windows/x64/runner/Release/libmpv-2.dll').Path
+          # flutter_tester.exe runs outside the bundle. Let its loader resolve
+          # the same app-local Vulkan DLL as sameeri.exe, for this step only.
+          $env:Path = "$(Split-Path -Parent $env:ERI_TEST_LIBMPV);$env:Path"
           flutter test --no-pub --reporter expanded test/episode_download_native_test.dart test/anime_scene_clip_test.dart test/episode_stream_native_test.dart test/episode_hls_adaptation_test.dart test/hls_segment_session_test.dart test/episode_hls_native_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Probar WebView2, reproducción y aislamiento de sesiones
