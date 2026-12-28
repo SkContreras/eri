@@ -165,17 +165,20 @@ void main() {
           expect(supportsRemaster(params, plan.input, decoder), isTrue);
           final script = File(p.join(dir.path, 'prueba, [IA].vpy'));
           await File('assets/anime4k/Remaster.vpy').copy(script.path);
-          for (final model in [
-            RemasterModel.cugan,
-            RemasterModel.animeVideoV3,
+          for (final (model, mode, scale) in [
+            (RemasterModel.cugan, RemasterMode.performance, 2),
+            (RemasterModel.animeVideoV3, RemasterMode.balanced, 2),
+            (RemasterModel.animeVideoV3, RemasterMode.quality, 4),
           ]) {
             expect(windowsVanguardState(), VanguardState.inactive);
-            final scale = model == RemasterModel.cugan ? 2 : 4;
             final ai = planAnime4K(
               input: plan.input,
               output: (width: 568 * scale, height: 320 * scale),
               level: EpisodeAnime4K.remaster,
-              settings: RestorationSettings.fromSetting({'model': model.name}),
+              settings: RestorationSettings.fromSetting({
+                'model': model.name,
+                'remasterMode': mode.name,
+              }),
               params: params,
               effectiveFps: 24,
               compressed: false,
@@ -188,7 +191,7 @@ void main() {
             await advance();
             final w = await native.getProperty('video-out-params/w');
             final h = await native.getProperty('video-out-params/h');
-            debugPrint('VapourSynth $model produced $w × $h');
+            debugPrint('VapourSynth $model $mode produced $w × $h');
             expect(w, '${568 * scale}');
             expect(h, '${320 * scale}');
             await filters.clear();

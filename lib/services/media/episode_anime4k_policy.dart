@@ -208,6 +208,12 @@ RestorationPass _restoration(
   final strong = compressed || sample?.blocked == true;
   final noise = sample?.noisy == true;
   final ai = level == EpisodeAnime4K.remaster && upscale && allowModel;
+  final mode = ai ? settings.remasterMode : null;
+  final cugan =
+      settings.model == RemasterModel.cugan ||
+      (settings.model == RemasterModel.auto &&
+          mode == RemasterMode.quality &&
+          (strong || noise));
   int control(RestorationControl key, int preset) =>
       custom ? settings[key] : preset;
   int grade(RestorationControl key, int? measured) =>
@@ -247,13 +253,14 @@ RestorationPass _restoration(
         allowTemporal &&
         !ai &&
         (custom ? settings.temporal : classic && (noise || strong)),
+    mode: mode,
     model: !ai
         ? null
-        : settings.model != RemasterModel.auto
-        ? settings.model
-        : twice && !strong && !noise
+        : cugan
+        ? RemasterModel.cugan
+        : twice
         ? RemasterModel.animeVideoV3
-        : RemasterModel.cugan,
+        : RemasterModel.animeVideoV2,
   );
 }
 
@@ -281,6 +288,9 @@ Anime4KPlan planAnime4K({
   final canDouble = level.scaleLimit(input, settings) == 4;
   final twice =
       canDouble &&
+      (level != EpisodeAnime4K.remaster ||
+          !allowModel ||
+          settings.remasterMode == RemasterMode.quality) &&
       output != null &&
       output.width * 5 > input.width * 12 &&
       output.height * 5 > input.height * 12;
@@ -426,7 +436,9 @@ List<String> anime4KShaders(Anime4KPlan plan) {
 
 Map<String, String> anime4KOptions(Anime4KPlan plan) {
   final light = plan.level == EpisodeAnime4K.light;
-  final quality = plan.level.index >= EpisodeAnime4K.high.index;
+  final quality =
+      plan.level.index >= EpisodeAnime4K.high.index &&
+      plan.restoration?.mode != RemasterMode.performance;
   final clean = plan.content != Anime4KContent.denoise;
   return {
     if (!light) ...{

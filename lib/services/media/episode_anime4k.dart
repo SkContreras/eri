@@ -874,6 +874,7 @@ class _Session {
         _reconcile ||
         previous?.twice != plan.twice ||
         previous?.level != plan.level ||
+        previous?.restoration?.mode != plan.restoration?.mode ||
         previous?.content != plan.content ||
         previous?.deband != plan.deband ||
         previous?.finish != plan.finish;
@@ -927,7 +928,8 @@ class _Session {
     if (_stale(params)) return;
     final model = plan.restoration?.model;
     final effect = switch (model) {
-      RemasterModel.animeVideoV3 => 'Real-ESRGAN',
+      RemasterModel.animeVideoV2 => 'Real-ESRGAN XS',
+      RemasterModel.animeVideoV3 => 'Real-ESRGAN V3',
       RemasterModel.cugan => 'Real-CUGAN',
       _ => plan.artCnn ? 'ArtCNN' : 'Anime4K',
     };
@@ -948,6 +950,7 @@ class _Session {
       '[Anime4K] ${plan.level.name}/${plan.artCnn ? 'ArtCNN' : plan.content.name} '
       'cfl=${plan.cfl} finish=${plan.finish.name} factor=${plan.neuralScale} '
       'temporal=${plan.restoration?.temporal} model=${model?.name} '
+      'mode=${plan.restoration?.mode?.name} '
       '${plan.input.width}x${plan.input.height} -> ${target.width}x${target.height}',
     );
     _syncControl();

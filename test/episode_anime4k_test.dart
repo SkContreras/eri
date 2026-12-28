@@ -1735,7 +1735,8 @@ void main() {
       expect(player.props['vf'], contains('vapoursynth=file=%'));
       expect(
         player.props['vf'],
-        contains('user-data=animeVideoV3-4-170m-limited'),
+        contains('buffered-frames=5:concurrent-frames=2:'
+            'user-data=animeVideoV2-2-170m-limited-balanced'),
       );
       expect(player.shaders, isNot(contains('CNN')));
       await sample(2, 0);
@@ -1767,9 +1768,12 @@ void main() {
       });
       await apply(
         EpisodeAnime4K.remaster,
-        settings: RestorationSettings.fromSetting({'model': 'cugan'}),
+        settings: RestorationSettings.fromSetting({
+          'model': 'cugan',
+          'remasterMode': 'quality',
+        }),
       );
-      expect(player.props['vf'], contains('user-data=cugan-4-170m-limited'));
+      expect(player.props['vf'], contains('user-data=cugan-4-170m-limited-quality'));
       for (final n in [2, 4, 6]) {
         await sample(n, 0);
       }

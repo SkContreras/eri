@@ -133,18 +133,34 @@ class _RestorationDialogState extends State<RestorationDialog> {
           ),
           if (!isStoreEdition) ...[
             heading(t('Remaster IA', 'AI remaster')),
-            select('model', t('Modelo local', 'Local model'), {
-              RemasterModel.auto.name: t(
-                'Automático según el vídeo',
-                'Automatic by source',
+            select('remasterMode', t('Modalidad', 'Mode'), {
+              RemasterMode.performance.name: t('Rendimiento', 'Performance'),
+              RemasterMode.balanced.name: t('Equilibrado', 'Balanced'),
+              RemasterMode.quality.name: t('Máxima calidad', 'Maximum quality'),
+            }),
+            Text(switch (values['remasterMode']) {
+              'performance' => t(
+                'IA 2× sobre una imagen reducida. Prioriza la fluidez y conserva el detalle del original.',
+                '2× AI on a reduced image. Prioritizes smooth playback and retains detail from the original.',
               ),
+              'quality' => t(
+                'Usa la fuente completa. Hasta 4× con vídeos de hasta 480p y 2× hasta 720p. Mayor consumo de GPU.',
+                'Full source. Up to 4× for videos up to 480p and 2× up to 720p. Higher GPU load.',
+              ),
+              _ => t(
+                'IA 2× con más detalle. El reproductor completa el escalado hasta la resolución elegida.',
+                '2× AI with more detail. The player completes scaling to the selected resolution.',
+              ),
+            }, style: Theme.of(context).textTheme.bodySmall),
+            select('model', t('Modelo local', 'Local model'), {
+              RemasterModel.auto.name: t('Automático', 'Automatic'),
               RemasterModel.cugan.name: 'Real-CUGAN',
-              RemasterModel.animeVideoV3.name: 'Real-ESRGAN AnimeVideoV3',
+              RemasterModel.animeVideoV3.name: 'Real-ESRGAN · XS 2× / V3 4×',
             }),
             Text(
               t(
-                'Requiere mpv con VapourSynth, vs-mlrt, NCNN Vulkan y modelos locales. Si faltan, se usa Anime4K.',
-                'Requires mpv with VapourSynth, vs-mlrt, NCNN Vulkan and local models. Anime4K is the fallback.',
+                  'En Rendimiento y Equilibrado, Automático usa Real-ESRGAN XS. En Máxima calidad puede elegir Real-CUGAN si detecta ruido. Si falta el modelo o pierde fluidez, Eri vuelve a Anime4K.',
+                  'Automatic uses Real-ESRGAN XS in Performance and Balanced. Maximum quality may select Real-CUGAN for noisy sources. If the model is missing or too slow, Eri falls back to Anime4K.',
               ),
               style: Theme.of(context).textTheme.bodySmall,
             ),

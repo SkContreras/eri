@@ -21,7 +21,11 @@ enum RestorationControl {
 
 enum ColorCorrection { original, sdToHd, hdToSd }
 
-enum RemasterModel { auto, cugan, animeVideoV3 }
+enum RemasterMode { performance, balanced, quality }
+
+// Keep the existing family preference. The XS 2x network is selected by
+// the live policy only, never by the independent file exporter.
+enum RemasterModel { auto, cugan, animeVideoV3, animeVideoV2 }
 
 class RestorationSettings {
   const RestorationSettings() : _values = const {};
@@ -36,6 +40,10 @@ class RestorationSettings {
   bool get deband => _values['deband'] != false;
   bool get temporal => _values['temporal'] == true;
   bool get render4K => _values['render4K'] == true;
+  RemasterMode get remasterMode => RemasterMode.values.firstWhere(
+    (mode) => mode.name == _values['remasterMode'],
+    orElse: () => RemasterMode.balanced,
+  );
   int get maxScale => switch (_values['maxScale']) {
     1 => 1,
     2 => 2,
@@ -46,7 +54,7 @@ class RestorationSettings {
     orElse: () => ColorCorrection.original,
   );
   RemasterModel get model => RemasterModel.values.firstWhere(
-    (m) => m.name == _values['model'],
+    (m) => m != RemasterModel.animeVideoV2 && m.name == _values['model'],
     orElse: () => RemasterModel.auto,
   );
 
@@ -61,6 +69,7 @@ class RestorationSettings {
     'render4K': render4K,
     'matrix': matrix.name,
     'model': model.name,
+    'remasterMode': remasterMode.name,
   };
 }
 
@@ -79,6 +88,7 @@ typedef RestorationPass = ({
   ColorCorrection matrix,
   bool temporal,
   RemasterModel? model,
+  RemasterMode? mode,
 });
 
 extension RestorationShader on RestorationPass {

@@ -11,7 +11,7 @@ La edición de escritorio de GitHub incluye dos funciones adicionales. **Remaste
 | Arch Linux con mpv, VapourSynth y NCNN compatibles | Shaders, filtro temporal y modelos si el dispositivo permite el procesamiento | FFmpeg y las herramientas externas elegidas |
 | Ubuntu 24.04 con libmpv 0.37 de la distribución | Shaders y filtro temporal. Esta compilación carece de VapourSynth. | VSPipe funciona independientemente de libmpv. |
 | Windows con la DLL de media_kit incluida | Shaders y limpieza espacial. Esta DLL carece de VapourSynth y rechazó `atadenoise`. | Se comprobó la ruta de CPU con FFmpeg externo. Los modelos requieren un entorno Vulkan compatible. |
-| Windows x64 con el paquete de prueba de esta rama | Limpieza temporal y VapourSynth con Real-CUGAN o AnimeVideoV3. La fluidez depende de la GPU y del vídeo. | Las herramientas de exportación siguen siendo independientes. |
+| Windows x64 con el paquete de prueba de esta rama | Limpieza temporal y VapourSynth con Real-CUGAN o Real-ESRGAN XS y V3. La fluidez depende de la GPU y del vídeo. | Las herramientas de exportación siguen siendo independientes. |
 
 Otra compilación del mismo sistema puede tener capacidades distintas. Sameeri comprueba el motor durante la sesión. La [configuración del proveedor de la DLL](https://github.com/media-kit/libmpv-win32-video-build/blob/master/packages/ffmpeg.cmake) limita los filtros de FFmpeg incluidos en el reproductor.
 
@@ -101,7 +101,7 @@ Descarga [models.v15.16.7z de vs-mlrt](https://github.com/AmusementClub/vs-mlrt/
 python scripts/prepare_remaster_models.py models.v15.16.7z
 ```
 
-La herramienta verifica el SHA-256 `d4eaa8c1c4459082185a9e1a2c54d7e2c776abeea6aef6aee0cb8f6c151dfb02` antes de extraer los tres archivos. Crea la siguiente estructura en tu carpeta de usuario y rechaza una carpeta de destino ya existente.
+La herramienta verifica el SHA-256 `d4eaa8c1c4459082185a9e1a2c54d7e2c776abeea6aef6aee0cb8f6c151dfb02` antes de extraer los cuatro archivos. Crea la siguiente estructura en tu carpeta de usuario y rechaza una carpeta de destino ya existente.
 
 ```text
 .sameeri/models/
@@ -109,6 +109,7 @@ La herramienta verifica el SHA-256 `d4eaa8c1c4459082185a9e1a2c54d7e2c776abeea6ae
 │   ├── up2x-latest-conservative.onnx
 │   └── up4x-latest-conservative.onnx
 └── RealESRGANv2/
+    ├── RealESRGANv2-animevideo-xsx2.onnx
     └── realesr-animevideov3.onnx
 ```
 
@@ -123,7 +124,19 @@ python scripts/test_remaster_mpv.py
 
 La primera prueba genera un vídeo sintético y verifica los dos modelos, el procesamiento por bloques de una imagen de 568 × 320 y las marcas de tiempo de la salida de VSPipe. La segunda requiere un ejecutable `mpv` con Lua y VapourSynth. Comprueba si puede aplicar los filtros a una reproducción en curso, mostrar fotogramas y volver al tamaño original. El ejecutable del sistema puede diferir de la biblioteca que carga Sameeri. Con `--temporal-only` la segunda prueba funciona sin los modelos.
 
-En **Ajustes → Avanzado → Vídeo y fuentes → Motor de vídeo** selecciona **Anime4K → Remaster IA**. En **Restauración de vídeo → Modelo local** elige un modelo o deja la selección automática. En automático se intenta AnimeVideoV3 para 4× con una fuente limpia y Real-CUGAN para 2× o ante señales de ruido y bloques. El motor usa un flujo de inferencia en el dispositivo Vulkan 0 con bloques de hasta 320 píxeles por eje y solapamiento de 16 donde hay varias regiones.
+## Modalidades de Remaster IA
+
+En **Ajustes → Avanzado → Vídeo y fuentes → Motor de vídeo** selecciona **Anime4K → Remaster IA**. Abre **Restauración de vídeo** y elige la modalidad y el modelo. Guarda los cambios y abre el episodio. El botón de comparación indica qué modelo está activo.
+
+| Modalidad | Entrada de la red | Ampliación neuronal |
+| --- | --- | --- |
+| Rendimiento | Hasta el área de 480 × 270 con Real-ESRGAN o 384 × 216 con Real-CUGAN | 2× |
+| Equilibrado (predeterminado) | Hasta el área de 640 × 360 con Real-ESRGAN o 448 × 252 con Real-CUGAN | 2× |
+| Máxima calidad | Fuente completa | Hasta 4× con fuentes de hasta 960 × 480 y una salida superior a 2,4× en ambos ejes. En los demás casos, 2× |
+
+Cuando reduce la entrada de la red, Eri suma parte de la corrección de luminosidad al vídeo original ampliado y conserva su color. **Renderizar hasta 4K** controla la textura final en los perfiles con escalado. mpv completa la ampliación y adapta la imagen a tu pantalla. La etiqueta 720p del reproductor indica la resolución de la fuente. La limpieza temporal y el límite de ampliación de **Personalizado** son independientes.
+
+**Automático** usa Real-ESRGAN XS para 2× y V3 para 4×. En Máxima calidad elige Real-CUGAN si detecta compresión o ruido. Puedes fijar cualquiera de las dos familias. El motor de reproducción usa FP16, dos solicitudes simultáneas y dos flujos NCNN. Procesa las imágenes pequeñas enteras y las grandes por bloques con solapamiento. Puede reutilizar el resultado si todos los planos decodificados coinciden, manteniendo el tiempo de cada cuadro. La exportación independiente conserva el procesamiento a resolución completa.
 
 La reproducción requiere decodificación por hardware con copia, una fuente SDR de matriz y rango conocidos, hasta 720p y una ampliación efectiva. Si el motor falla o no produce las dimensiones esperadas, la sesión vuelve a Anime4K y avisa. Si la reproducción pierde fluidez, se reducen los filtros. La exportación conserva el método que elegiste y comunica el error si no se puede completar. **No se garantiza tiempo real** en una GPU determinada.
 

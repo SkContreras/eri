@@ -11,7 +11,7 @@ En Windows y Linux, abre **Ajustes → Avanzado → Vídeo y fuentes → Motor d
 | Ultra | Restore L o Soft M | CNN L hasta 2× | Tramado fruit y reducción suave de bandas |
 | **Ultra SD** | Limpieza, Soft M o Denoise M, diagonales y CAS | M + S hasta 4× en SD | Reducción suave de bandas y tramado fruit |
 | **Anime clásico** | Ajuste de color, ruido, líneas y limpieza temporal según la fuente | Hasta 4× en SD y 2× hasta 576p | Reducción suave de bandas y tramado fruit |
-| **Remaster IA** | [Real-CUGAN o Real-ESRGAN AnimeVideoV3](remaster.md) si están disponibles | Hasta 4× en SD y 2× hasta 720p | Ajuste final y CAS suave |
+| **Remaster IA** | [Real-CUGAN o Real-ESRGAN XS y V3](remaster.md) según modalidad | 2× hasta 720p. En Máxima calidad, hasta 4× en SD | Ajuste final y CAS suave |
 | **Personalizado** | Filtros, color e intensidad seleccionables | Sin ampliación, 2× o hasta 4× en SD | Reducción de bandas opcional |
 
 La mejora funciona en el reproductor interno de episodios en línea y descargados de las ediciones de GitHub y Microsoft Store. El archivo, la calidad HLS, los subtítulos y el decodificador se conservan. Quedan fuera el navegador integrado, los reproductores externos, la reproducción por software, HDR con transferencia PQ o HLG, entradas superiores a 1080p o su equivalente vertical y sesiones que ya tienen shaders configurados.

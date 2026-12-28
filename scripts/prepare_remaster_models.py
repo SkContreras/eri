@@ -1,4 +1,4 @@
-"""Extract only Sameeri's three ONNX networks from a verified local vs-mlrt archive."""
+"""Extract only Sameeri's ONNX networks from a verified local vs-mlrt archive."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -10,6 +10,7 @@ SHA256 = 'd4eaa8c1c4459082185a9e1a2c54d7e2c776abeea6aef6aee0cb8f6c151dfb02'
 MODELS = {
     'up2x-latest-conservative.onnx': 'cugan',
     'up4x-latest-conservative.onnx': 'cugan',
+    'RealESRGANv2-animevideo-xsx2.onnx': 'RealESRGANv2',
     'realesr-animevideov3.onnx': 'RealESRGANv2',
 }
 

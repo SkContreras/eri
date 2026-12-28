@@ -737,10 +737,15 @@ class _SettingsPageState extends State<SettingsPage> {
           SettingsTile(
             key: const ValueKey('settings-episode-restoration'),
             title: _t('Restauración de vídeo', 'Video restoration'),
-            buildSubtitle: () => _t(
-              'Renderiza hasta 4K incluso en pantallas 1080p. Ajusta la limpieza temporal, el color y el perfil Personalizado.',
-              'Render up to 4K even on 1080p screens. Adjust temporal denoising, color and the Custom profile.',
-            ),
+            buildSubtitle: () => isStoreEdition
+                ? _t(
+                    'Renderiza hasta 4K y ajusta el perfil Personalizado.',
+                    'Render up to 4K and adjust the Custom profile.',
+                  )
+                : _t(
+                    'Elige la modalidad de Remaster IA, renderiza hasta 4K y ajusta el perfil Personalizado.',
+                    'Choose an AI remaster mode, render up to 4K and adjust the Custom profile.',
+                  ),
             onTap: () async {
               final settings = await showDialog<RestorationSettings>(
                 context: context,

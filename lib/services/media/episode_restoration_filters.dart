@@ -119,9 +119,13 @@ class EpisodeRestorationFilters {
         // mpv's length-delimited option string also handles Windows drive
         // letters, spaces, non-ASCII, brackets and commas in the temp path.
         final file = '%${utf8.encode(path).length}%$path';
+        final mode = pass!.mode!;
+        // Keep two requests in flight. mpv multiplies this window by
+        // concurrent-frames, so there is no need for an unbounded queue.
+        final buffer = mode == RemasterMode.performance ? 4 : 5;
         filter =
-            'vapoursynth=file=$file:buffered-frames=3:concurrent-frames=1:'
-            'user-data=${model.name}-${plan.neuralScale}-$matrix-${params.colorlevels}';
+            'vapoursynth=file=$file:buffered-frames=$buffer:concurrent-frames=2:'
+            'user-data=${model.name}-${plan.neuralScale}-$matrix-${params.colorlevels}-${mode.name}';
       } else if (pass?.temporal == true) {
         filter = temporalFilter;
       }

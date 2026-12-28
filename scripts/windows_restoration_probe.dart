@@ -1,5 +1,6 @@
 // Standalone Windows test entrypoint. The staged runner must have a silent,
-// synthetic 16:9 test.mp4 alongside it. No app profile or network is used.
+// 16:9 test.mp4 alongside it. No app profile or network is used.
+// Example arguments: remaster cugan performance 60 (60 half-second samples).
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitType;
@@ -71,13 +72,18 @@ Future<void> main(List<String> args) async {
         'temporal': true,
         'automatic': false,
         'model': args.length > 1 ? args[1] : 'cugan',
+        if (args.length > 2) 'remasterMode': args[2],
       }),
       onNotice: (n) => record(n.es),
     );
     await player.open(Media(clip.uri.toString()));
     await attached.timeout(const Duration(seconds: 18));
     var verified = false;
-    for (var i = 0; i < 18; i++) {
+    final samples = args.length > 3 ? int.parse(args[3]).clamp(6, 180) : 27;
+    record('samples=$samples fps=${await native.getProperty("container-fps")}');
+    final clock = Stopwatch()..start();
+    var lost = false;
+    for (var i = 0; i < samples; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       if (VanguardGuard.shared.blockNow) throw StateError('Protected session');
       final vf = await native.getProperty('vf');
@@ -85,12 +91,13 @@ Future<void> main(List<String> args) async {
       final width = await native.getProperty('video-out-params/w');
       final drops = await native.getProperty('frame-drop-count');
       final shaders = await native.getProperty('glsl-shaders');
-      final at = player.state.position.inMilliseconds;
+      final decoderDrops = await native.getProperty('decoder-frame-drop-count');
+      final position = double.tryParse(await native.getProperty('time-pos'));
+      final wallUs = clock.elapsedMicroseconds;
+      final at = position == null
+          ? player.state.position.inMilliseconds
+          : (position * 1000).round();
       final rect = video.rect.value;
-      record(
-        't=$at hw=$decoder filteredWidth=$width drops=$drops '
-        'size=${rect?.width}x${rect?.height} vf=$vf',
-      );
       final filterOk = switch (preset) {
         EpisodeAnime4K.remaster =>
           vf.contains('vapoursynth') &&
@@ -98,11 +105,19 @@ Future<void> main(List<String> args) async {
         EpisodeAnime4K.custom => vf.contains('atadenoise'),
         _ => shaders.contains('Upscale'),
       };
-      if (control.rendered == (width: 3840, height: 2160) &&
+      final active =
+          control.rendered == (width: 3840, height: 2160) &&
+          rect?.width == 3840 &&
+          rect?.height == 2160 &&
           filterOk &&
-          at > 200) {
-        verified = true;
-      }
+          at > 200;
+      record(
+        't=$at wallUs=$wallUs hw=$decoder filteredWidth=$width drops=$drops '
+        'decDrops=$decoderDrops active=$active '
+        'size=${rect?.width}x${rect?.height} vf=$vf',
+      );
+      if (verified && !active) lost = true;
+      verified |= active;
       if (control.state == Anime4KState.unavailable) break;
     }
     if (!verified) throw StateError('UHD with requested filter not observed');
@@ -113,7 +128,7 @@ Future<void> main(List<String> args) async {
         (await native.getProperty('glsl-shaders')).isNotEmpty) {
       throw StateError('Comparison did not clear the filters');
     }
-    record('PASS $preset and original');
+    record(lost ? 'FALLBACK $preset and original' : 'PASS $preset and original');
   } catch (e, s) {
     record('FAIL $e $s');
   } finally {

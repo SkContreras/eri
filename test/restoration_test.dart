@@ -92,6 +92,7 @@ void main() {
       'chroma': 1000,
       'unknown': 'unused',
       'model': '../untrusted',
+      'remasterMode': 'unbounded',
       'temporal': 'true',
     });
     expect(saved[RestorationControl.cas], 25);
@@ -100,12 +101,70 @@ void main() {
     expect(saved.maxScale, 4);
     expect(saved.matrix, ColorCorrection.original);
     expect(saved.model, RemasterModel.auto);
+    expect(saved.remasterMode, RemasterMode.balanced);
     expect(saved.temporal, isFalse);
     expect(saved.toMap(), isNot(contains('unknown')));
     expect(
       RestorationSettings.fromSetting(saved.toMap()).toMap(),
       saved.toMap(),
     );
+  });
+
+  test('live AI selects native networks independently of custom limits', () {
+    Anime4KPlan plan(
+      RemasterMode mode, {
+      String model = 'auto',
+      bool noise = false,
+      bool enabled = true,
+      VideoSize input = (width: 640, height: 360),
+    }) {
+      final saved = RestorationSettings.fromSetting({
+        'model': model,
+        'remasterMode': mode.name,
+        'maxScale': 1,
+        'temporal': true,
+      });
+      final settings = RestorationSettings.fromSetting(saved.toMap());
+      expect(settings.remasterMode, mode);
+      return planAnime4K(
+        input: input,
+        output: (width: 3840, height: 2160),
+        params: VideoParams(dw: input.width, dh: input.height),
+        level: EpisodeAnime4K.remaster,
+        effectiveFps: 24,
+        compressed: noise,
+        settings: settings,
+        allowTemporal: true,
+        allowModel: enabled,
+      );
+    }
+
+    for (final mode in RemasterMode.values) {
+      final sd = plan(mode);
+      expect(sd.restoration?.mode, mode);
+      expect(sd.restoration?.temporal, isFalse);
+      final quality = mode == RemasterMode.quality;
+      expect(sd.neuralScale, quality ? 4 : 2);
+      expect(
+        sd.restoration?.model,
+        quality ? RemasterModel.animeVideoV3 : RemasterModel.animeVideoV2,
+      );
+      expect(
+        plan(mode, noise: true).restoration?.model,
+        quality ? RemasterModel.cugan : RemasterModel.animeVideoV2,
+      );
+      expect(
+        plan(mode, model: 'cugan').restoration?.model,
+        RemasterModel.cugan,
+      );
+      final hd = plan(mode, input: (width: 1280, height: 720));
+      expect(hd.neuralScale, 2);
+      expect(hd.restoration?.model, RemasterModel.animeVideoV2);
+      final fallback = plan(mode, enabled: false);
+      expect(fallback.restoration?.mode, isNull);
+      expect(fallback.restoration?.model, isNull);
+      expect(fallback.twice, isTrue);
+    }
   });
 
   test(
@@ -240,10 +299,18 @@ void main() {
       expect(tester.widget<SwitchListTile>(render).value, isFalse);
       await tester.tap(render);
       await tester.pumpAndSettle();
+      final mode = find.byKey(const ValueKey('restoration-remasterMode'));
+      await tester.ensureVisible(mode);
+      await tester.pumpAndSettle();
+      await tester.tap(mode);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rendimiento').last);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Guardar'));
       await tester.pumpAndSettle();
       expect(result?.temporal, isTrue);
       expect(result?.render4K, isTrue);
+      expect(result?.remasterMode, RemasterMode.performance);
       expect(tester.takeException(), isNull);
     },
   );

@@ -1,5 +1,7 @@
 """Sameeri's optional local VapourSynth bridge. No network or model installer."""
 import os
+import math
+import threading
 from pathlib import Path
 
 import vapoursynth as vs
@@ -18,7 +20,47 @@ def weights():
     return Path(os.fsdecode(vs.core.ncnn.Version()['path'])).parent / 'models'
 
 
-def remaster(source, model, scale, matrix, levels):
+def reuse_identical(source, processed):
+    """Reuse only byte-identical decoded planes, inside mpv's request window."""
+    if source.num_frames < 2:
+        return processed
+    processed.std.SetVideoCache(mode=1, fixedsize=1, maxsize=5)
+    shifted = [processed] + [
+        processed.std.DuplicateFrames(frames=[0] * i) for i in range(1, 4)
+    ]
+    lock = threading.Lock()
+    anchor = -1
+    previous = None
+
+    def choose(n, f):
+        nonlocal anchor, previous
+        # No frame pulls or timeline guesses. An out-of-order request can
+        # miss the cache but cannot change the rendered content.
+        planes = tuple(bytes(f[p]) for p in range(f.format.num_planes))
+        with lock:
+            if 0 < n - anchor < len(shifted) and previous == planes:
+                return shifted[n - anchor]
+            anchor, previous = n, planes
+        return processed
+
+    return processed.std.FrameEval(choose, prop_src=source, clip_src=shifted)
+
+
+def work_size(width, height, mode, model):
+    if mode == 'performance':
+        budget = 384 * 216 if model == 'cugan' else 480 * 270
+    elif mode == 'balanced':
+        # CUGAN needs more work per pixel than AnimeVideo XS.
+        budget = 448 * 252 if model == 'cugan' else 640 * 360
+    else:
+        return width, height
+    if width * height <= budget:
+        return width, height
+    ratio = math.sqrt(budget / (width * height))
+    return tuple(max(4, int(x * ratio / 4) * 4) for x in (width, height))
+
+
+def remaster(source, model, scale, matrix, levels, mode=None):
     if source.format is None or source.format.color_family != vs.YUV:
         raise ValueError('A fixed YUV format is required')
     if not (0 < source.width <= 1280 and 0 < source.height <= 720 and
@@ -27,12 +69,22 @@ def remaster(source, model, scale, matrix, levels):
         raise ValueError('Unsupported neural texture size')
     if matrix not in ('709', '470bg', '170m') or levels not in ('full', 'limited'):
         raise ValueError('Unsupported SDR color space')
-    # Do not pull a frame synchronously inside mpv's filter setup. The input
-    # can have a variable frame rate and is driven by the decoder.
-    rgb = source.resize.Bicubic(format=vs.RGBS, matrix_in_s=matrix,
-                                 range_in_s=levels, range_s='full')
+    if mode not in (None, 'performance', 'balanced', 'quality'):
+        raise ValueError('Unknown remaster mode')
+    if mode in ('performance', 'balanced') and scale != 2:
+        raise ValueError('Hybrid modes require 2x networks')
+    if mode and model == 'animeVideoV3' and scale != 4:
+        raise ValueError('Use XS for native 2x')
+    width, height = work_size(source.width, source.height, mode, model)
+    reduced = (width, height) != (source.width, source.height)
+    work = source.resize.Spline36(width, height) if reduced else source
+    # Keep the independent offline exporter compatible with legacy plugins.
+    rgb = work.resize.Bicubic(format=vs.RGBH if mode else vs.RGBS,
+                               matrix_in_s=matrix, range_in_s=levels, range_s='full')
     if model == 'cugan':
         path = weights() / 'cugan' / f'up{scale}x-latest-conservative.onnx'
+    elif model == 'animeVideoV2' and scale == 2:
+        path = weights() / 'RealESRGANv2' / 'RealESRGANv2-animevideo-xsx2.onnx'
     elif model == 'animeVideoV3':
         # Native 4x. zimg can reduce directly during RGB to YUV conversion.
         path = weights() / 'RealESRGANv2' / 'realesr-animevideov3.onnx'
@@ -40,33 +92,41 @@ def remaster(source, model, scale, matrix, levels):
         raise ValueError('Unsupported restoration model')
     if not path.is_file():
         raise FileNotFoundError(path.name)
-    # Call the VS-MLRT NCNN plugin directly. Bounded tiles share an overlap
-    # to avoid seams. A single stream keeps peak memory modest on integrated GPUs.
-    # Fit the smallest aligned tile covering each strip, up to 384 px.
-    # For example 640x360 now uses two 336x360 tiles instead of six 320².
+    # Bound simultaneous allocations. Run small live frames whole, otherwise
+    # retain overlapping tiles. Avoid unbounded buffering for HD input.
     def tile_length(n):
         if n <= 384:
             return n
         strips = (n - 32 + 351) // 352
         return 32 + 4 * ((n - 32 + 4 * strips - 1) // (4 * strips))
-    tile = [tile_length(n) for n in (source.width, source.height)]
-    overlap = [16 if n > 384 else 0 for n in (source.width, source.height)]
+    whole = bool(mode) and width * height <= 640 * 360
+    tile = [width, height] if whole else [tile_length(n) for n in (width, height)]
+    overlap = [16 if n > t else 0 for n, t in zip((width, height), tile)]
+    options = dict(num_streams=2, output_format=1) if mode else dict(num_streams=1)
     enlarged = vs.core.ncnn.Model(
-        rgb, str(path), device_id=0, num_streams=1, fp16=True,
-        tilesize=tile, overlap=overlap)
-    factor = scale if model == 'cugan' else 4
-    if (enlarged.width, enlarged.height) != (source.width * factor, source.height * factor):
+        rgb, str(path), device_id=0, fp16=True,
+        tilesize=tile, overlap=overlap, **options)
+    factor = 4 if model == 'animeVideoV3' else scale
+    if (enlarged.width, enlarged.height) != (width * factor, height * factor):
         raise ValueError('Unexpected network output dimensions')
     result = enlarged.resize.Spline36(
         width=source.width * scale, height=source.height * scale,
         format=source.format.id, matrix_s=matrix, range_s=levels,
         range_in_s='full', dither_type='ordered')
+    if reduced:
+        # Add the network's luma correction to the full-resolution source.
+        # Preserve original fine features and chroma above the proxy bandwidth.
+        base = source.resize.Spline36(result.width, result.height)
+        guide = work.resize.Spline36(result.width, result.height)
+        result = vs.core.std.Expr([base, result, guide], ['x y z - 0.7 * +', ''])
+    if mode:
+        result = reuse_identical(source, result)
     return result.std.CopyFrameProps(source)
 
 
 if 'video_in' in globals():
-    name, factor, coefficients, signal = user_data.split('-')
-    remaster(video_in, name, int(factor), coefficients, signal).set_output()
+    name, factor, coefficients, signal, *options = user_data.split('-')
+    remaster(video_in, name, int(factor), coefficients, signal, *options).set_output()
 elif 'local_episode' in globals():
     # VSPipe receives the manager-validated path as data, never as Python.
     # Disable the BestSource sidecar cache inside the managed download.
