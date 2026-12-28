@@ -49,6 +49,7 @@ class _Player extends Fake implements NativePlayer {
 
   final commands = <List<String>>[];
   Uint8List? frame;
+  Completer<Uint8List?>? pendingFrame;
   int readbacks = 0;
 
   @override
@@ -59,6 +60,8 @@ class _Player extends Fake implements NativePlayer {
     bool includeLibassSubtitles = false,
   }) async {
     readbacks++;
+    final pending = pendingFrame;
+    if (pending != null) return pending.future;
     return frame;
   }
 
@@ -68,7 +71,9 @@ class _Player extends Fake implements NativePlayer {
     bool waitForInitialization = true,
   }) async {
     commands.add(args);
-    if (args[0] == 'vf') props['vf'] = args[1] == 'add' ? args.last : '';
+    if (args[0] == 'vf' && !rejected.contains('vf')) {
+      props['vf'] = args[1] == 'add' ? args.last : '';
+    }
   }
 
   @override
@@ -1062,6 +1067,23 @@ void main() {
     },
   );
 
+  test('releasing the player never waits on a queued native screenshot', () async {
+    prepareSd();
+    final pending = player.pendingFrame = Completer<Uint8List?>();
+    final view = EpisodeViewport()..report(display!, 1, BoxFit.contain);
+    final started = apply(EpisodeAnime4K.ultraSd, viewport: view);
+    await pumpEventQueue();
+    expect(player.readbacks, 1);
+    player.disposed = true;
+    await player.release.single().timeout(const Duration(milliseconds: 500));
+    await started;
+    expect(pending.isCompleted, isFalse);
+    pending.completeError(StateError('Native player disposed'));
+    await pumpEventQueue();
+    expect(player.writes, isEmpty);
+    expect(view.comparison.value, isNull);
+  });
+
   test('HLS remeasures after switching dimensions and returning from HDR', () async {
     prepareSd();
     final pixels = Uint8List(568 * 320 * 4);
@@ -1115,6 +1137,26 @@ void main() {
     expect(video.sizes, isEmpty);
     expect(player.shaders, isNot(contains('Upscale_')));
     expect(notices, isNot(contains(Anime4KNotice.restoreOnly)));
+  });
+
+  test('a fallback never reactivates disabled custom filters', () async {
+    prepareSd();
+    player.props['container-fps'] = '60';
+    final view = EpisodeViewport()..report(display!, 1, BoxFit.contain);
+    await apply(
+      EpisodeAnime4K.custom,
+      viewport: view,
+      settings: RestorationSettings.fromSetting({
+        'maxScale': 1,
+        'restore': false,
+        'clamp': false,
+        'deband': false,
+      }),
+    );
+    expect(player.shaders, isEmpty);
+    expect(player.writes, isEmpty);
+    expect(view.comparison.value, isNull);
+    expect(video.sizes, isEmpty);
   });
 
   test('exactly 2.4x keeps the 2x limit and never runs a second CNN', () async {
@@ -1255,6 +1297,22 @@ void main() {
       expect(player.props['vf'], '@external:scale=w=1234');
     },
   );
+
+  test('a libmpv build without atadenoise keeps spatial cleanup', () async {
+    prepareSd();
+    player.props['vf'] = '';
+    player.rejected.add('vf');
+    await apply(
+      EpisodeAnime4K.custom,
+      settings: RestorationSettings.fromSetting({'temporal': true}),
+    );
+    expect(player.props['vf'], isEmpty);
+    expect(notices, contains(Anime4KNotice.temporalFallback));
+    expect(player.shaders, contains('Eri_Clean.glsl'));
+    expect(player.shaders, contains('Upscale_CNN_x2_S.glsl'));
+    await sample(2, 0);
+    expect(player.commands.where((c) => c[1] == 'add'), hasLength(1));
+  });
 
   test('a pre-existing video filter survives the temporal fallback', () async {
     prepareSd();

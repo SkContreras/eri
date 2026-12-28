@@ -11,7 +11,7 @@ import 'package:path/path.dart' as p;
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
-    'native mpv returns an analyzable frame and accepts temporal comparison',
+    'native mpv reads frames and safely handles optional temporal filters',
     () async {
       MediaKit.ensureInitialized(
         libmpv: Platform.environment['ERI_TEST_LIBMPV'],
@@ -57,18 +57,27 @@ void main() {
         const option =
             'vapoursynth=file=probe.vpy:buffered-frames=3:'
             'concurrent-frames=1:user-data=cugan-2-170m-limited';
-        var supportsVS = false;
-        try {
-          await native.setProperty('vf', option);
-          supportsVS = (await native.getProperty('vf')).contains('vapoursynth');
-        } catch (_) {
-          // A build without VapourSynth must still play and support fallback.
-        } finally {
-          await native.setProperty('vf', '');
+        Future<bool> accepts(String key, String filter) async {
+          try {
+            await native.setProperty('vf', filter);
+            return (await native.getProperty('vf')).contains(key);
+          } catch (_) {
+            return false;
+          } finally {
+            await native.setProperty('vf', '');
+          }
         }
+
+        final supportsVS = await accepts('vapoursynth', option);
+        final temporal = await accepts('atadenoise', temporalFilter);
         final version = await native.getProperty('mpv-version');
         // ignore: avoid_print
-        print('Sameeri libmpv · $version · vapoursynth filter=$supportsVS');
+        print(
+          'Sameeri libmpv · $version · vapoursynth=$supportsVS · atadenoise=$temporal',
+        );
+        // The pinned Windows DLL ships a reduced set of FFmpeg filters.
+        // Require real temporal processing on the full Linux build.
+        if (Platform.isLinux) expect(temporal, isTrue);
         expect(await native.getProperty('vf'), isEmpty);
         await player.open(Media(clip.uri.toString()));
         await advance();
@@ -86,14 +95,20 @@ void main() {
           allowTemporal: true,
         );
         expect(plan.restoration?.temporal, isTrue);
-        expect(
-          await filters.apply(plan, params, () async => fail('Unexpected VS')),
-          isTrue,
+        final applied = await filters.apply(
+          plan,
+          params,
+          () async => fail('Unexpected VS'),
         );
+        expect(applied, temporal);
         expect(
           await native.getProperty('vf'),
-          startsWith('@sameeri-restoration:'),
+          temporal ? startsWith('@sameeri-restoration:') : isEmpty,
         );
+        if (!temporal) {
+          // An unsupported filter must leave the original stream intact.
+          expect(await native.getProperty('video-out-params/w'), '568');
+        }
         await advance();
         await filters.clear();
         expect(await native.getProperty('vf'), isEmpty);

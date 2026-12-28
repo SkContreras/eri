@@ -105,6 +105,8 @@ typedef Anime4KPlan = ({
   VideoSize? output,
   EpisodeAnime4K level,
   Anime4KContent content,
+  bool clamp,
+  bool restore,
   bool deband,
   bool cfl,
   VideoFinish finish,
@@ -241,8 +243,6 @@ RestorationPass _restoration(
     gamma: grade(RestorationControl.gamma, sample?.gamma),
     contrast: grade(RestorationControl.contrast, sample?.contrast),
     matrix: custom ? settings.matrix : ColorCorrection.original,
-    clamp: !ai && (!custom || settings.clamp),
-    restore: !ai && (!custom || settings.restore),
     temporal:
         allowTemporal &&
         !ai &&
@@ -269,7 +269,12 @@ Anime4KPlan planAnime4K({
   FrameAssessment? assessment,
   bool allowModel = false,
   bool allowTemporal = false,
+  bool customControls = false,
 }) {
+  // Level can drop due to source geometry, cadence or measured load. A
+  // fallback may remove work but must not enable a disabled custom filter.
+  final custom = customControls || level == EpisodeAnime4K.custom;
+  if (custom && settings.maxScale == 1) output = null;
   if (level.specialized) {
     level = level.limitFor(effectiveFps, 1).forSource(input, params);
   }
@@ -279,7 +284,7 @@ Anime4KPlan planAnime4K({
       output != null &&
       output.width * 5 > input.width * 12 &&
       output.height * 5 > input.height * 12;
-  final auto = level != EpisodeAnime4K.custom || settings.automatic;
+  final auto = !custom || settings.automatic;
   if (level.specialized) {
     compressed =
         auto &&
@@ -301,9 +306,10 @@ Anime4KPlan planAnime4K({
         )
       : null;
   final small = input.width <= 720 || input.height <= 720;
+  final restore = restoration?.model == null && (!custom || settings.restore);
   final content = !level.upscale
       ? Anime4KContent.restore
-      : compressed && output != null && restoration?.restore != false
+      : compressed && output != null && restore
       ? Anime4KContent.denoise
       : small || compressed
       ? Anime4KContent.soft
@@ -359,15 +365,18 @@ Anime4KPlan planAnime4K({
     output: output,
     level: level,
     content: content,
+    clamp:
+        level.upscale &&
+        restoration?.model == null &&
+        (!custom || settings.clamp),
+    restore: restore,
     cfl: cfl,
     finish: finish,
     artCnn: artCnn,
     twice: twice,
     restoration: restoration,
     deband:
-        level.upscale &&
-        !_highBitDepth(params) &&
-        (level != EpisodeAnime4K.custom || settings.deband),
+        level.upscale && !_highBitDepth(params) && (!custom || settings.deband),
   );
 }
 
@@ -397,13 +406,12 @@ List<String> anime4KShaders(Anime4KPlan plan) {
       if (extra.deblock > 0 || extra.chroma > 0) 'Eri_Clean.glsl',
       if (extra.antiAlias > 0) 'Eri_AA.glsl',
     ],
-    if (level.upscale && (extra?.clamp ?? true))
-      'Anime4K_Clamp_Highlights.glsl',
+    if (plan.clamp) 'Anime4K_Clamp_Highlights.glsl',
     if (plan.content == Anime4KContent.denoise)
       // One fused denoiser/upscaler. Stacking Restore here loses texture.
       'Anime4K_Upscale_Denoise_CNN_x2_${model == 'L' ? 'M' : model}.glsl'
     else ...[
-      if (extra?.restore ?? true)
+      if (plan.restore)
         plan.content == Anime4KContent.soft
             ? 'Anime4K_Restore_CNN_Soft_M.glsl'
             : 'Anime4K_Restore_CNN_$restore.glsl',

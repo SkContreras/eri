@@ -180,6 +180,7 @@ class _Session {
   VideoSize? _analyzedInput;
   FrameAssessment? _assessment;
   int _attempts = 0;
+  Completer<Uint8List?>? _cancelCapture;
   bool _detailBlocked = false;
   int _missingPasses = 0;
   final AssetBundle assets;
@@ -380,8 +381,16 @@ class _Session {
   Future<void> _assess(VideoSize size) async {
     if (_assessment != null || _attempts >= 3 || _installed != null) return;
     _attempts++;
+    // NativePlayer.dispose holds its player lock while calling release hooks.
+    // If a synchronized screenshot is queued behind that lock, do not wait
+    // for it from our own release hook. The native player checks disposed
+    // before issuing the command when the lock eventually becomes available.
+    final cancelled = _cancelCapture = Completer<Uint8List?>();
     try {
-      final pixels = await native.screenshot(format: null);
+      final pixels = await Future.any([
+        native.screenshot(format: null),
+        cancelled.future,
+      ]).timeout(const Duration(seconds: 2), onTimeout: () => null);
       if (_stopped || pixels == null) {
         _attempts = 3;
         return;
@@ -393,6 +402,8 @@ class _Session {
       ));
     } catch (_) {
       _attempts = 3;
+    } finally {
+      _cancelCapture = null;
     }
   }
 
@@ -495,6 +506,7 @@ class _Session {
       level: level,
       compressed: likelyCompressed(params, track, fps),
       settings: settings,
+      customControls: preset == EpisodeAnime4K.custom,
       assessment: _assessment,
       allowModel: !_modelBlocked && supportsRemaster(params, size, decoder),
       allowTemporal: !_temporalBlocked && decoder.endsWith('-copy'),
@@ -605,6 +617,11 @@ class _Session {
       return _withoutDetail('optional shader unavailable');
     }
     if (_stale(params)) return;
+    if (chain.isEmpty && !plan.deband && plan.restoration?.temporal != true) {
+      if (_active != null || _reconcile) await _reset();
+      viewport?.comparison.value = null;
+      return;
+    }
     final current = await _read(_key);
     if (_stale(params)) return;
     if (current != (_installed ?? '')) {
@@ -741,6 +758,8 @@ class _Session {
 
   Future<void> dispose() async {
     _closed = true;
+    final cancelled = _cancelCapture;
+    if (cancelled != null && !cancelled.isCompleted) cancelled.complete(null);
     _detachViewport();
     await _params.cancel();
     await _checks.cancel();

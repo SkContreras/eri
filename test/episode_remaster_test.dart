@@ -303,8 +303,9 @@ void main() {
             expect(pts.exitCode, 0);
             final packets =
                 jsonDecode(pts.stdout as String)['packets'] as List<dynamic>;
-            return [for (final p in packets) double.parse(p['pts_time'])]
-              ..sort();
+            return [
+              for (final p in packets) double.parse(p['pts_time'] as String),
+            ]..sort();
           }
 
           final frames = await timeline(saved, 'v:0');

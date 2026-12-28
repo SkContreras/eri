@@ -75,8 +75,6 @@ typedef RestorationPass = ({
   int gamma,
   int contrast,
   ColorCorrection matrix,
-  bool clamp,
-  bool restore,
   bool temporal,
   RemasterModel? model,
 });
