@@ -25,7 +25,7 @@ def main():
             # mpv injects a node, not a URL. Check metadata and actual pixel data.
             runpy.run_path(str(SCRIPT), init_globals={
                 'video_in': original, 'user_data': f'{name}-{scale}-170m-limited'})
-            node = vs.get_output(0)
+            node = vs.get_output(0).clip
             assert (node.width, node.height) == (128 * scale, 96 * scale)
             with node.get_frame(0) as frame:
                 assert max(bytes(frame[0])) - min(bytes(frame[0])) > 80
@@ -40,10 +40,14 @@ def main():
                 '-a', f'name={name}', '-a', 'factor=4', '-a', 'coefficients=170m',
                 '-a', 'signal=limited', str(SCRIPT), str(output))
             probe = json.loads(run('ffprobe', '-v', 'error', '-count_frames', '-of', 'json',
-                                   '-show_streams', str(output)))['streams'][0]
-            assert (probe['width'], probe['height']) == (512, 384)
-            assert probe['nb_read_frames'] == '3'
-            assert probe['avg_frame_rate'] == '24000/1001'
+                                   '-show_streams', '-show_frames', str(output)))
+            video = probe['streams'][0]
+            assert (video['width'], video['height']) == (512, 384)
+            assert video['nb_read_frames'] == '3'
+            # VSPipe can write VFR Matroska without a default frame rate.
+            # Check the timestamps instead of relying on stream metadata.
+            pts = [float(f['best_effort_timestamp_time']) for f in probe['frames']]
+            assert all(abs(t - i * 1001 / 24000) < .0011 for i, t in enumerate(pts)), pts
             print(name, scale, 'export passed', flush=True)
 
 

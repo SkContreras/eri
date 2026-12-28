@@ -248,6 +248,53 @@ void main() {
       skip: Platform.environment['ERI_TEST_VULKAN_EXPORT'] != '1',
     );
 
+    for (final engine in RemasterEngine.values.where((e) => e.neural)) {
+      test(
+        'NCNN ${engine.name} exports all frames and a separate audio track',
+        () async {
+          final audio = File(p.join(library.path, 'audio.m4a'));
+          await encode([
+            '-f',
+            'lavfi',
+            '-i',
+            'anullsrc=r=48000:cl=stereo',
+            '-t',
+            '0.333',
+            '-c:a',
+            'aac',
+            audio.path,
+          ]);
+          local = LocalDownload(original, const {}, audio: audio);
+          final job = EpisodeRemaster(engine: engine);
+          final saved = await run(job);
+          expect(await tracks(saved), ['h264', 'aac']);
+          final pts = await Process.run(probe!, [
+            '-v',
+            'error',
+            '-select_streams',
+            'v:0',
+            '-show_entries',
+            'frame=best_effort_timestamp_time',
+            '-of',
+            'json',
+            saved.path,
+          ]);
+          expect(pts.exitCode, 0);
+          final frames =
+              jsonDecode(pts.stdout as String)['frames'] as List<dynamic>;
+          expect(frames, hasLength(8));
+          for (final (index, frame) in frames.indexed) {
+            final time = double.parse(frame['best_effort_timestamp_time']);
+            expect(time, closeTo(index / 24, .002));
+          }
+          expect(job.progress.value, 1);
+          expect(await library.list().length, 2);
+        },
+        timeout: const Timeout(Duration(minutes: 3)),
+        skip: Platform.environment['ERI_TEST_NCNN_EXPORT'] != '1',
+      );
+    }
+
     test(
       'missing AI dependencies fail explicitly and never save a substitute',
       () async {

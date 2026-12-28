@@ -27,7 +27,7 @@ jobs:
       - name: Preparar herramientas de comparación
         run: |
           apt-get update -qq
-          apt-get install -y --no-install-recommends ca-certificates git python3 build-essential mpv ffmpeg xvfb xauth x11-utils libgl1-mesa-dri libmpv-dev libepoxy-dev libegl-dev pkg-config meson ninja-build nasm xxd
+          apt-get install -y --no-install-recommends ca-certificates git python3 build-essential mpv ffmpeg xvfb xauth x11-utils libgl1-mesa-dri pkg-config meson ninja-build nasm xxd
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -49,6 +49,30 @@ jobs:
       - name: Comparar una y dos CNN y verificar cada filtro en mpv
         run: |
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python3 scripts/video_benchmark.py --vo gpu-next --ultra-sd --width 256 --height 144 --output video-results/ultra-sd-gpu-next
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sameeri-video-mesa
+          path: video-results/
+          if-no-files-found: error
+
+  libmpv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Instalar el mismo libmpv que en la compilación de escritorio
+        run: |
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          if [[ ! -s "$sources" ]]; then sources=/etc/apt/sources.list; fi
+          args=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${args[@]}" update
+          sudo apt-get "${args[@]}" install -y --no-install-recommends \
+            ffmpeg mpv libmpv-dev libegl-dev libepoxy-dev libgl1-mesa-dri pkg-config
       - name: Renderizar 320p a 1080p en la API de libmpv que usa Flutter
         run: |
           cc -std=c11 -Wall -Wextra -Werror tools/video_quality/render_mpv.c -o /tmp/render_mpv $(pkg-config --cflags --libs mpv epoxy egl)
@@ -56,6 +80,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: sameeri-video-mesa
+          name: sameeri-video-libmpv
           path: video-results/
           if-no-files-found: error

@@ -7,6 +7,8 @@ on:
     paths:
       - 'assets/anime4k/Remaster.vpy'
       - 'scripts/test_remaster_models.py'
+      - 'lib/services/media/episode_remaster.dart'
+      - 'test/episode_remaster_test.dart'
       - '.github/workflows/verify-remaster-models.yml'
 
 permissions:
@@ -49,9 +51,16 @@ jobs:
           ls -lh weights
       - name: Verificar inferencia y marcas de tiempo en ambos motores
         run: |
-          python -c 'import inspect, vapoursynth as vs; print(inspect.signature(vs.core.ncnn.Model))'
+          command -v vspipe || python -m pip show -f VapourSynth
           models="$SAMEERI_REMASTER_MODELS"
           mkdir -p "$models/RealESRGANv2" "$models/cugan"
           cp "$RUNNER_TEMP"/weights/up*x-latest-conservative.onnx "$models/cugan/"
           cp "$RUNNER_TEMP"/weights/realesr-animevideov3.onnx "$models/RealESRGANv2/"
           python scripts/test_remaster_models.py
+      - uses: ./.github/actions/flutter-desktop
+      - name: Exportar desde el gestor de Sameeri y verificar el MKV
+        env:
+          ERI_TEST_NCNN_EXPORT: '1'
+        run: |
+          flutter --no-version-check pub get --enforce-lockfile
+          flutter --no-version-check test --no-pub --reporter expanded test/episode_remaster_test.dart --plain-name NCNN
