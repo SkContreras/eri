@@ -7,6 +7,7 @@ on:
     paths:
       - 'assets/anime4k/Remaster.vpy'
       - 'scripts/test_remaster_models.py'
+      - 'scripts/test_remaster_mpv.py'
       - 'scripts/prepare_remaster_models.py'
       - 'lib/services/media/episode_remaster.dart'
       - 'test/episode_remaster_test.dart'
@@ -57,3 +58,19 @@ jobs:
         run: |
           flutter --no-version-check pub get --enforce-lockfile
           flutter --no-version-check test --no-pub --reporter expanded test/episode_remaster_test.dart --plain-name NCNN
+      - name: Verificar la activación y retirada de los tres filtros en mpv
+        timeout-minutes: 8
+        run: |
+          plugin=$(python -c 'import vapoursynth as vs; print(vs.core.ncnn.Version()["path"])')
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/scripts:/project/scripts:ro" \
+            -v "$GITHUB_WORKSPACE/assets/anime4k:/project/assets/anime4k:ro" \
+            -v "$plugin:/tmp/libvsncnn.so:ro" \
+            -v "$SAMEERI_REMASTER_MODELS:/models:ro" \
+            -e SAMEERI_REMASTER_MODELS=/models archlinux:base bash -euc '
+              pacman -Syu --noconfirm --needed mpv ffmpeg python vulkan-swrast
+              vsdir=$(python -c "import pathlib, vapoursynth as vs; print(pathlib.Path(vs.__file__).parent)")
+              install -m 644 /tmp/libvsncnn.so "$vsdir/plugins/libvsncnn.so"
+              python -c "import vapoursynth as vs; print(vs.core.ncnn.Version())"
+              python /project/scripts/test_remaster_mpv.py
+            '
