@@ -42,7 +42,7 @@ def remaster(source, model, scale, matrix, levels):
     tile = [min(n, 320) for n in (source.width, source.height)]
     overlap = [16 if n > 320 else 0 for n in (source.width, source.height)]
     enlarged = vs.core.ncnn.Model(
-        rgb, str(path), device_id=0, num_streams=1, builtin=False, fp16=True,
+        rgb, str(path), device_id=0, num_streams=1, fp16=True,
         tilesize=tile, overlap=overlap)
     factor = scale if model == 'cugan' else 4
     if (enlarged.width, enlarged.height) != (source.width * factor, source.height * factor):
