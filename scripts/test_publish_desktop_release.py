@@ -10,6 +10,12 @@ spec.loader.exec_module(release)
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_changed_patch_head_stops_publication(self):
+        from unittest.mock import patch
+        with patch.object(release, "api", return_value={"object": {"sha": "b"*40}}):
+            with self.assertRaisesRegex(RuntimeError, "advanced"):
+                release.check_patch_head("owner/repo", release.PATCH_BRANCH, "a"*40)
+
     def test_only_the_exact_patch_push_can_publish_outside_main(self):
         ref = "refs/heads/release/0.1.28"
         branch = release.release_branch(ref, "push", "0.1.28+28", None)

@@ -47,6 +47,12 @@ def release_branch(ref, event, version, recovery):
     return PATCH_BRANCH
 
 
+def check_patch_head(repo, branch, sha):
+    if branch == PATCH_BRANCH:
+        require(api(repo, "git/ref/heads/" + branch)["object"]["sha"] == sha,
+                "Release branch advanced during verification")
+
+
 def automatic_release(text):
     version, _ = read_version(text)
     return version.split("+")[0] not in MANUAL_ONLY
@@ -291,9 +297,7 @@ def publish(recovery_run=None, recovery_draft=None):
     full_version, _ = read_version(Path("pubspec.yaml").read_text())
     branch = release_branch(os.environ["GITHUB_REF"], os.environ.get("GITHUB_EVENT_NAME"),
                             full_version, recovery_run)
-    if branch == PATCH_BRANCH:
-        require(api(repo, "git/ref/heads/" + branch)["object"]["sha"] == sha,
-                "Release branch advanced during verification")
+    check_patch_head(repo, branch, sha)
     if recovery_run:
         require(recovery_draft is not None and recovery_draft.isdigit(), "Recovery requires a draft ID")
         sha, full_version = recover_source(repo, recovery_run)
@@ -327,6 +331,7 @@ def publish(recovery_run=None, recovery_draft=None):
             "Assets changed after verification")
     ensure_not_superseded(releases(repo), tag)
     check_tag(repo, tag, sha)
+    check_patch_head(repo, branch, sha)
     final = api(repo, f"releases/{release_id}", "-X", "PATCH", "-F", "draft=false",
                 "-f", "make_latest=true")
     require(not final["draft"] and not final["prerelease"] and final["tag_name"] == tag,
