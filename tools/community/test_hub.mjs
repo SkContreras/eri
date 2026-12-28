@@ -89,3 +89,34 @@ test('profile favorites retain exact release IDs and a backwards-compatible stri
   }
   assert.equal(await input({...edit,favorites:['A',' A '],favoriteIds:[1,2]},'demo'),null);
 });
+
+test('activity shares only vetted display text and public IDs with v2 credentials',async()=>{
+  const session='L'.repeat(32), title='A summer sky';
+  const item={kind:'anime',title,id:179,episode:'12.5',season:2};
+  const start={v:2,action:'activity_start',item,session};
+  const v=await input({...start,owner:'another',expires:500,item:{...item,url:'file:///local',headers:{secret:'x'},artist:'unrelated'}},'demo');
+  assert.equal(v.rpc,'eri_activity');
+  assert.equal(v.body.p_device,null);
+  assert.deepEqual(v.body.p_args,{session,item});
+  assert.equal(v.body.p_handle,(await input({action:'list',v:2},'demo')).body.p_handle);
+  const music={kind:'music',title:'夏',artist:'夜の駅',id:1842};
+  const d=await input({...start,token,device,item:music});
+  assert.deepEqual(d.body.p_args,{session,item:music});
+  assert.equal(d.body.p_device,(await input({action:'list',v:2,device,token})).body.p_device);
+  for(const b of [{...start,v:1},{...start,session:''},{...start,session:undefined}]){
+    assert.equal(await input(b,'demo'),null);
+  }
+  for(const invalid of [null,[],{...item,episode:'a/b'},{...item,episode:'1\n'},{...item,id:1e8},
+    {...item,season:0},{...item,title:'file:///tmp/video'},{...item,title:'B'.repeat(121)},
+    {...item,title:'https://host/file.mp4'},{...item,title:'C:\\downloads\\private.mp4'},
+    {...item,kind:'film'},{...music,id:-1},{...music,artist:'\u202esecret'}]){
+    assert.equal(await input({...start,item:invalid},'demo'),null);
+  }
+  assert.equal(await input(start),null);
+  for(const action of ['activity_end','activity_keep']){
+    assert.deepEqual((await input({...start,action},'demo')).body.p_args,{session});
+  }
+  const target='B'.repeat(12);
+  assert.deepEqual((await input({...start,action:'activity_read',target},'demo')).body.p_args,{target});
+  assert.equal(await input({...start,action:'activity_read',target:'@demo'},'demo'),null);
+});

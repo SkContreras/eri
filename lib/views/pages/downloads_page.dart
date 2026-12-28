@@ -3,7 +3,7 @@ import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/views/dialogs/remaster_dialog.dart';
 import 'package:jiruhub/views/widgets/watch/restoration_comparison.dart';
-import 'package:jiruhub/services/discord/discord_playback.dart';
+import 'package:jiruhub/services/media/episode_activity.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
 import 'dart:async';
@@ -857,7 +857,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   final _medals = MedalPlayback(MedalBook.shared);
   StreamSubscription<Duration>? _medalPositions;
   Timer? saveTimer;
-  final _discord = DiscordPlayback();
+  final _activity = EpisodeActivity();
   final _viewport = EpisodeViewport();
   final _notices = OfflineEpisodeNotices();
   final _anime4K = Platform.isWindows || Platform.isLinux
@@ -901,7 +901,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
         _notices.show(downloadsText(context, notice.es, notice.en));
       });
       errors = p.stream.error.listen((_) {
-        unawaited(_discord.close());
+        unawaited(_activity.close());
         if (mounted && !closing) setState(() => failed = true);
       });
       await p.open(Media(widget.local.file.uri.toString()), play: false);
@@ -931,7 +931,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       if (closing) return;
       if (!failed && lease.isActive && widget.entry.allowPresence) {
         final entry = widget.entry;
-        _discord.attach(p, () => DiscordEpisode.download(
+        _activity.attach(p, () => DiscordEpisode.download(
           entry.title, entry.episode, entry.group,
         ), download: true);
       }
@@ -950,11 +950,11 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
     closing = true;
     saveTimer?.cancel();
     _medals.reset();
-    final stopDiscord = _discord.close();
+    final stopActivity = _activity.close();
     await startup;
     final p = player;
     try {
-      await stopDiscord;
+      await stopActivity;
       await errors?.cancel();
       await _medalPositions?.cancel();
       if (p != null) {

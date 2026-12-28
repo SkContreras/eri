@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:jiruhub/models/anime_theme.dart';
+import 'package:jiruhub/services/profiles/profile_activity.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
 import 'package:jiruhub/services/media/music_playback.dart';
@@ -28,12 +29,14 @@ class MusicController extends ChangeNotifier {
     MusicPlaybackFactory? createPlayer,
     MusicSourceFactory? createSource,
     this.preferVideo = false,
+    PlaybackFeed? activity,
     bool? allowYouTube,
     PlaybackIsolation? isolation,
     bool enabled = false,
   }) : _createPlayer =
            createSource ??
            (createPlayer == null ? createMusicPlayer : (_) => createPlayer()),
+       _activity = activity ?? PlaybackFeed.shared,
        _youtubeOverride = allowYouTube,
        _isolation = isolation ?? PlaybackIsolation.shared,
        _enabled = enabled {
@@ -256,7 +259,16 @@ class MusicController extends ChangeNotifier {
       generation == _generation &&
       !_isolation.episodeReserved;
 
+  final PlaybackFeed _activity;
+  AnimeTheme? _reported;
+
   void _notify() {
+    // Time and volume events never republish the current track.
+    final track = !_disposed && playing && !_completed ? current : null;
+    if (!identical(track, _reported)) {
+      _reported = track;
+      _activity.report(this, track == null ? null : ActivityItem.song(track));
+    }
     if (!_disposed) notifyListeners();
   }
 

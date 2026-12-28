@@ -2,7 +2,8 @@ import 'package:jiruhub/services/achievements/medal_book.dart';
 import 'package:jiruhub/services/media/server_choices.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
-import 'package:jiruhub/services/discord/discord_playback.dart';
+import 'package:jiruhub/services/discord/discord_playback.dart' show DiscordActivity;
+import 'package:jiruhub/services/media/episode_activity.dart';
 // ignore_for_file: use_build_context_synchronously
 
 import 'dart:async';
@@ -117,17 +118,21 @@ class VideoPlayerController extends GetxController {
   final String? cover;
   final DiscordEpisode Function(int)? discordEpisodeFor;
   final EpisodeContext? episodeContext;
-  final _discord = DiscordPlayback();
-  ValueNotifier<DiscordActivity> get discordActivity=>_discord.activity;
+  final _activity = EpisodeActivity();
+  ValueNotifier<DiscordActivity> get discordActivity=>_activity.discord.activity;
 
-  void _attachDiscord() {
+  void _attachActivity() {
     final i = index.value;
     if (!_hasLocalVideo || !playbackLease.isActive || _nativePlayer == null ||
-        i < 0 || i >= playList.length || runtime.extension.nsfw) return;
-    _discord.attach(player, () => discordEpisodeFor?.call(i) ?? DiscordEpisode.online(
+        i < 0 || i >= playList.length || runtime.extension.nsfw) {
+      return;
+    }
+    _activity.attach(player, () => discordEpisodeFor?.call(i) ?? DiscordEpisode.online(
       title: title, cover: cover, source: playList[i],
       key: canonicalKeys[i], window: playbackWindow,
-    ),playbackSpeed:()=>currentSpeed.value,
+    ),animeId: playbackWindow?.key.releaseId ?? canonicalKeys[i]?.releaseId ??
+        episodeContext?.releaseAt(i)?.id ?? int.tryParse(anilistID),
+      playbackSpeed:()=>currentSpeed.value,
       roomChanges:_party?.changes,waiting:()=>_party?.holding==true ||
         (_following && (_party?.phase==PartyPhase.waiting||_party?.waitingForPlayback==true)));
   }
@@ -152,7 +157,7 @@ class VideoPlayerController extends GetxController {
     final window=playbackWindow;
     if(window==null||!_windowReady||_closing||_recovering||_segmentFinishing||_progressEpisode!=playIndex)return;
     _segmentFinishing=true;
-    unawaited(_discord.close());
+    unawaited(_activity.close());
     try{
       await player.pause();
       await EpisodeProgressStore.recordWindow(window,window.segment.end,completed:true);
@@ -297,7 +302,7 @@ class VideoPlayerController extends GetxController {
       _isAutoSeekPosition = true;
       _awaitingSubtitle = false;
       _startupMs = null;
-      unawaited(_discord.close());
+      unawaited(_activity.close());
       try {
         await saved;
         if (_closing || generation != _progressLoadGeneration) return;
@@ -320,7 +325,7 @@ class VideoPlayerController extends GetxController {
         if (!_closing && generation == _progressLoadGeneration) {
           isGettingWatchData.value = false;
           _refreshResolution();
-          _attachDiscord();
+          _attachActivity();
         }
       }
     }
@@ -1428,7 +1433,7 @@ class VideoPlayerController extends GetxController {
     switchingSource.value = '';
     switchFailed.value = false;
     final automatic = requested == null && server == null;
-    unawaited(_discord.close());
+    unawaited(_activity.close());
     final progressGeneration = ++_progressLoadGeneration;
     cues.reset(skipEnabled.value ? CueStatus.waiting : CueStatus.off);
     _failedMirrors.clear();
@@ -1610,7 +1615,7 @@ class VideoPlayerController extends GetxController {
       _party?.changed();
       if (current() && dlnaDevice.value == null) {
         _updateSkips();
-        _attachDiscord();
+        _attachActivity();
         _loadEpisodeSubtitles();
       }
     } on StartServerException catch (_) {
@@ -1971,7 +1976,7 @@ class VideoPlayerController extends GetxController {
       !availableServers.containsKey(name)||!SearchSourceAccess.canOpen(runtime.extension.package))return;
     _recoveryTimer?.cancel();
     _qualityChanging=true;
-    unawaited(_discord.close());
+    unawaited(_activity.close());
     final generation=_progressLoadGeneration;
     serverFailedMessage.value='';
     isGettingWatchData.value=true;
@@ -2033,7 +2038,7 @@ class VideoPlayerController extends GetxController {
       if (!_closing && generation == _progressLoadGeneration) {
         isGettingWatchData.value = false;
         _updateSkips();
-        _attachDiscord();
+        _attachActivity();
       }
       _refreshResolution();
       _party?.changed();
@@ -2229,7 +2234,7 @@ class VideoPlayerController extends GetxController {
     if (uri == (previous ?? manifest.master)) return;
     _recoveryTimer?.cancel();
     _qualityChanging = true;
-    unawaited(_discord.close());
+    unawaited(_activity.close());
     final generation = _progressLoadGeneration, position = player.state.position;
     final total = player.state.duration, resume = player.state.playing;
     final server = _qualityServer;
@@ -2272,7 +2277,7 @@ class VideoPlayerController extends GetxController {
       _qualityChanging = false;
       if (current()) {
         _updateSkips();
-        _attachDiscord();
+        _attachActivity();
       }
       _refreshResolution();
       _party?.changed();
@@ -2441,7 +2446,7 @@ class VideoPlayerController extends GetxController {
     }
     final generation = ++_dlnaGeneration;
     _dlnaPoller.stop();
-    unawaited(_discord.close());
+    unawaited(_activity.close());
     dlnaDevice.value = device;
     _syncSamplingTimers(false);
     bool current() => !_closing && generation == _dlnaGeneration &&
@@ -2664,7 +2669,7 @@ class VideoPlayerController extends GetxController {
       isFullScreen.value=false;
       if (!Platform.isAndroid) WindowManager.instance.setFullScreen(false).ignore();
     }
-    final stopDiscord = _discord.close();
+    final stopActivity = _activity.close();
     final stopWeb = web.stop();
     _buffer?.cancel();
     _samplingTimers.dispose();
@@ -2693,7 +2698,7 @@ class VideoPlayerController extends GetxController {
     await Future.wait<void>([
       ...cancellations,
       _flushSettings(),
-      stopDiscord,
+      stopActivity,
       if (cancelSubtitles != null) cancelSubtitles,
       if (stopRenderer != null) stopRenderer,
       saveProgress,

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/widgets/settings/settings_category_layout.dart';
+import 'package:jiruhub/views/community/profile_now_playing.dart';
 import 'profile_settings.dart' show profileColors;
 
 String contactProblem(String? key, bool es) {
@@ -463,6 +464,18 @@ class CommunitySettings extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (c.activity.bound)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.graphic_eq_rounded),
+                          title: Text(t('Mi actividad', 'My activity')),
+                          subtitle: Text(t(
+                            'Elige si tus amigos ven el anime o la música que reproduces.',
+                            'Choose if friends see the anime or music you play.',
+                          )),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => showActivitySettings(context, c, es),
+                        ),
                       FilledButton.icon(
                         onPressed: c.busy ? null : () => request(context),
                         icon: const Icon(Icons.person_add_alt),

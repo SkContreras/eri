@@ -7,6 +7,7 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'account.dart';
 import 'profile_sync.dart';
+import 'profile_activity.dart';
 import 'vault.dart';
 
 /// A contact card is opt-in. Signing in never grants a social provider
@@ -15,6 +16,13 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
   static final shared = Community();
   Community({ProfileSync? sync}) : _sync = sync ?? ProfileSync.shared;
   final ProfileSync _sync;
+  ProfileActivity get activity => _activity;
+  late final _activity = ProfileActivity(
+    feed: PlaybackFeed.shared,
+    request: _query,
+    readSettings: (owner) => JiruHubStorage.settings.get('eri-activity-v1-$owner'),
+    saveSettings: (owner, flags) => JiruHubStorage.settings.put('eri-activity-v1-$owner', flags),
+  );
   bool _refreshPending = false;
   late final _account = AccountLogin(
     'eri-social-v1-${JiruHubDirectory.profileId}',
@@ -221,6 +229,7 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     visible = false;
     name = null;
     code = null;
+    activity.bind(null, visible: false);
   }
 
   // A cold link and the main window may arrive together. The link should
@@ -394,6 +403,8 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> logout() async {
     await _run(() async {
       try {
+        // Keep the credential available for a best-effort withdrawal.
+        await activity.withdraw().timeout(const Duration(seconds: 2), onTimeout: () {});
         await _account.logout();
       } finally {
         _switch();
@@ -433,6 +444,7 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
     name = result['name'] as String;
     card = {...result}..remove('contacts');
     visible = result['visible'] == true;
+    activity.bind(code, visible: visible);
     contacts = (result['contacts'] as List).cast<Json>().toList();
     for (final contact in contacts) {
       final read = _reads[contact['code']];

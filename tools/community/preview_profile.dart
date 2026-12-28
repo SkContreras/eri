@@ -13,6 +13,7 @@ import 'package:jiruhub/services/achievements/medal_book.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/profiles/banner_catalog.dart';
 import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/services/profiles/profile_activity.dart';
 import 'package:jiruhub/services/profiles/profile_showcase.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/community/profile_glass.dart';
@@ -251,6 +252,16 @@ class PreviewCommunity extends Community {
   static Future<PreviewCommunity> fromAssets() async {
     final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
     final result = PreviewCommunity(assets: manifest.listAssets().toSet());
+    result.activity.bind(result.code, visible: result.visible);
+    result.activity.feed.report(
+      result,
+      ActivityItem.anime(
+        'Medianoche',
+        season: 1,
+        episode: '7',
+        id: PreviewCatalog.items[1].id,
+      ),
+    );
     result.card['bio'] = 'Entre nubes es mi favorito.';
     result.card['favorites'] = [
       for (final item in PreviewCatalog.items.take(4)) item.title,
@@ -273,6 +284,29 @@ class PreviewCommunity extends Community {
     return result;
   }
 
+  @override
+  late final ProfileActivity activity = ProfileActivity(
+    feed: PlaybackFeed(),
+    readSettings: (_) => null,
+    saveSettings: (_, _) async {},
+    request: (action, args) async {
+      if (action == 'activity_read') {
+        return {
+          'status': 'ok',
+          if (args['target'] == 'BBBBBBBBBBBB') ...{
+            'item': {
+              'kind': 'music',
+              'title': 'Luz de verano',
+              'artist': 'Mika Hoshi',
+              'id': 99000101,
+            },
+            'ttl': 60,
+          },
+        };
+      }
+      return {'status': 'ok', 'active': true};
+    },
+  );
   late final Json _showcase;
   late final medals = previewMedals();
 
@@ -407,6 +441,9 @@ class PreviewCommunity extends Community {
         }
       }
       name = card['name'] as String;
+    } else if (action == 'visible') {
+      visible = args['show'] == true;
+      activity.bind(code, visible: visible);
     } else if (action == 'remove') {
       contacts.removeWhere((e) => e['code'] == args['target']);
     } else {
@@ -486,6 +523,36 @@ class _PreviewHomeState extends State<_PreviewHome> {
           .firstOrNull;
       if (match != null) {
         await PreviewCatalog.details(context, match);
+        if (mounted) await _open();
+        return;
+      }
+      if (link.musicId == 99000101) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialog) => ProfileGlass(
+            width: 380,
+            height: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Image.asset(
+                    'assets/community/c0.webp',
+                    height: 185,
+                    width: 380,
+                    fit: BoxFit.cover,
+                  ),
+                  const ListTile(
+                    leading: Icon(Icons.graphic_eq_rounded),
+                    title: Text('Luz de verano'),
+                    subtitle: Text('Mika Hoshi · Canción de muestra'),
+                    trailing: CloseButton(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
         if (mounted) await _open();
         return;
       }

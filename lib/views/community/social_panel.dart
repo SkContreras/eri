@@ -13,6 +13,7 @@ import 'package:jiruhub/services/profiles/profile_showcase.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'profile_art.dart';
+import 'profile_now_playing.dart';
 import 'profile_banner_studio.dart';
 import 'profile_editor.dart';
 import 'profile_favorites.dart';
@@ -804,7 +805,22 @@ class _SocialPanelState extends State<SocialPanel> {
                 ),
               ),
             ),
-      actions: actions,
+      actions: c.activity.bound && (me || contact?['kind'] == 'friend')
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                actions,
+                ProfileNowPlaying(
+                  key: ValueKey((card['code'], _version)),
+                  community: c,
+                  es: widget.es,
+                  mine: me,
+                  code: card['code'] as String,
+                ),
+              ],
+            )
+          : actions,
       bio: shortBio && bio.isNotEmpty
           ? Text(bio, style: const TextStyle(fontSize: 14, height: 1.4))
           : null,

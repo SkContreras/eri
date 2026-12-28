@@ -145,6 +145,13 @@ void main() {
         ),
       );
       await capture(tester, 'perfil-$width');
+      if (width == 1344 || width == 390) {
+        await tester.tap(find.byKey(const Key('profile-activity-settings')));
+        await capture(tester, 'privacidad-actividad-$width');
+        expect(find.text('Mostrarme en línea'), findsOneWidget);
+        await tester.tap(find.byType(CloseButton).last);
+        await tester.pumpAndSettle();
+      }
       if (width == 1344) {
         await tester.tap(find.text('Un arco completo'));
         await capture(tester, 'detalle');
@@ -183,7 +190,10 @@ void main() {
       if (width == 1180) {
         await tester.tap(find.text('Luna'));
         await capture(tester, 'visitante');
-        await tester.tap(find.byTooltip('Volver'));
+        await tester.tap(find.text('Luz de verano'));
+        await capture(tester, 'cancion');
+        expect(find.text('Mika Hoshi · Canción de muestra'), findsOneWidget);
+        await tester.tap(find.byType(CloseButton));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Editar perfil'));
         await capture(tester, 'editar');

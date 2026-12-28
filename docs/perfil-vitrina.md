@@ -22,6 +22,28 @@ El editor envía `favorites` como lista de títulos. La lista opcional `favorite
 
 Despliega la versión de [hub.ts](../tools/community/hub.ts) de esta rama como `hub` antes de distribuir el cliente. La función almacena cadenas y pares `{title,id}` en la columna JSONB existente y normaliza las respuestas propias y las de visita. Los clientes antiguos siguen recibiendo títulos y pueden perder los enlaces si vuelven a guardar desde un editor antiguo. Los favoritos no requieren otra migración SQL. El cliente consulta las imágenes por ID en un lote de hasta ocho con permiso de metadatos. Abrir otro perfil no envía su lista de títulos a AniList.
 
+## Mi actividad
+
+La tarjeta del perfil muestra el episodio o la canción que tienes en reproducción. Se actualiza al cambiar de pista, pasar de episodio o volver de una pausa. El título abre la ficha del anime o la canción en Música si se conoce su identificador público. Una pausa, el final de la reproducción, la espera en una sala o la carga del vídeo retiran el estado.
+
+Pulsa **Mi actividad** cuando no estés reproduciendo nada. Durante una reproducción, pulsa el candado o el icono de amigos de la tarjeta. También puedes abrir **Ajustes → Cuentas vinculadas → Amigos y visibilidad → Mi actividad**.
+
+1. **Mostrarme en línea** controla el estado general de tu cuenta. Ocultarlo retira la actividad de la vista de tus amigos.
+2. **Anime** y **Música** son permisos separados para este perfil en este dispositivo. Ambos empiezan apagados. Activarlos permite que tus amistades aceptadas vean el anime con su temporada y episodio, o la canción con su artista. Se incluyen las descargas compatibles. Las preferencias de Discord se controlan aparte.
+3. La actividad se limita a los reproductores internos de Eri. Se excluyen las fuentes marcadas para adultos, las pistas con spoilers y las descargas sin permiso de presencia. No se envían enlaces privados, cabeceras, rutas de archivos, posiciones de reproducción, participantes ni identificadores de sala.
+
+### Servicio de actividad
+
+Para cada instalación aplica la [migración de actividad](../supabase/migrations/20261228213903_profile_activity.sql) después de dispositivos y Comunidad. Usa el mismo servicio de limpieza periódica que las invitaciones. Despliega [`hub`](../tools/community/hub.ts) antes de publicar el cliente. El usuario puede ver su propia actividad aunque el servicio no esté disponible.
+
+El servidor conserva una reproducción temporal por cuenta y exige una amistad aceptada en cada consulta. Solo el servicio de Comunidad puede ejecutar la función. La app renueva el estado cada 25 segundos y consulta el perfil de una amistad cada 12 segundos mientras esté abierto. Una sesión anterior no puede borrar una más reciente. Si la aplicación se cierra de forma inesperada o pierde conexión, el estado caduca en 60 segundos. La limpieza elimina las filas caducadas sin guardar un historial social.
+
+## Nivel y experiencia
+
+La versión actual muestra los datos de `showcase.level` cuando existen. El número de nivel proviene de `number` y la barra compara `xp` con `nextXp`. Los 7 350 de 10 000 XP y el nivel 42 son un ejemplo de la demo, equivalente al 73,5 % de la barra.
+
+Todavía no hay reglas para conceder XP ni subir de nivel. Los 50 logros usan su propio progreso. Mostrar la actividad, reproducir un episodio o desbloquear una pieza no otorga experiencia en esta versión. Si se incorporan recompensas más adelante, conviene calcularlas en el servidor con los logros verificados. La actividad compartida es opcional y puede interrumpirse en cualquier momento.
+
 ## Destacar logros
 
 - **Vitrina → contador de logros** abre el [catálogo de 50 piezas](vitrina.md) con sus ilustraciones, condiciones y progreso. El contador usa la colección verificada cuando la cuenta está sincronizada y lista. En los demás casos muestra los premios locales. **Editar perfil → Elegir portada de logros** sigue disponible para usar uno de los cinco paisajes.
@@ -112,10 +134,11 @@ La previsualización y los accesorios se inspiran en los [perfiles personalizado
 ## Verificación
 
 ```sh
+flutter test test/profile_activity_test.dart test/music_controller_test.dart test/discord_playback_test.dart
 flutter test test/profile_banner_test.dart test/profile_showcase_test.dart test/community_ui_test.dart
 flutter test test/medal_book_test.dart test/medal_profile_test.dart test/medal_showcase_test.dart test/medal_sync_test.dart
 node --test tools/community/test_hub.mjs tools/community/test_forum.mjs
 ERI_PROFILE_SCREENSHOTS=build/perfil flutter test test/profile_preview_test.dart
 ```
 
-La última orden genera capturas de escritorio y móvil con los datos de la demo. En Linux utiliza Noto Sans si está instalada.
+Con `@electric-sql/pglite` disponible en Node, `node test/profile_activity.test.cjs` verifica localmente los permisos, la caducidad y los cambios de sesión. La última orden del bloque genera capturas de escritorio y móvil con los datos de la demo. En Linux utiliza Noto Sans si está instalada.
