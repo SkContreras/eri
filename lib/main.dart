@@ -1,4 +1,5 @@
 import 'package:jiruhub/services/achievements/medal_book.dart';
+import 'package:jiruhub/services/achievements/medal_account.dart';
 import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/services/windows_timings.dart';
@@ -215,6 +216,7 @@ void main(List<String> args) async {
     AnimeThemesSync.shared.start();
     unawaited(Community.shared.start().then((_) {
       AccountLibrary.shared.start();
+      MedalAccount.shared.start();
       return ProfileSync.shared.start();
     }));
     unawaited(Future<void>(() => AnimeDiscovery.pruneCache(force: true)));
@@ -326,6 +328,7 @@ class _MainAppState extends State<MainApp> {
       onResume: () {
         VanguardGuard.shared.refresh();
         MedalBook.shared.visit();
+        unawaited(MedalAccount.shared.sync.refresh());
       },
       onPause: _flushPending,
       onDetach: _flushPending,
@@ -342,6 +345,7 @@ class _MainAppState extends State<MainApp> {
   @override
   void dispose() {
     VanguardGuard.shared.stop();
+    MedalAccount.shared.stop();
     AccountLibrary.shared.stop();
     AccountPreferences.shared.stop();
     Community.shared.stop();

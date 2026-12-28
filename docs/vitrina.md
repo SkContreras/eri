@@ -6,6 +6,16 @@ Hay **50 logros** y cinco paisajes. Las 20 medallas llevan cintas, los 18 emblem
 
 En **Editar perfil → Elegir portada de logros**, selecciona **Usar portada**. La imagen se aplica al borrador. Para publicarla, pulsa **Guardar perfil**. El perfil muestra una foto fija de la selección. Si consigues otra medalla, puedes volver a montar la portada cuando quieras. Para quitarla, elige otra imagen en el editor y guarda.
 
+## Sincronización y verificación
+
+1. Inicia sesión con la misma cuenta de Eri en cada equipo. En **Mi biblioteca → Mi vitrina**, selecciona **Sincronizar y verificar logros** y acepta el aviso en cada dispositivo. La opción está desactivada inicialmente. El emparejamiento antiguo por código no identifica una cuenta de Eri.
+2. **Verificados** muestra el progreso, las fechas, las piezas destacadas y el fondo que confirma el servidor. Se actualiza al abrir la vitrina, al volver a la aplicación, al recibir un premio y cada minuto mientras la vitrina esté visible. Usa el botón de actualizar para consultarlo al momento.
+3. **En este equipo** conserva tu vitrina anterior y permite avanzar sin conexión. Un premio local no se convierte en verificado al iniciar sesión. Puedes volver a reproducir un episodio para validarlo. Los segundos sin conexión solo cuentan en la colección local. Para verificar logros de Descargas necesitas conexión mientras los reproduces.
+4. Para presumir los logros en Comunidad, activa **Mostrar selección a amigos**. Solo los amigos aceptados verán las piezas destacadas con el sello de Eri. Los demás datos de progreso son privados. Puedes ocultar las piezas desmarcando la opción. La imagen de portada que guardes por separado seguirá siendo visible según los ajustes del perfil.
+5. El botón de la nube tachada detiene la verificación en el dispositivo sin eliminar los premios de la cuenta ni cambiar la selección compartida. Si quieres ocultar esa selección, hazlo antes de desactivar la sincronización.
+
+El servidor usa su reloj y el desplazamiento horario de la primera conexión de la cuenta. El calendario verificado mantiene ese desplazamiento aunque viajes o cambies la hora del equipo. La reproducción verificada funciona en un dispositivo a la vez. Si cambias de dispositivo, pausa el anterior y continúa en el nuevo. Si aparece un aviso de interrupción, pausa y reanuda en el dispositivo que quieras usar. Las salas verificadas necesitan una sala de Eri en línea con al menos un invitado presente. Una sala local no ofrece esa comprobación.
+
 ## Qué cuenta
 
 - El primer día recibes *Butaca 01* y *Marea lunar*. Los días de uso se acumulan sin exigir rachas. Se cuenta al iniciar o volver a la aplicación y al completar un episodio.
@@ -50,20 +60,31 @@ setState(() {
 });
 ```
 
-Para ver el perfil de otra persona se utiliza su portada habitual. La colección de `MedalBook.shared` pertenece exclusivamente al perfil local activo. No la muestres al visitar otros perfiles. El PNG de 864 × 288 es decorativo. Los clientes anteriores pueden mostrarlo y el servidor no certifica la posesión de las piezas.
+Para ver el perfil de otra persona se utiliza su portada habitual. La colección de `MedalBook.shared` pertenece exclusivamente al perfil local activo. No la muestres al visitar otros perfiles. El PNG de 864 × 288 es decorativo. El componente `VerifiedProfilePins` consulta las piezas verificadas de forma independiente. Los clientes anteriores pueden mostrar la portada.
 
 ## Persistencia y coste
 
-Los premios, días, selección y datos de conteo se guardan en la caja Hive de cada perfil local con la clave `eri.medals.v1`. No se sincronizan entre dispositivos. Las huellas son seudónimas. No se guardan títulos, direcciones de reproducción ni identificadores de amigos en la vitrina. La imagen pública contiene únicamente el paisaje y las piezas elegidas.
+Los premios locales, días, selección y datos de conteo se guardan en la caja Hive de cada perfil local con la clave `eri.medals.v1`. Las huellas son seudónimas. No se guardan títulos, direcciones de reproducción ni identificadores de amigos en la vitrina. La imagen de portada contiene únicamente el paisaje y las piezas elegidas.
 
 La versión de 22 piezas conserva sus identificadores, fechas, portada y avances. Al abrir Eri se evalúan los nuevos umbrales que pueden comprobarse con los contadores guardados. Las métricas nuevas, como la duración o las series distintas, empiezan a contar al actualizar. Para identificar las series se guardan hasta 4096 huellas con un contador limitado a doce episodios por serie. Esta tabla se borra al completar los tres retos acumulativos por serie. El reto diario conserva hasta tres huellas del último día de reproducción.
 
 El contador reutiliza el flujo de posición. Se conservan los 12 episodios parciales más recientes con un bit por segundo y hasta 4096 huellas de episodios completados para evitar repeticiones. Al superar esos límites se descarta el registro más antiguo, conservando los premios. Se guarda un avance cada 90 segundos nuevos, al cambiar o cerrar la reproducción y al ganar o editar piezas. En un cierre abrupto se puede perder el avance desde el último guardado.
 
+## Reglas del servidor
+
+La migración `verified_medals` se aplica después de las migraciones de cuentas, Comunidad y salas. La única entrada de la aplicación es `public.eri_medals`. Usa la sesión activa de Supabase y obtiene el propietario de la autenticación. La aplicación no tiene permisos directos sobre las tablas. Cada respuesta de reproducción entrega un identificador de un solo uso vinculado a la sesión. Un bloqueo por cuenta serializa las escrituras. Las modificaciones de portada llevan un número de versión para evitar sobrescribir cambios de otro dispositivo.
+
+Al reproducir se envían huellas de serie y episodio, duración, posición, modo de descarga y, si corresponde, huellas de sala y participante. Los avisos de progreso se agrupan cada 15 segundos de vídeo y al interrumpir un tramo. El servidor limita el avance al tiempo transcurrido con margen hasta 2,25×, rechaza intervalos mayores de 90 segundos y caduca el identificador después de 100 segundos. Une los intervalos ya vistos, conserva hasta 12 reproducciones parciales y mantiene una ficha por episodio completado para evitar duplicados. Al eliminar la cuenta se eliminan los registros asociados.
+
+La verificación acredita que la actividad recibida cumple las reglas. Las extensiones no ofrecen constancia independiente de la identidad, la duración o la reproducción efectiva del archivo. Un cliente modificado podría simular actividad en tiempo real. El servicio no puede comprobar si alguien estuvo mirando la pantalla.
+
 ## Comprobación
 
 ```sh
-flutter test test/medal_book_test.dart test/medal_showcase_test.dart test/medal_profile_test.dart
+flutter test test/medal_book_test.dart test/medal_showcase_test.dart test/medal_profile_test.dart test/medal_sync_test.dart
+node test/verified_medals.test.cjs
 ```
 
-Las pruebas usan perfiles simulados, el formato Hive real y ninguna cuenta externa. Para obtener ejemplos de la vitrina en Windows, apunta `ERI_MEDAL_PREVIEWS` a una carpeta de salida existente antes de ejecutar las pruebas. La lámina `Coleccion-50.png` usa el mismo código de dibujo vectorial que las tarjetas y las portadas. La carpeta `Eri-50` contiene 50 PNG transparentes de 512 × 512, una guía y el catálogo bilingüe en JSON. Las ilustraciones están en `lib/views/achievements/insignia.dart`.
+Las pruebas usan perfiles simulados, el formato Hive real y ninguna cuenta externa. Para la prueba de PostgreSQL instala `@electric-sql/pglite@0.6.4` en un directorio temporal y apunta `NODE_PATH` a su carpeta `node_modules`. La prueba usa una base efímera, contrasta las 50 reglas con Dart y simula sesiones, duplicados y revocaciones.
+
+Para obtener ejemplos de la vitrina en Windows, apunta `ERI_MEDAL_PREVIEWS` a una carpeta de salida existente antes de ejecutar las pruebas. La lámina `Coleccion-50.png` usa el mismo código de dibujo vectorial que las tarjetas y las portadas. La carpeta `Eri-50` contiene 50 PNG transparentes de 512 × 512, una guía y el catálogo bilingüe en JSON. Las ilustraciones están en `lib/views/achievements/insignia.dart`.

@@ -1,9 +1,14 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/services/achievements/catalog.dart';
+import 'package:jiruhub/services/achievements/medal_account.dart';
+import 'package:jiruhub/services/achievements/medal_sync.dart';
 import 'package:jiruhub/services/achievements/medal_book.dart';
 import 'package:jiruhub/views/widgets/shell/guide_topics.dart' show eriSpanish;
 import 'prize_art.dart';
+
+part 'connected_showcase.dart';
 
 const _base = Color(0xff101322);
 const _panel = Color(0xff1c2035);
@@ -75,8 +80,8 @@ class MedalButton extends StatelessWidget {
   }
 }
 
-/// The profile editor owns the save operation. Returning an image here never
-/// changes the remote card or transmits statistics or episode identifiers.
+/// The editor alone saves the decorative cover. Sharing verified pins is
+/// independent of that PNG and requires explicit account consent.
 Future<Uint8List?> openMedalShowcase(
   BuildContext context, {
   required bool es,
@@ -85,11 +90,9 @@ Future<Uint8List?> openMedalShowcase(
 }) => showDialog<Uint8List>(
   context: context,
   builder: (context) {
-    final content = MedalShowcase(
-      book: book ?? MedalBook.shared,
-      es: es,
-      pickCover: pickCover,
-    );
+    final content = book == null
+        ? _ConnectedShowcase(es: es, pickCover: pickCover)
+        : MedalShowcase(book: book, es: es, pickCover: pickCover);
     if (MediaQuery.sizeOf(context).width < 680) {
       return Dialog.fullscreen(backgroundColor: _base, child: content);
     }
@@ -113,8 +116,10 @@ class MedalShowcase extends StatefulWidget {
     required this.book,
     required this.es,
     this.pickCover = false,
+    this.controls,
   });
   final MedalBook book;
+  final Widget? controls;
   final bool es, pickCover;
   @override
   State<MedalShowcase> createState() => _MedalShowcaseState();
@@ -287,6 +292,7 @@ class _MedalShowcaseState extends State<MedalShowcase> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   _feature(wide),
+                                  if (widget.controls != null) widget.controls!,
                                   if (book.failed)
                                     TextButton.icon(
                                       onPressed: book.flush,
@@ -417,8 +423,12 @@ class _MedalShowcaseState extends State<MedalShowcase> {
                             sliver: SliverToBoxAdapter(
                               child: Text(
                                 t(
-                                  'Los logros son locales y empiezan con esta versión. Para contar un episodio, reproduce el 80 % en el reproductor integrado o en Descargas. Marcarlo como visto no suma.',
-                                  'Achievements are local and start with this version. Watch 80% of an episode in the built-in player or Downloads. Marking it watched does not count.',
+                                  book.verified
+                                      ? 'Para verificar un episodio, mantén la conexión mientras ves el 80 % en Eri. Las salas requieren otro participante en línea. La imagen de portada es decorativa.'
+                                      : 'Estos logros se guardan en el dispositivo. Reproduce el 80 % en el reproductor integrado o en Descargas. Marcarlo como visto no suma.',
+                                  book.verified
+                                      ? 'Stay connected while watching 80% in Eri. Rooms require another online participant. Cover images are decorative.'
+                                      : 'These achievements stay on this device. Watch 80% in the built-in player or Downloads. Marking it watched does not count.',
                                 ),
                                 style: const TextStyle(
                                   color: _muted,
@@ -623,6 +633,17 @@ class _MedalShowcaseState extends State<MedalShowcase> {
         onTap: () => _details(p),
         child: Stack(
           children: [
+            if (book.verified && owned)
+              Positioned(
+                top: 10,
+                left: 9,
+                child: Icon(
+                  Icons.verified_rounded,
+                  size: 16,
+                  color: const Color(0xff70ead1),
+                  semanticLabel: t('Verificado por Eri', 'Verified by Eri'),
+                ),
+              ),
             if (pin || !owned)
               Positioned(
                 top: 11,

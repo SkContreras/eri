@@ -7,6 +7,21 @@ import 'package:flutter/foundation.dart';
 import 'catalog.dart';
 
 typedef SaveMedals = Future<void> Function(Map<String, Object> data);
+typedef PartyProof = ({String room, String member});
+typedef MedalStyle = void Function(List<Prize> pins, Scenery sky);
+
+abstract interface class PlaybackWitness {
+  void observe(
+    Object player,
+    String id,
+    int position,
+    int duration, {
+    required String? series,
+    required bool offline,
+    required PartyProof? proof,
+  });
+  void end(Object player);
+}
 
 /// Independent of delivery server, dub, and video quality when a release is known.
 /// A URL is only an input to the digest. Never put it in a profile or log.
@@ -91,7 +106,15 @@ class _Coverage {
 
 /// One instance per local profile. Only the artwork a user picks is shareable.
 class MedalBook extends ChangeNotifier {
-  MedalBook({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  MedalBook({DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now,
+      _submit = null;
+  MedalBook.verified(MedalStyle submit)
+    : _clock = DateTime.now,
+      _submit = submit;
+  final MedalStyle? _submit;
+  bool get verified => _submit != null;
+  PlaybackWitness? witness;
   final DateTime Function() _clock;
   static const storageKey = 'eri.medals.v1';
   static final shared = MedalBook();
@@ -145,10 +168,63 @@ class MedalBook extends ChangeNotifier {
           (owns(Prize.curator) ? 1 : 0) -
           (owns(Prize.legend) ? 1 : 0),
     Milestone.complete => _earned.length - (owns(Prize.legend) ? 1 : 0),
-    Milestone.days => _visits.length,
+    Milestone.days => verified ? _counts[m] ?? 0 : _visits.length,
     _ => _distinct[m]?.length ?? _counts[m] ?? 0,
   };
   int progress(Prize p) => count(p.metric).clamp(0, p.goal);
+
+  // Never run the local award engine on a remote snapshot. Dates originate
+  // exclusively in the authenticated response, never in a disk cache.
+  void installVerified(Map<String, dynamic> data) {
+    if (!verified) throw StateError('local book');
+    final counts = data['counts'] as Map,
+        dates = data['dates'] as Map,
+        parts = data['parts'] as Map;
+    final next = <Prize, int>{
+      for (final p in Prize.values)
+        if (_validDay(_number(dates[p.name]))) p: dates[p.name] as int,
+    };
+    final pins = (data['pins'] as List)
+        .map((id) => Prize.values.byName(id as String))
+        .toList();
+    final sky = Scenery.values.byName(data['sky'] as String);
+    if (!next.containsKey(sky.requiresPrize) ||
+        pins.length > 3 ||
+        pins.toSet().length != pins.length ||
+        !pins.every(next.containsKey)) {
+      throw const FormatException('medals');
+    }
+    final sets = <Milestone, Set<int>>{
+      for (final m in _limits.keys)
+        if (parts[m.name] is List)
+          m: (parts[m.name] as List).whereType<int>().take(_limits[m]!).toSet(),
+    };
+    _counts
+      ..clear()
+      ..addAll({for (final m in Milestone.values) m: _number(counts[m.name])});
+    _distinct
+      ..clear()
+      ..addAll(sets);
+    _earned
+      ..clear()
+      ..addAll(next);
+    _pins
+      ..clear()
+      ..addAll(pins);
+    _backdrop = sky;
+    notifyListeners();
+  }
+
+  void clearVerified() {
+    if (!verified) return;
+    _earned.clear();
+    _counts.clear();
+    _distinct.clear();
+    _pins.clear();
+    _seen.clear();
+    _backdrop = Scenery.tide;
+    notifyListeners();
+  }
 
   /// Numbered parts of a finite checklist, in calendar order.
   Iterable<int> missingParts(Prize p) sync* {
@@ -168,7 +244,7 @@ class MedalBook extends ChangeNotifier {
   }
 
   void start(Object? raw, SaveMedals writer, {DateTime? now}) {
-    if (_writer != null) return;
+    if (_writer != null || verified) return;
     _writer = writer;
     if (raw is Map) {
       final counts = raw['counts'],
@@ -302,11 +378,16 @@ class MedalBook extends ChangeNotifier {
   void markSeen() {
     if (!hasNew) return;
     _seen.addAll(_earned.keys);
-    _changed();
+    if (verified) {
+      notifyListeners();
+    } else {
+      _changed();
+    }
   }
 
   void decorate(Scenery sky) {
     if (!owns(sky.requiresPrize) || sky == _backdrop) return;
+    if (verified) return _submit!(pins, sky);
     _backdrop = sky;
     _record(Milestone.landscapes, sky.index);
     _award(_day(_clock()));
@@ -314,12 +395,17 @@ class MedalBook extends ChangeNotifier {
 
   bool pin(Prize p, {int? replace}) {
     if (!owns(p) || _pins.contains(p)) return false;
+    final selected = verified ? List<Prize>.of(_pins) : _pins;
     if (replace != null) {
       if (replace < 0 || replace >= _pins.length) return false;
-      _pins[replace] = p;
+      selected[replace] = p;
     } else {
       if (_pins.length >= 3) return false;
-      _pins.add(p);
+      selected.add(p);
+    }
+    if (verified) {
+      _submit!(selected, backdrop);
+      return true;
     }
     _displayProgress();
     _award(_day(_clock()));
@@ -327,11 +413,20 @@ class MedalBook extends ChangeNotifier {
   }
 
   void unpin(Prize p) {
+    if (verified) return _submit!(List<Prize>.of(_pins)..remove(p), backdrop);
     if (_pins.remove(p)) _changed();
   }
 
   void feature(Prize p) {
     if (_pins.indexOf(p) <= 0) return;
+    if (verified) {
+      return _submit!(
+        List<Prize>.of(_pins)
+          ..remove(p)
+          ..insert(0, p),
+        backdrop,
+      );
+    }
     _pins
       ..remove(p)
       ..insert(0, p);
@@ -527,6 +622,7 @@ class MedalPlayback {
   String? _id;
   void reset() {
     _position = -1;
+    if (_id != null) book.witness?.end(this);
     if (_id != null) unawaited(book.flush());
     _id = null;
   }
@@ -538,6 +634,7 @@ class MedalPlayback {
     bool offline = false,
     bool sharedRoom = false,
     String? series,
+    PartyProof? proof,
   }) {
     if (id == _id && position == _position) return;
     if (duration < 30 ||
@@ -555,13 +652,23 @@ class MedalPlayback {
     final tick = _clock(), elapsed = tick - _last;
     _last = tick;
     _position = position;
-    if (previous < 0 ||
-        delta <= 0 ||
-        delta > 3 ||
-        elapsed < delta * 200 ||
-        elapsed > 5000) {
-      return;
-    }
+    final continuous =
+        previous >= 0 &&
+        delta > 0 &&
+        delta <= 3 &&
+        elapsed >= delta * 200 &&
+        elapsed <= 5000;
+    if (!continuous && previous >= 0) book.witness?.end(this);
+    book.witness?.observe(
+      this,
+      id,
+      position,
+      duration,
+      series: series,
+      offline: offline,
+      proof: proof,
+    );
+    if (!continuous) return;
     book._credit(
       id,
       previous,

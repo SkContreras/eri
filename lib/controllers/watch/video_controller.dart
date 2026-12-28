@@ -109,7 +109,9 @@ class VideoPlayerController extends GetxController {
       window?.segment.canonicalPosition(physical.inSeconds) ?? physical.inSeconds,
       window?.binding.canonicalDuration ?? player.state.duration.inSeconds,
       series: _medalSeries,
-      sharedRoom: _party?.active == true && _party?.phase == PartyPhase.synced);
+      proof: _party?.medalProof,
+      sharedRoom: _party?.active == true && (_party?.people ?? 0) >= 2 &&
+          (_party?.phase == PartyPhase.synced || _party?.phase == PartyPhase.hosting));
   }
   final String title;
   final String? cover;

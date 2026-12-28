@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
+import 'package:jiruhub/views/achievements/showcase.dart' show VerifiedProfilePins;
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'profile_art.dart';
 import 'profile_editor.dart';
@@ -519,6 +520,8 @@ class _SocialPanelState extends State<SocialPanel> {
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
       children: [
         ProfileHeader(card),
+        if (card['code'] is String)
+          VerifiedProfilePins(code: card['code'] as String, es: widget.es),
         const SizedBox(height: 8),
         Text(
           card['name'] as String,
