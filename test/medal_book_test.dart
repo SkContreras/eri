@@ -25,21 +25,31 @@ void main() {
   }
 
   void load(Object? raw) {
-    book = MedalBook()..start(raw, save, now: now);
+    book = MedalBook(clock: () => now)..start(raw, save, now: now);
     player = MedalPlayback(book, milliseconds: () => ms, now: () => now);
   }
 
   void play(
     int n, {
     int from = 0,
-    int to = 80,
+    int? to,
+    int duration = 100,
+    int series = 1,
     bool local = false,
     bool room = false,
   }) {
     final id = stamp(n);
-    for (int s = from; s <= to; s++) {
+    final key = seriesStamp(package: 'online', detail: 'private/$series');
+    for (int s = from; s <= (to ?? (duration * 4 / 5).ceil()); s++) {
       ms += 1000;
-      player.sample(id, s, 100, offline: local, sharedRoom: room);
+      player.sample(
+        id,
+        s,
+        duration,
+        offline: local,
+        sharedRoom: room,
+        series: key,
+      );
     }
   }
 
@@ -143,29 +153,178 @@ void main() {
       expect(book.pins, [Prize.premiere, Prize.pilot]);
     },
   );
+  test('50 distinct illustrations, names and conditions in both languages', () {
+    expect(Prize.values, hasLength(50));
+    expect(Prize.values.map((p) => p.symbol).toSet(), hasLength(50));
+    for (final es in [true, false]) {
+      expect(Prize.values.map((p) => p.label(es)).toSet(), hasLength(50));
+      expect(Prize.values.map((p) => p.hint(es)).toSet(), hasLength(50));
+    }
+    expect(Prize.values.map((p) => (p.metric, p.goal)).toSet(), hasLength(50));
+    expect(Prize.values.last, Prize.legend);
+    expect(Prize.legend.goal, Prize.values.length - 1);
+  });
   test(
-    'catalog is attainable and the collector trophy cannot count itself',
+    'migration grants new thresholds on the same day without moving old pins',
     () async {
-      play(1, room: true);
-      now = DateTime(2026, 12, 27, 19);
-      play(1, from: 80, to: 90);
-      for (int i = 2; i <= 1000; i++) {
-        if (i == 2) {
-          play(i, to: 20, local: true);
-          now = DateTime(2027, 1, 2, 19);
-        }
-        play(i, local: true);
-        if (i <= 100) book.visit(now.add(Duration(days: i)));
-        if (i % 10 == 0) await book.flush();
-      }
-      expect(book.earnedCount, Prize.values.length);
+      load({
+        'counts': {'episodes': 7, 'together': 5},
+        'days': [20261226],
+        'dates': {'premiere': 20261220, 'pilot': 20261221, 'trio': 20261222},
+        'pins': ['trio', 'premiere', 'pilot'],
+        'seen': ['trio', 'pilot', 'premiere'],
+        'backdrop': 'bloom',
+      });
+      expect(book.earnedOn(Prize.pilot), DateTime(2026, 12, 21));
+      expect(book.earnedOn(Prize.river), DateTime(2026, 12, 26));
+      expect(
+        book.newPieces,
+        containsAll([Prize.river, Prize.duet, Prize.triptych]),
+      );
+      expect(book.newPieces, isNot(contains(Prize.trio)));
       await book.flush();
       load(disk);
-      expect(book.earnedCount, Prize.values.length);
-      expect(book.count(Milestone.collection), Prize.values.length - 1);
-      expect(book.progress(Prize.curator), 12);
+      expect(book.pins, [Prize.trio, Prize.premiere, Prize.pilot]);
+      expect(book.backdrop, Scenery.bloom);
+      expect(book.progress(Prize.harmony), 2);
+      expect(book.progress(Prize.beacon), 0);
     },
   );
+  test(
+    'distinct days, weeks, months and Saturday pairs survive restarts',
+    () async {
+      for (var i = 1; i <= 5; i++) {
+        play(i, local: true);
+      }
+      expect(book.progress(Prize.brunch), 1);
+      expect(book.progress(Prize.commute), 1);
+      expect(book.progress(Prize.rainbow), 1);
+      expect(book.progress(Prize.lunar), 1);
+      expect(book.progress(Prize.almanac), 1);
+      await book.flush();
+      load(disk);
+      now = DateTime(2027, 1, 3, 9);
+      play(6);
+      expect(book.owns(Prize.shrine), false);
+      expect(book.progress(Prize.almanac), 2);
+      now = DateTime(2027, 1, 9, 11);
+      play(7);
+      await book.flush();
+      load(disk);
+      now = DateTime(2027, 1, 10, 15);
+      play(8);
+      expect(book.owns(Prize.shrine), true);
+      expect(book.progress(Prize.almanac), 3);
+      expect(book.progress(Prize.brunch), 2);
+      expect(book.progress(Prize.lunar), 2);
+      expect(book.progress(Prize.sunbird), 3);
+      expect(book.missingParts(Prize.sunbird), [4]);
+      expect(book.missingParts(Prize.leaves), [2, 3]);
+      expect(book.missingParts(Prize.rainbow), [1, 2, 3, 4, 5]);
+      expect(book.missingParts(Prize.lunar), List.generate(10, (i) => i + 2));
+    },
+  );
+  test(
+    'stories are grouped across downloads and streaming and daily mix resets',
+    () async {
+      expect(
+        seriesStamp(package: 'a', detail: 'url', root: 98),
+        EpisodeDownloadRequest.hashIdentity(['canonical-series', 98]),
+      );
+      expect(
+        seriesStamp(package: 'a', detail: 'url'),
+        EpisodeDownloadRequest.hashIdentity(['source-series', 'a', 'url']),
+      );
+      play(1, series: 1);
+      play(1, series: 2);
+      play(2, series: 1, local: true);
+      play(3, series: 2);
+      await book.flush();
+      load(disk);
+      play(4, series: 1);
+      expect(book.progress(Prize.helmet), 1);
+      expect(book.progress(Prize.regular), 3);
+      expect(book.progress(Prize.soda), 2);
+      now = now.add(const Duration(days: 1));
+      play(5, series: 3);
+      expect(book.progress(Prize.soda), 2);
+      play(6, series: 4);
+      await book.flush();
+      load(disk);
+      play(7, series: 5);
+      expect(book.owns(Prize.soda), true);
+      expect(book.owns(Prize.garden), true);
+      expect(disk.toString(), isNot(contains('private/')));
+    },
+  );
+  test(
+    'mixed playback, lengths, time slots and civil days use exact boundaries',
+    () async {
+      play(1, to: 19);
+      play(1, from: 19, local: true);
+      expect(book.owns(Prize.airmail), false);
+      play(2, to: 20);
+      play(3, to: 20);
+      await book.flush();
+      load(disk);
+      now = DateTime(2027, 1, 1, 22);
+      play(2, from: 20, local: true);
+      expect(book.owns(Prize.airmail), true);
+      expect(book.owns(Prize.postcard), false);
+      expect(book.progress(Prize.sunbird), 1);
+      now = DateTime(2027, 1, 2, 6);
+      play(3, from: 20);
+      expect(book.owns(Prize.postcard), true);
+      play(4, duration: 600);
+      play(5, duration: 3599);
+      expect(book.progress(Prize.festivalPass), 2);
+      expect(book.owns(Prize.cinema), false);
+      play(6, duration: 3600);
+      expect(book.owns(Prize.festivalPass), true);
+      expect(book.owns(Prize.cinema), true);
+    },
+  );
+  test('all 50 attainable, final trophy requires every other piece', () async {
+    play(1, room: true);
+    for (int i = 2; i <= 6; i++) {
+      play(i, to: 20);
+    }
+    now = DateTime(2026, 12, 27, 19);
+    play(7, duration: 1440);
+    play(8, duration: 4000);
+    now = DateTime(2027, 1, 2, 8);
+    for (int i = 2; i <= 6; i++) {
+      play(i, from: 20, local: true, series: i);
+    }
+    for (int i = 9; i < 1000; i++) {
+      final day = i - 9;
+      now = DateTime(2027, 1, 9 + day, [8, 12, 15, 19][day % 4]);
+      play(i, local: day >= 10, room: day < 10, series: 1 + i % 30);
+      if (i == 55) {
+        book
+          ..pin(Prize.pilot)
+          ..pin(Prize.reel)
+          ..decorate(Scenery.bloom)
+          ..decorate(Scenery.ridge)
+          ..unpin(Prize.reel);
+      }
+      if (i % 10 == 0) await book.flush();
+    }
+    expect(Prize.values.where((p) => !book.owns(p)), [
+      Prize.thousand,
+      Prize.legend,
+    ]);
+    expect(book.progress(Prize.legend), 48);
+    play(1000);
+    expect(book.earnedCount, Prize.values.length);
+    await book.flush();
+    load(disk);
+    expect(book.earnedCount, Prize.values.length);
+    expect(book.count(Milestone.collection), Prize.values.length - 2);
+    expect(book.progress(Prize.legend), 49);
+    expect(book.owns(Prize.harmony), true);
+    expect(book.progress(Prize.curator), 12);
+  });
   test('malformed local entries do not grant locked pieces', () {
     load({
       'dates': {'thousand': 20261226},

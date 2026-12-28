@@ -83,6 +83,7 @@ class VideoPlayerController extends GetxController {
   final _medals = MedalPlayback(MedalBook.shared);
   int? _medalIndex;
   String _medalId = '';
+  String _medalSeries = '';
 
   void _sampleMedals(Duration physical) {
     final i = _progressEpisode;
@@ -96,14 +97,18 @@ class VideoPlayerController extends GetxController {
       return;
     }
     if (_medalIndex != i) {
+      final key = window?.key ?? canonicalKeys[i];
       _medalId = episodeStamp(package:runtime.extension.package,
         detail:detailUrl,group:episodeGroupId,locator:playList[i].url,
-        canonical:window?.key ?? canonicalKeys[i]);
+        canonical:key);
+      _medalSeries = seriesStamp(package:runtime.extension.package, detail:detailUrl,
+        root: key == null ? null : episodeContext?.structure?.root.id ?? key.releaseId);
       _medalIndex = i;
     }
     _medals.sample(_medalId,
       window?.segment.canonicalPosition(physical.inSeconds) ?? physical.inSeconds,
       window?.binding.canonicalDuration ?? player.state.duration.inSeconds,
+      series: _medalSeries,
       sharedRoom: _party?.active == true && _party?.phase == PartyPhase.synced);
   }
   final String title;

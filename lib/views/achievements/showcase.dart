@@ -125,6 +125,7 @@ class _MedalShowcaseState extends State<MedalShowcase> {
   bool get es => widget.es;
   String t(String a, String b) => es ? a : b;
   PrizeKind? _kind;
+  bool _pending = false;
   late final Set<Prize> _newPieces;
   bool _exporting = false, _exportFailed = false;
 
@@ -142,6 +143,27 @@ class _MedalShowcaseState extends State<MedalShowcase> {
     PrizeKind.medal => t('Medallas', 'Medals'),
     PrizeKind.trophy => t('Trofeos', 'Trophies'),
   };
+
+  String _remaining(Prize p) {
+    final labels = switch (p.metric) {
+      Milestone.weekdays => t(
+        'lun mar mié jue vie sáb dom',
+        'Mon Tue Wed Thu Fri Sat Sun',
+      ).split(' '),
+      Milestone.months => t(
+        'ene feb mar abr may jun jul ago sep oct nov dic',
+        'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
+      ).split(' '),
+      Milestone.quarters => t(
+        'ene–mar abr–jun jul–sep oct–dic',
+        'Jan–Mar Apr–Jun Jul–Sep Oct–Dec',
+      ).split(' '),
+      Milestone.dayparts => const ['06–10 h', '10–14 h', '14–18 h', '18–22 h'],
+      Milestone.formats => const ['< 10 min', '10–59 min', '≥ 60 min'],
+      _ => const <String>[],
+    };
+    return book.missingParts(p).map((n) => labels[n - 1]).join(' · ');
+  }
 
   Future<void> _useCover() async {
     if (_exporting || book.pins.isEmpty) return;
@@ -192,9 +214,20 @@ class _MedalShowcaseState extends State<MedalShowcase> {
                 final scaled = MediaQuery.textScalerOf(context).scale(14);
                 final prizes =
                     Prize.values
-                        .where((p) => _kind == null || p.kind == _kind)
+                        .where(
+                          (p) =>
+                              (_kind == null || p.kind == _kind) &&
+                              (!_pending || !book.owns(p)),
+                        )
                         .toList()
                       ..sort((a, b) {
+                        if (_pending) {
+                          final ratio = (book.progress(b) * a.goal).compareTo(
+                            book.progress(a) * b.goal,
+                          );
+                          if (ratio != 0) return ratio;
+                          return a.index.compareTo(b.index);
+                        }
                         final order =
                             (book.earnedOn(b)?.millisecondsSinceEpoch ?? 0)
                                 .compareTo(
@@ -307,6 +340,32 @@ class _MedalShowcaseState extends State<MedalShowcase> {
                                           onSelected: (_) =>
                                               setState(() => _kind = option),
                                         ),
+                                      FilterChip(
+                                        key: const ValueKey('pending-prizes'),
+                                        selected: _pending,
+                                        onSelected: (value) =>
+                                            setState(() => _pending = value),
+                                        avatar: const Icon(
+                                          Icons.lock_outline_rounded,
+                                          size: 15,
+                                        ),
+                                        showCheckmark: false,
+                                        label: Text(
+                                          t('Por conseguir', 'Unearned'),
+                                        ),
+                                        selectedColor: _gold,
+                                        backgroundColor: _panel,
+                                        side: BorderSide.none,
+                                        shape: const StadiumBorder(),
+                                        iconTheme: IconThemeData(
+                                          color: _pending ? _base : _muted,
+                                        ),
+                                        labelStyle: TextStyle(
+                                          color: _pending ? _base : _muted,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: wide ? 14 : 13,
+                                        ),
+                                      ),
                                     ],
                                   ),
                                   Padding(
@@ -315,10 +374,20 @@ class _MedalShowcaseState extends State<MedalShowcase> {
                                       bottom: 16,
                                     ),
                                     child: Text(
-                                      t(
-                                        'Elige una pieza para ver cómo ganarla o colocarla en tu portada.',
-                                        'Choose a piece to see how to earn it or pin it to your cover.',
-                                      ),
+                                      prizes.isEmpty
+                                          ? t(
+                                              'Ya tienes todas las piezas de esta selección.',
+                                              'You earned every piece in this selection.',
+                                            )
+                                          : _pending
+                                          ? t(
+                                              'Los logros más cercanos aparecen primero. Elige uno para ver qué te falta.',
+                                              'The closest goals come first. Pick one to see what you still need.',
+                                            )
+                                          : t(
+                                              'Elige una pieza para ver cómo ganarla o colocarla en tu portada.',
+                                              'Choose a piece to see how to earn it or pin it to your cover.',
+                                            ),
                                       style: const TextStyle(
                                         fontSize: 13,
                                         color: _muted,
@@ -641,6 +710,7 @@ class _MedalShowcaseState extends State<MedalShowcase> {
               .where((s) => s.requiresPrize == p)
               .firstOrNull;
           final date = book.earnedOn(p);
+          final remaining = _remaining(p);
           void apply(VoidCallback change) {
             change();
             Navigator.pop(dialog);
@@ -658,7 +728,7 @@ class _MedalShowcaseState extends State<MedalShowcase> {
                 children: [
                   CustomPaint(
                     size: const Size.square(144),
-                    painter: PrizeFace(p, locked: !owned),
+                    painter: PrizeFace(p),
                   ),
                   Text(
                     p.label(es),
@@ -678,7 +748,7 @@ class _MedalShowcaseState extends State<MedalShowcase> {
                   const SizedBox(height: 12),
                   Text(
                     date == null
-                        ? '${book.progress(p)} / ${p.goal}'
+                        ? '${t("Progreso", "Progress")}  ·  ${book.progress(p)} / ${p.goal}'
                         : t(
                             'Conseguido el ${date.day}/${date.month}/${date.year}',
                             'Earned ${date.month}/${date.day}/${date.year}',
@@ -688,6 +758,22 @@ class _MedalShowcaseState extends State<MedalShowcase> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                  if (remaining.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      t('Pendiente', 'Still needed'),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      remaining,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: _muted, height: 1.45),
+                    ),
+                  ],
                   if (sky != null) ...[
                     const SizedBox(height: 15),
                     ClipRRect(

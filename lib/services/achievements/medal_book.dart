@@ -23,7 +23,21 @@ String episodeStamp({
   return sha256.convert(utf8.encode(jsonEncode(data))).toString();
 }
 
+/// Matches the grouping key already used by Downloads.
+String seriesStamp({
+  required String package,
+  required String detail,
+  int? root,
+}) {
+  final identity = root == null
+      ? ['source-series', package, detail]
+      : ['canonical-series', root];
+  return sha256.convert(utf8.encode(jsonEncode(identity))).toString();
+}
+
 int _day(DateTime time) => time.year * 10000 + time.month * 100 + time.day;
+DateTime _calendar(int d) => DateTime.utc(d ~/ 10000, d ~/ 100 % 100, d % 100);
+bool _validDay(int d) => d >= 10101 && d <= 99991231 && _day(_calendar(d)) == d;
 int _number(Object? value) =>
     value is int && value >= 0 && value <= 99991231 ? value : 0;
 final _stamp = RegExp('^[0-9a-f]{64}\$');
@@ -56,7 +70,7 @@ class _Coverage {
     final bytes = raw['bits'];
     if (seconds < 30 ||
         seconds > 21600 ||
-        day == 0 ||
+        !_validDay(day) ||
         bytes is! Uint8List ||
         bytes.length != (seconds + 7) ~/ 8) {
       return null;
@@ -77,6 +91,8 @@ class _Coverage {
 
 /// One instance per local profile. Only the artwork a user picks is shareable.
 class MedalBook extends ChangeNotifier {
+  MedalBook({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  final DateTime Function() _clock;
   static const storageKey = 'eri.medals.v1';
   static final shared = MedalBook();
   static const _maxPartial = 12;
@@ -86,6 +102,23 @@ class MedalBook extends ChangeNotifier {
   final _visits = <int>{};
   final _finished = <String>{};
   final _partial = <String, _Coverage>{};
+  // Only retain the distinct values required for each goal.
+  static const _limits = {
+    Milestone.weekdays: 7,
+    Milestone.brunch: 3,
+    Milestone.offlineDays: 3,
+    Milestone.quarters: 4,
+    Milestone.weeks: 4,
+    Milestone.months: 12,
+    Milestone.roomDays: 10,
+    Milestone.dayparts: 4,
+    Milestone.formats: 3,
+    Milestone.landscapes: 3,
+  };
+  final _distinct = <Milestone, Set<int>>{};
+  final _stories = <String, int>{};
+  final _daily = <String>{};
+  int _saturday = 0;
   Scenery _backdrop = Scenery.tide;
   int _today = 0, _todayCount = 0;
   final _seen = <Prize>{};
@@ -107,11 +140,32 @@ class MedalBook extends ChangeNotifier {
   }
 
   int count(Milestone m) => switch (m) {
-    Milestone.collection => _earned.length - (owns(Prize.curator) ? 1 : 0),
+    Milestone.collection =>
+      _earned.length -
+          (owns(Prize.curator) ? 1 : 0) -
+          (owns(Prize.legend) ? 1 : 0),
+    Milestone.complete => _earned.length - (owns(Prize.legend) ? 1 : 0),
     Milestone.days => _visits.length,
-    _ => _counts[m] ?? 0,
+    _ => _distinct[m]?.length ?? _counts[m] ?? 0,
   };
   int progress(Prize p) => count(p.metric).clamp(0, p.goal);
+
+  /// Numbered parts of a finite checklist, in calendar order.
+  Iterable<int> missingParts(Prize p) sync* {
+    if (owns(p)) return;
+    switch (p.metric) {
+      case Milestone.months:
+      case Milestone.weekdays:
+      case Milestone.quarters:
+      case Milestone.dayparts:
+      case Milestone.formats:
+        for (var n = 1; n <= p.goal; n++) {
+          if (_distinct[p.metric]?.contains(n) != true) yield n;
+        }
+      default:
+        return;
+    }
+  }
 
   void start(Object? raw, SaveMedals writer, {DateTime? now}) {
     if (_writer != null) return;
@@ -125,11 +179,11 @@ class MedalBook extends ChangeNotifier {
           days = raw['days'];
       if (counts is Map) {
         for (final m in Milestone.values) {
-          _counts[m] = _number(counts[m.name]);
+          if (!_limits.containsKey(m)) _counts[m] = _number(counts[m.name]);
         }
       }
       if (days is List) {
-        _visits.addAll(days.whereType<int>().where((d) => d > 0).take(100));
+        _visits.addAll(days.whereType<int>().where(_validDay).take(100));
       }
       if (finished is List) {
         _finished.addAll(
@@ -148,10 +202,43 @@ class MedalBook extends ChangeNotifier {
       }
       _today = _number(raw['today']);
       _todayCount = _number(raw['todayCount']);
+      _saturday = _number(raw['saturday']);
+      final distinct = raw['distinct'],
+          stories = raw['stories'],
+          daily = raw['daily'];
+      if (distinct is Map) {
+        for (final metric in _limits.keys) {
+          final values = distinct[metric.name];
+          if (values is List) {
+            for (final v in values.whereType<int>().take(_limits[metric]!)) {
+              final valid = switch (metric) {
+                Milestone.landscapes => v >= 0 && v < Scenery.values.length,
+                Milestone.weeks ||
+                Milestone.brunch ||
+                Milestone.offlineDays ||
+                Milestone.roomDays => _validDay(v),
+                _ => v >= 1 && v <= _limits[metric]!,
+              };
+              if (valid) _record(metric, v);
+            }
+          }
+        }
+      }
+      if (stories is Map) {
+        for (final e in stories.entries.take(4096)) {
+          final id = e.key;
+          if (id is String && _stamp.hasMatch(id) && _number(e.value) > 0) {
+            _stories[id] = _number(e.value).clamp(1, 12);
+          }
+        }
+      }
+      if (daily is List) {
+        _daily.addAll(daily.whereType<String>().where(_stamp.hasMatch).take(3));
+      }
       if (dates is Map) {
         for (final p in Prize.values) {
           final d = _number(dates[p.name]);
-          if (d > 0 && progress(p) == p.goal) _earned[p] = d;
+          if (_validDay(d) && progress(p) == p.goal) _earned[p] = d;
         }
       }
       if (pins is List) {
@@ -173,23 +260,43 @@ class MedalBook extends ChangeNotifier {
         }
       }
     }
-    visit(now);
+    // A v1 profile can already meet new thresholds, even on today's visit.
+    final day = _day(now ?? _clock());
+    final added = _visits.length < 100 && _visits.add(day);
+    _record(Milestone.landscapes, _backdrop.index);
+    _displayProgress();
+    _award(day, changed: added);
   }
 
   void visit([DateTime? now]) {
     if (_writer == null) return;
-    final day = _day(now ?? DateTime.now());
+    final day = _day(now ?? _clock());
     if (_visits.length < 100 && _visits.add(day)) _award(day);
   }
 
-  void _award(int day) {
+  void _award(int day, {bool changed = true}) {
     for (final p in Prize.values) {
       if (!owns(p) && progress(p) == p.goal) {
         _earned[p] = day;
-        if (p == Prize.premiere) _pins.add(p);
+        changed = true;
+        if (p == Prize.premiere && _pins.isEmpty) _pins.add(p);
       }
     }
-    _changed();
+    if (changed) _changed();
+  }
+
+  void _record(Milestone m, int value) {
+    final values = _distinct.putIfAbsent(m, () => <int>{});
+    if (values.length < _limits[m]!) values.add(value);
+  }
+
+  void _best(Milestone m, int value) {
+    if (value > count(m)) _counts[m] = value;
+  }
+
+  void _displayProgress() {
+    _best(Milestone.slots, _pins.length);
+    _best(Milestone.kinds, _pins.map((p) => p.kind).toSet().length);
   }
 
   void markSeen() {
@@ -201,7 +308,8 @@ class MedalBook extends ChangeNotifier {
   void decorate(Scenery sky) {
     if (!owns(sky.requiresPrize) || sky == _backdrop) return;
     _backdrop = sky;
-    _changed();
+    _record(Milestone.landscapes, sky.index);
+    _award(_day(_clock()));
   }
 
   bool pin(Prize p, {int? replace}) {
@@ -213,7 +321,8 @@ class MedalBook extends ChangeNotifier {
       if (_pins.length >= 3) return false;
       _pins.add(p);
     }
-    _changed();
+    _displayProgress();
+    _award(_day(_clock()));
     return true;
   }
 
@@ -237,6 +346,7 @@ class MedalBook extends ChangeNotifier {
     DateTime now, {
     required bool offline,
     required bool sharedRoom,
+    required String? series,
   }) {
     if (_writer == null || _finished.contains(id) || !_stamp.hasMatch(id)) {
       return;
@@ -276,17 +386,78 @@ class MedalBook extends ChangeNotifier {
     if (now.hour >= 6 && now.hour < 10) bump(Milestone.morning);
     if (now.hour >= 18 && now.hour < 21) bump(Milestone.sunset);
     if (now.weekday >= DateTime.saturday) bump(Milestone.weekend);
-    if (track.local * 2 >= track.duration) bump(Milestone.offline);
-    if (track.room * 2 >= track.duration) bump(Milestone.together);
+    if (track.local * 2 >= track.duration) {
+      bump(Milestone.offline);
+      _record(Milestone.offlineDays, day);
+    }
+    if (track.room * 2 >= track.duration) {
+      bump(Milestone.together);
+      _record(Milestone.roomDays, day);
+    }
+    if (track.local * 5 >= track.duration &&
+        (track.watched - track.local) * 5 >= track.duration) {
+      bump(Milestone.hybrid);
+    }
     if (track.firstDay < day) bump(Milestone.returnVisit);
+    final date = _calendar(day); // Civil days, unaffected by DST changes.
+    if (date.difference(_calendar(track.firstDay)).inDays >= 7) {
+      bump(Milestone.longReturn);
+    }
+    if (track.duration < 600) bump(Milestone.shorts);
+    if (track.duration >= 3600) bump(Milestone.feature);
+    _record(
+      Milestone.formats,
+      track.duration < 600
+          ? 1
+          : track.duration < 3600
+          ? 2
+          : 3,
+    );
+    if (now.hour >= 12 && now.hour < 15) bump(Milestone.midday);
+    if (now.hour >= 6 && now.hour < 22) {
+      _record(Milestone.dayparts, (now.hour - 6) ~/ 4 + 1);
+    }
+    _record(Milestone.weekdays, now.weekday);
+    _record(Milestone.months, now.month);
+    _record(Milestone.quarters, (now.month - 1) ~/ 3 + 1);
+    _record(
+      Milestone.weeks,
+      _day(date.subtract(Duration(days: now.weekday - 1))),
+    );
+    if (now.weekday == DateTime.saturday) {
+      _saturday = day;
+      if (now.hour < 12) _record(Milestone.brunch, day);
+    } else if (now.weekday == DateTime.sunday &&
+        _saturday == _day(date.subtract(const Duration(days: 1)))) {
+      _best(Milestone.weekendPair, 1);
+    }
     if (_today != day) {
       _today = day;
       _todayCount = 0;
+      _daily.clear();
     }
-    if (++_todayCount > count(Milestone.doubleBill)) {
-      _counts[Milestone.doubleBill] = _todayCount;
-    }
+    _best(Milestone.doubleBill, ++_todayCount);
+    if (series != null && _stamp.hasMatch(series)) _recordSeries(series);
     _award(day);
+  }
+
+  void _recordSeries(String id) {
+    if (_daily.length < 3) _daily.add(id);
+    _best(Milestone.dailySeries, _daily.length);
+    if (owns(Prize.beacon) && owns(Prize.regular) && owns(Prize.helmet)) return;
+    final next = (_stories[id] ?? 0) + 1;
+    _stories[id] = next.clamp(1, 12);
+    if (_stories.length > 4096) _stories.remove(_stories.keys.first);
+    _best(Milestone.series, _stories.length);
+    _best(Milestone.sameSeries, _stories[id]!);
+    if (next == 3) {
+      _best(Milestone.trilogies, _stories.values.where((n) => n >= 3).length);
+    }
+    if (progress(Prize.beacon) == Prize.beacon.goal &&
+        progress(Prize.regular) == Prize.regular.goal &&
+        progress(Prize.helmet) == Prize.helmet.goal) {
+      _stories.clear();
+    }
   }
 
   void _changed() {
@@ -310,6 +481,12 @@ class MedalBook extends ChangeNotifier {
           'seen': [for (final p in _seen) p.name],
           'today': _today,
           'todayCount': _todayCount,
+          'saturday': _saturday,
+          'stories': Map<String, int>.of(_stories),
+          'daily': _daily.toList(),
+          'distinct': {
+            for (final e in _distinct.entries) e.key.name: e.value.toList(),
+          },
           'days': _visits.toList(),
           'finished': _finished.toList(),
           'partial': {
@@ -360,6 +537,7 @@ class MedalPlayback {
     int duration, {
     bool offline = false,
     bool sharedRoom = false,
+    String? series,
   }) {
     if (id == _id && position == _position) return;
     if (duration < 30 ||
@@ -392,6 +570,7 @@ class MedalPlayback {
       _now(),
       offline: offline,
       sharedRoom: sharedRoom,
+      series: series,
     );
   }
 }

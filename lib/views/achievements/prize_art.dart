@@ -5,6 +5,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:jiruhub/services/achievements/catalog.dart';
+import 'package:path_drawing/path_drawing.dart' show parseSvgPathData;
+
+part 'insignia.dart';
 
 const _night = Color(0xff111836);
 const _ivory = Color(0xfffff7da);
@@ -35,234 +38,8 @@ Path _star(int points, double outer, double inner) {
   return p..close();
 }
 
-void _symbol(Canvas c, Insignia mark, Color light, Color tint) {
-  final ink = _fill(light),
-      cut = _fill(_night),
-      line = _pen(light, 3.4),
-      accent = _fill(tint);
-  void dot(double x, double y, double r, [Paint? p]) =>
-      c.drawCircle(Offset(x, y), r, p ?? ink);
-  void glint(double x, double y, double r) =>
-      c.drawPath(_star(4, r, r * .32).shift(Offset(x, y)), ink);
-  void ring(double radius) => c.drawCircle(Offset.zero, radius, line);
-  void stroke(double x, double y, double u, double v) =>
-      c.drawLine(Offset(x, y), Offset(u, v), line);
-  void polygon(List<double> a, [Paint? p]) => c.drawPath(_poly(a), p ?? ink);
-  c.save();
-  switch (mark) {
-    case Insignia.sprout:
-      c.drawPath(
-        Path()
-          ..moveTo(0, 0)
-          ..quadraticBezierTo(-3, -17, -20, -15)
-          ..quadraticBezierTo(-19, 2, 0, 0),
-        accent,
-      );
-      c.drawPath(
-        Path()
-          ..moveTo(0, 0)
-          ..quadraticBezierTo(1, -19, 19, -20)
-          ..quadraticBezierTo(21, -2, 0, 0),
-        ink,
-      );
-      stroke(0, -1, 0, 15);
-      stroke(-12, 16, 12, 16);
-      glint(-13, 8, 5);
-    case Insignia.ticket:
-      c.rotate(-.32);
-      final ticket = Path()
-        ..fillType = PathFillType.evenOdd
-        ..addRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTRB(-21, -13, 21, 13),
-            const Radius.circular(3),
-          ),
-        );
-      c.drawPath(ticket, ink);
-      for (final x in [-21.0, 21.0]) {
-        dot(x, 0, 4, cut);
-      }
-      for (var y = -10.0; y < 12; y += 5) {
-        dot(9, y, 1, cut);
-      }
-      polygon([-9, -8, 3, 0, -9, 8], cut);
-    case Insignia.star:
-      c.drawPath(_star(5, 22, 11), ink);
-      polygon([0, -22, 0, 1, 10, -4], accent);
-      glint(15, -16, 5);
-    case Insignia.fox:
-      polygon([-21, -21, -6, -11, 6, -11, 21, -21, 17, 7, 0, 21, -17, 7]);
-      polygon([
-        -15,
-        -11,
-        -3,
-        2,
-        0,
-        9,
-        3,
-        2,
-        15,
-        -11,
-        9,
-        8,
-        0,
-        14,
-        -9,
-        8,
-      ], accent);
-      for (final s in [-1.0, 1.0]) {
-        polygon([15 * s, 0, 6 * s, 4, 4 * s, 8, 12 * s, 6], cut);
-      }
-      polygon([-4, 11, 4, 11, 0, 15], cut);
-    case Insignia.blossom:
-      for (var i = 0; i < 5; i++) {
-        c.drawPath(
-          Path()
-            ..moveTo(0, 0)
-            ..quadraticBezierTo(-14, -12, -4, -22)
-            ..lineTo(0, -18)
-            ..lineTo(4, -22)
-            ..quadraticBezierTo(14, -12, 0, 0),
-          ink,
-        );
-        c.rotate(2 * math.pi / 5);
-      }
-      dot(0, 0, 6, cut);
-      dot(0, 0, 3, accent);
-    case Insignia.crown:
-      polygon([-21, -11, -10, -3, 0, -17, 10, -3, 21, -11, 16, 10, -16, 10]);
-      stroke(-15, 15, 15, 15);
-      for (final x in [-20.0, 0.0, 20.0]) {
-        dot(x, x == 0 ? -18 : -12, 3, accent);
-      }
-      polygon([0, -6, 4, 1, 0, 7, -4, 1], cut);
-    case Insignia.dawn:
-      c.drawArc(
-        const Rect.fromLTRB(-13, -10, 13, 16),
-        math.pi,
-        math.pi,
-        true,
-        ink,
-      );
-      stroke(-20, 6, 20, 6);
-      stroke(-12, 12, 12, 12);
-      stroke(-5, 18, 5, 18);
-      for (var i = 0; i < 5; i++) {
-        final a = (i + 1) * math.pi / 6;
-        stroke(
-          17 * math.cos(a),
-          2 - 17 * math.sin(a),
-          22 * math.cos(a),
-          2 - 22 * math.sin(a),
-        );
-      }
-    case Insignia.moon:
-      c.drawPath(
-        Path.combine(
-          PathOperation.difference,
-          Path()..addOval(const Rect.fromLTRB(-20, -20, 20, 20)),
-          Path()..addOval(const Rect.fromLTRB(-6, -24, 26, 8)),
-        ),
-        ink,
-      );
-      glint(9, -8, 10);
-      glint(17, -17, 4);
-    case Insignia.compass:
-      ring(18);
-      c.rotate(.55);
-      polygon([0, -25, -7, 0, 0, 25, 7, 0]);
-      polygon([0, -25, 0, 25, 7, 0], accent);
-      dot(0, 0, 3, cut);
-    case Insignia.summit:
-      dot(11, -11, 8, accent);
-      polygon([-24, 14, -6, -17, 4, 0, 10, -6, 23, 14]);
-      polygon([-16, 10, -6, -6, 0, 5, -6, 2], cut);
-    case Insignia.planet:
-      c.rotate(-.43);
-      dot(0, 0, 15);
-      const oval = Rect.fromLTRB(-24, -6, 24, 6);
-      c.drawArc(oval, 0, math.pi, false, _pen(_night, 6));
-      c.drawArc(oval, -.95, 5.04, false, _pen(tint, 3));
-      glint(22, -10, 5);
-    case Insignia.cloud:
-      dot(-12, 3, 9);
-      dot(0, -3, 13);
-      dot(12, 4, 8);
-      stroke(-10, 10, 12, 10);
-      stroke(-7, 17, 4, 17);
-      glint(16, -13, 6);
-    case Insignia.lantern:
-      stroke(-8, -17, 8, -17);
-      stroke(-8, 14, 8, 14);
-      stroke(0, 14, 0, 21);
-      c.drawRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTRB(-15, -13, 15, 10),
-          const Radius.circular(9),
-        ),
-        ink,
-      );
-      c.drawPath(_star(4, 10, 3).shift(const Offset(0, -1)), cut);
-    case Insignia.twin:
-      for (final s in [-1.0, 1.0]) {
-        c.drawPath(_star(4, 14, 5).shift(Offset(10 * s, 6 * s)), ink);
-      }
-      glint(14, -14, 5);
-      glint(-14, 14, 5);
-    case Insignia.kite:
-      polygon([-22, -15, 23, -15, -5, 11, -5, 21, -11, 7], ink);
-      polygon([-11, 7, 23, -15, -5, 11, -5, 21], accent);
-      polygon([-20, -14, 9, -12, -12, 1], cut);
-    case Insignia.cup:
-      c.drawCircle(const Offset(13, 2), 7, line);
-      c.drawPath(
-        Path()
-          ..moveTo(-17, -5)
-          ..lineTo(14, -5)
-          ..quadraticBezierTo(14, 13, 0, 13)
-          ..quadraticBezierTo(-17, 13, -17, -5),
-        ink,
-      );
-      stroke(-14, 17, 14, 17);
-      stroke(-7, -11, -4, -17);
-      stroke(2, -11, 5, -17);
-    case Insignia.wave:
-      c.drawPath(
-        Path()
-          ..moveTo(-23, 11)
-          ..cubicTo(-4, 11, -12, -23, 13, -14)
-          ..lineTo(19, -6)
-          ..quadraticBezierTo(1, -13, 7, 4)
-          ..quadraticBezierTo(10, 14, 23, 7)
-          ..quadraticBezierTo(3, 25, -23, 11),
-        ink,
-      );
-      dot(16, 1, 3, accent);
-      dot(-14, -6, 2, accent);
-    case Insignia.reel:
-      dot(-2, -1, 18);
-      stroke(-2, 16, 20, 16);
-      for (var i = 0; i < 5; i++) {
-        final a = i * math.pi * .4;
-        dot(-2 + 10 * math.sin(a), -1 - 10 * math.cos(a), 4.2, cut);
-      }
-      dot(-2, -1, 2, cut);
-    case Insignia.diamond:
-      polygon([-22, -5, -12, -17, 12, -17, 22, -5, 0, 20]);
-      polygon([-17, -5, 17, -5, 0, 14], accent);
-      polygon([-7, -5, 7, -5, 0, 14], cut);
-      polygon([0, -16, 7, -8, -7, -8], accent);
-    case Insignia.comet:
-      c.drawPath(_star(5, 15, 7).shift(const Offset(-7, 6)), ink);
-      stroke(-6, -13, 0, -19);
-      stroke(4, -7, 17, -20);
-      stroke(11, -1, 20, -10);
-  }
-  c.restore();
-}
-
-/// Medal face, heraldic shield or winged trophy. Coordinates are shared by
-/// the collection, the profile widget and the exported raster cover.
+// Pin coordinates use a 128-unit artboard centered on the attachment point.
+// All motifs share an 80-unit drawing grid. No bitmap or font is required.
 void drawPrize(
   Canvas c,
   Offset center,
@@ -270,128 +47,167 @@ void drawPrize(
   Prize p, {
   bool locked = false,
 }) {
-  final tint = locked ? const Color(0xff8591ab) : Color(p.tint);
-  final light = locked ? const Color(0xffacbdd0) : _ivory;
-  final shadow = Color.lerp(tint, _night, .65)!;
-  final metal = Paint()
-    ..shader = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [light, tint, shadow, tint, light, tint],
-      stops: const [0, .24, .47, .69, .75, 1],
-    ).createShader(const Rect.fromLTRB(-45, -50, 45, 50));
+  if (diameter <= 0) return;
   c.save();
   c.translate(center.dx, center.dy);
   c.scale(diameter / 128);
-  if (p.kind == PrizeKind.medal) {
-    c.translate(0, -8);
+  final legendary = p == Prize.legend;
+  final tint = locked
+      ? const Color(0xff8194ae)
+      : legendary
+      ? const Color(0xff2de3b5)
+      : Color(p.tint);
+  final metal = locked
+      ? const [
+          Color(0xff62728c),
+          Color(0xff9cb1ca),
+          Color(0xff44506a),
+          Color(0xff8091ab),
+        ]
+      : p.kind == PrizeKind.emblem
+      ? [tint, Colors.white, Color.lerp(_night, tint, .65)!, tint]
+      : const [
+          Color(0xfff39c47),
+          Color(0xfffffcd4),
+          Color(0xffc3722e),
+          Color(0xffffe897),
+        ];
+  final brass = _fill(tint)
+    ..shader = ui.Gradient.linear(
+      const Offset(-28, -54),
+      const Offset(24, 54),
+      metal,
+      [0, .28, .69, 1],
+    );
+  final deep = Color.lerp(_night, tint, .38)!;
+  final shine = locked ? metal[1] : _ivory;
+  void mount(Path shape, Paint color, [double edge = 4]) {
+    c.drawPath(
+      shape.shift(const Offset(0, 3)),
+      _pen(const Color(0xff080e25), edge + 2),
+    );
+    c.drawPath(shape, _pen(_night, edge));
+    c.drawPath(shape, color);
+  }
+
+  final medal = p.kind == PrizeKind.medal;
+  final trophy = p.kind == PrizeKind.trophy;
+  if (medal) {
     for (final s in [-1.0, 1.0]) {
-      c.drawPath(
-        _poly([0, 26, 28 * s, 17, 38 * s, 60, 20 * s, 54, 9 * s, 68]),
-        _fill(shadow),
+      mount(
+        _poly([5 * s, 25, 29 * s, 20, 43 * s, 55, 26 * s, 51, 16 * s, 62]),
+        _fill(deep),
       );
       c.drawPath(
-        _poly([7 * s, 32, 20 * s, 22, 28 * s, 56, 20 * s, 54, 14 * s, 61]),
+        _poly([10 * s, 31, 23 * s, 26, 34 * s, 53, 26 * s, 51, 20 * s, 58]),
         _fill(tint),
       );
+      c.drawLine(Offset(22 * s, 36), Offset(28 * s, 50), _pen(shine, 2));
     }
-  } else if (p.kind == PrizeKind.trophy) {
+  }
+  if (trophy) {
     for (final s in [-1.0, 1.0]) {
-      for (var j = 0.0; j < 3; j++) {
-        final x = 64 - j * 5, y = -35 + j * 17;
+      c.save();
+      c.scale(s, 1);
+      if (legendary) {
+        mount(
+          _path('M21 -31 L42 -54 L42 -34 L57 -32 L55 18 L36 37 L36 19Z'),
+          _fill(deep),
+        );
         c.drawPath(
-          _poly([
-            s * 31,
-            y + 14,
-            x * s,
-            y,
-            (x - 9) * s,
-            y + 16,
-            s * 28,
-            y + 31,
-          ]),
-          metal,
+          _path('M31 -32 L40 -47 L38 -30Z M41 13 L52 11 L39 29Z'),
+          _fill(tint),
         );
       }
+      mount(
+        _path(
+          'M32 -30 Q49 -32 61 -44 Q60 -23 51 -17 L59 -20 Q56 -5 48 0 L55 -1 Q50 15 31 21Z',
+        ),
+        brass,
+      );
+      c.drawPath(
+        _path(
+          'M39 -20 L56 -33 L40 -13 M41 -4 L52 -12 L40 1 M38 9 L48 5 L38 15',
+        ),
+        _fill(deep),
+      );
+      c.restore();
     }
-    c.drawPath(
-      _poly([
-        -12,
-        31,
-        12,
-        31,
-        17,
-        48,
-        29,
-        50,
-        31,
-        57,
-        -31,
-        57,
-        -29,
-        50,
-        -17,
-        48,
-      ]),
-      metal,
+    mount(
+      _path('M-16 31 H16 L18 46 L30 50 L34 59 H-34 L-30 50 L-18 46Z'),
+      brass,
     );
-    c.translate(0, -6);
+    c.drawPath(_poly([-27, 51, 27, 51, 29, 56, -29, 56]), _fill(deep));
+    c.drawLine(
+      const Offset(-12, 53.5),
+      const Offset(12, 53.5),
+      _pen(shine, 1.8),
+    );
   }
-  final shape = switch (p.kind) {
-    PrizeKind.medal => Path()..addOval(const Rect.fromLTRB(-45, -45, 45, 45)),
-    PrizeKind.emblem => _poly([
-      0,
-      -55,
-      46,
-      -32,
-      41,
-      17,
-      27,
-      37,
-      0,
-      55,
-      -27,
-      37,
-      -41,
-      17,
-      -46,
-      -32,
-    ]),
-    PrizeKind.trophy => _star(12, 48, 41),
+  c.translate(0, medal || trophy ? -8 : -2);
+  final edge = switch (p.kind) {
+    PrizeKind.medal =>
+      Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: 49)),
+    PrizeKind.emblem => _path(
+      'M0 -55 L45 -35 L45 10 Q41 37 0 57 Q-41 37 -45 10 L-45 -35Z',
+    ),
+    PrizeKind.trophy => legendary ? _star(8, 55, 44) : _star(12, 53, 46),
   };
-  c.drawPath(shape.shift(const Offset(0, 4)), _pen(_night, 5));
-  c.drawPath(shape, metal);
+  mount(edge, brass);
   c.save();
-  c.scale(.88);
-  c.drawPath(shape, _fill(shadow));
-  c.drawPath(shape, _pen(light, 1.4));
-  c.restore();
-  c.drawCircle(
-    Offset.zero,
-    34,
-    Paint()
-      ..shader = RadialGradient(
-        center: const Alignment(-.3, -.7),
-        radius: .95,
-        colors: [shadow, _night],
-      ).createShader(const Rect.fromLTRB(-34, -34, 34, 34)),
+  c.scale(.928);
+  c.drawPath(edge, _fill(deep));
+  c.drawPath(edge, _pen(shine, 1.6));
+  c.scale(.938);
+  c.drawPath(
+    edge,
+    _fill(tint)
+      ..shader = ui.Gradient.radial(
+        const Offset(-12, -25),
+        70,
+        [
+          Color.lerp(_night, tint, .58)!,
+          _night,
+          Color.lerp(_night, tint, .26)!,
+        ],
+        [0, .74, 1],
+      ),
   );
-  c.drawCircle(Offset.zero, 34, _pen(tint, 2));
-  for (var n = 0; n < 24; n++) {
-    final a = n * math.pi / 12;
-    c.drawCircle(
-      Offset(30 * math.sin(a), 30 * math.cos(a)),
-      n % 6 == 0 ? 1.6 : .8,
-      _fill(tint),
-    );
+  c.drawPath(edge, _pen(trophy ? shine : tint, 1.7));
+  c.restore();
+  if (legendary) {
+    c.save();
+    for (var i = 0; i < 8; i++) {
+      c.drawPath(_star(4, 6, 3).shift(const Offset(0, -42)), _fill(shine));
+      c.drawCircle(const Offset(0, -42), 2.2, _fill(tint));
+      c.rotate(math.pi / 4);
+    }
+    c.restore();
+  } else if (medal || trophy) {
+    c.save();
+    for (var i = 0; i < 24; i++) {
+      c.drawCircle(
+        const Offset(0, -38.8),
+        i.isEven ? 1.25 : .75,
+        _fill(shine.withValues(alpha: .74)),
+      );
+      c.rotate(math.pi / 12);
+    }
+    c.restore();
+  } else {
+    c.drawPath(_poly([0, -50, 8, -44, 0, -39, -8, -44]), _fill(shine));
+    c.drawPath(_poly([0, 50, 7, 43, 0, 39, -7, 43]), _fill(tint));
   }
-  _symbol(c, p.symbol, light, tint);
+  c.save();
+  c.translate(-40, -40);
+  _Enamel(c, locked).draw(p.symbol);
+  c.restore();
   if (!locked) {
     c.drawPath(
-      _star(4, 10, 2.6).shift(const Offset(-32, -29)),
+      _star(4, 9, 2.8).shift(const Offset(-34, -31)),
       _fill(Colors.white),
     );
-    c.drawPath(_star(4, 6, 1.6).shift(const Offset(34, 22)), _fill(light));
+    c.drawPath(_star(4, 6, 1.8).shift(const Offset(33, 25)), _fill(_ivory));
   }
   c.restore();
 }

@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -15,7 +17,7 @@ final _output = Platform.environment['ERI_MEDAL_PREVIEWS'];
 
 MedalBook example() {
   final now = DateTime(2026, 12, 5, 19);
-  final book = MedalBook()..start(null, (_) async {}, now: now);
+  final book = MedalBook(clock: () => now)..start(null, (_) async {}, now: now);
   int ms = 0;
   final session = MedalPlayback(book, milliseconds: () => ms, now: () => now);
   for (var i = 1; i <= 14; i++) {
@@ -27,7 +29,14 @@ MedalBook example() {
     );
     for (var j = 0; j < 90; j++) {
       ms += 1000;
-      session.sample(id, j, 100, offline: i == 2, sharedRoom: i == 3);
+      session.sample(
+        id,
+        j,
+        100,
+        offline: i == 2,
+        sharedRoom: i == 3,
+        series: seriesStamp(package: 'demo', detail: 'series'),
+      );
     }
   }
   for (var d = 1; d < 10; d++) {
@@ -58,6 +67,134 @@ Future<void> preview(WidgetTester tester, String name) async {
   });
 }
 
+Future<Uint8List> render(
+  int w,
+  int h,
+  void Function(Canvas c) draw, {
+  bool png = false,
+}) async {
+  final recorder = ui.PictureRecorder();
+  draw(Canvas(recorder));
+  final picture = recorder.endRecording();
+  try {
+    final image = await picture.toImage(w, h);
+    try {
+      final data = await image.toByteData(
+        format: png ? ui.ImageByteFormat.png : ui.ImageByteFormat.rawRgba,
+      );
+      return Uint8List.sublistView(data!);
+    } finally {
+      image.dispose();
+    }
+  } finally {
+    picture.dispose();
+  }
+}
+
+Future<void> catalogSheet() async {
+  const width = 1680, height = 1140;
+  final png = await render(width, height, (c) {
+    c.drawPaint(
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset.zero,
+          const Offset(600, 1100),
+          const [Color(0xff191f3e), Color(0xff0b1124)],
+        ),
+    );
+    void label(
+      String title,
+      double x,
+      double y,
+      double size,
+      Color color, {
+      double? max,
+    }) {
+      final t = TextPainter(
+        text: TextSpan(
+          text: title,
+          style: TextStyle(
+            fontFamily: 'Gallery',
+            fontSize: size,
+            fontWeight: FontWeight.bold,
+            height: 1.12,
+            color: color,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        textAlign: TextAlign.center,
+      )..layout(maxWidth: max ?? width.toDouble());
+      t.paint(c, Offset(max == null ? x : x - t.width / 2, y));
+      t.dispose();
+    }
+
+    const cream = Color(0xffffdf99);
+    label('Eri   /   Mi vitrina', 48, 23, 36, Colors.white);
+    label('50  LOGROS', 1476, 34, 23, cream);
+    void section(PrizeKind kind, String title, int columns, double top) {
+      final items = Prize.values.where((p) => p.kind == kind).toList();
+      final step = 1600 / columns;
+      label('${items.length}   $title', 48, top, 19, cream);
+      c.drawLine(
+        Offset(220, top + 14),
+        Offset(1630, top + 14),
+        Paint()..color = Colors.white24,
+      );
+      for (var i = 0; i < items.length; i++) {
+        final x = 40 + (i % columns + .5) * step,
+            y = top + 100 + (i ~/ columns) * 174;
+        final p = items[i];
+        drawPrize(c, Offset(x, y), 130, p);
+        label(p.es, x, y + 67, 16, Colors.white, max: step - 6);
+      }
+    }
+
+    section(PrizeKind.medal, 'MEDALLAS', 10, 90);
+    section(PrizeKind.emblem, 'EMBLEMAS', 9, 491);
+    section(PrizeKind.trophy, 'TROFEOS', 12, 893);
+  }, png: true);
+  await File('$_output/Coleccion-50.png').writeAsBytes(png);
+
+  // Reusable profile artwork, exported only by an explicit preview run.
+  final pack = await Directory('$_output/Eri-50').create(recursive: true);
+  final folder = await Directory('${pack.path}/iconos').create();
+  final entries = <Map<String, Object>>[];
+  final guide = StringBuffer(
+    '# Eri · 50 logros\n\nCada icono tiene fondo transparente y mide 512 × 512 px. El nombre del archivo corresponde al identificador del logro.\n\n',
+  );
+  for (final p in Prize.values) {
+    final pixels = await render(
+      512,
+      512,
+      (c) => drawPrize(c, const Offset(256, 256), 480, p),
+      png: true,
+    );
+    await File('${folder.path}/${p.name}.png').writeAsBytes(pixels);
+    final kind = switch (p.kind) {
+      PrizeKind.medal => 'Medalla',
+      PrizeKind.trophy => 'Trofeo',
+      PrizeKind.emblem => 'Emblema',
+    };
+    guide.writeln(
+      '## $kind · ${p.es}\n\n![${p.es}](iconos/${p.name}.png)\n\n${p.hint(true)}\n',
+    );
+    entries.add({
+      'id': p.name,
+      'kind': p.kind.name,
+      'icon': 'iconos/${p.name}.png',
+      'tint': '#${(p.tint & 0xffffff).toRadixString(16).padLeft(6, '0')}',
+      'goal': p.goal,
+      'metric': p.metric.name,
+      'es': {'title': p.es, 'hint': p.hint(true)},
+      'en': {'title': p.en, 'hint': p.hint(false)},
+    });
+  }
+  await File(
+    '${pack.path}/logros.json',
+  ).writeAsString(const JsonEncoder.withIndent('  ').convert(entries));
+  await File('${pack.path}/Logros.md').writeAsString(guide.toString());
+}
+
 void main() {
   setUpAll(() async {
     if (_output == null) return;
@@ -71,6 +208,36 @@ void main() {
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
+
+  testWidgets(
+    'all fifty icons render distinctly in color and locked at 64 px',
+    (tester) async {
+      await tester.runAsync(() async {
+        for (final locked in [false, true]) {
+          final pictures = <String>{};
+          for (final p in Prize.values) {
+            final pixels = await render(
+              72,
+              72,
+              (c) => drawPrize(c, const Offset(36, 36), 64, p, locked: locked),
+            );
+            expect(
+              pixels[(36 * 72 + 36) * 4 + 3],
+              greaterThan(200),
+              reason: p.name,
+            );
+            expect(
+              pictures.add(sha256.convert(pixels).toString()),
+              true,
+              reason: p.name,
+            );
+          }
+        }
+        if (_output != null) await catalogSheet();
+      });
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'the library button opens the collection without a profile or a share action',
@@ -138,6 +305,44 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'pending filter shows closest first and lists missing time slots',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1040, 800);
+      addTearDown(tester.view.reset);
+      final book = MedalBook()
+        ..start({
+          'distinct': {
+            'dayparts': [1, 3, 4],
+          },
+        }, (_) async {});
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(fontFamily: _output == null ? null : 'Gallery'),
+          home: RepaintBoundary(
+            key: _surface,
+            child: MedalShowcase(book: book, es: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Trofeos'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pending-prizes')));
+      await tester.pumpAndSettle();
+      final sunbird = find.byKey(const ValueKey('prize-sunbird'));
+      expect(tester.getTopLeft(sunbird).dx, lessThan(50));
+      await preview(tester, 'Pendientes');
+      await tester.tap(sunbird);
+      await tester.pumpAndSettle();
+      expect(find.text('10–14 h'), findsOneWidget);
+      expect(find.text('Progreso  ·  3 / 4'), findsOneWidget);
+      expect(find.text('Colocar al centro'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('locked details, empty cover and English at large text size', (
     tester,
