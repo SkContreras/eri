@@ -77,7 +77,8 @@ permissions:
 
 concurrency:
   group: desktop-test-${{ github.ref }}
-  cancel-in-progress: false
+  # Superseded patch builds cannot publish and need not finish compiling.
+  cancel-in-progress: ${{ github.ref == 'refs/heads/release/0.1.28' }}
 
 env:
   CI: 'true'

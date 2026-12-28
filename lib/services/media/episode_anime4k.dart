@@ -367,6 +367,8 @@ class _Session {
       return;
     }
     _blockedDuringPlayback = true;
+    final cancelled = _cancelCapture;
+    if (cancelled != null && !cancelled.isCompleted) cancelled.complete(null);
     unawaited(_schedule());
   }
 
@@ -438,7 +440,8 @@ class _Session {
       if (_stopped) return;
       try {
         if (_blockedDuringPlayback) {
-          return _disable('compatibility mode activated', Anime4KNotice.vanguard);
+          await _disable('compatibility mode activated', Anime4KNotice.vanguard);
+          return;
         }
         if (enable != null) {
           _enabled = enable;
@@ -591,7 +594,7 @@ class _Session {
   }
 
   bool _stale(VideoParams params) =>
-      _stopped || native.state.videoParams != params;
+      _stopped || _blockedDuringPlayback || native.state.videoParams != params;
 
   VideoSize? _outputSize(VideoSize size, VideoParams params, EpisodeAnime4K level) {
     final display = displaySize();

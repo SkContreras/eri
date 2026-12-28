@@ -1693,6 +1693,25 @@ void main() {
     },
   );
 
+  test('compatibility change interrupts a pending sample before enabling AI', () async {
+    prepareSd();
+    final pending = player.pendingFrame = Completer<Uint8List?>();
+    final guard = ValueNotifier(false);
+    final control = Anime4KControl(blocked: () => guard.value, blockChanges: guard);
+    addTearDown(guard.dispose);
+    addTearDown(control.dispose);
+    final started = apply(EpisodeAnime4K.remaster, control: control);
+    await pumpEventQueue();
+    expect(player.readbacks, 1);
+    guard.value = true;
+    await started.timeout(const Duration(milliseconds: 500));
+    pending.complete(null);
+    await pumpEventQueue();
+    expect(control.reason, Anime4KNotice.vanguard);
+    expect(player.commands, isEmpty);
+    expect(video.sizes, isEmpty);
+  });
+
   test('compatibility change retires active AI without polling or restarting', () async {
     prepareSd();
     player.props['vf'] = '';
