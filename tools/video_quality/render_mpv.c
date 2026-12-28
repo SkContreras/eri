@@ -54,6 +54,8 @@ int main(int argc, char **argv) {
     option(mpv, "audio", "no");
     option(mpv, "sub", "no");
     option(mpv, "hwdec", "no");
+    // Force a texture upload on software Mesa, without mapped decoder buffers.
+    option(mpv, "vd-lavc-dr", "no");
     option(mpv, "pause", "no");
     option(mpv, "framedrop", "no");
     option(mpv, "load-scripts", "no");
@@ -67,7 +69,7 @@ int main(int argc, char **argv) {
         option(mpv, argv[i], eq + 1);
     }
     check(mpv_initialize(mpv) >= 0, "mpv_initialize");
-    mpv_request_log_messages(mpv, "info");
+    mpv_request_log_messages(mpv, getenv("ERI_GL_VERBOSE") ? "v" : "info");
     mpv_opengl_init_params gl = {.get_proc_address = get_proc};
     mpv_render_param init[] = {
         {MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_OPENGL},
