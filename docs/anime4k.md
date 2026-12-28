@@ -146,17 +146,20 @@ Para capturar la textura mediante la API de renderizado de libmpv, Linux requier
 
 ```sh
 cc -std=c11 -Wall -Wextra -Werror tools/video_quality/render_mpv.c -o /tmp/render_mpv $(pkg-config --cflags --libs mpv epoxy egl)
+LIBGL_ALWAYS_SOFTWARE=1 python3 tools/video_quality/check_signals.py /tmp/render_mpv
 LIBGL_ALWAYS_SOFTWARE=1 python3 scripts/video_benchmark.py --libmpv /tmp/render_mpv --ultra-sd --width 568 --height 320 --output resultados-libmpv
 ```
 
-En [esta ejecución con Arch Linux y Mesa por software](https://github.com/SkContreras/eri/actions/runs/52198388388), la entrada de 568 × 320 se obtuvo comprimiendo un patrón estático de 1916 × 1080. La prueba redondea a anchura par para las métricas en 4:2:0.
+La prueba de selectividad usa patrones sin pérdidas para comprobar que disminuyan los bloques y el ruido cromático sin borrar contornos fuertes. También verifica el nivel de negro, la identidad del color neutro y el efecto del antialiasing sobre diagonales, bordes axiales y trazos de un píxel.
+
+En una ejecución con Arch Linux, libmpv 0.42 y Mesa 26 por software, la entrada de 568 × 320 se obtuvo comprimiendo un patrón estático de 1916 × 1080. La prueba redondea a anchura par para las métricas en 4:2:0.
 
 | Cadena | VMAF ↑ | SSIM ↑ | CAMBI ↓ |
 | --- | ---: | ---: | ---: |
 | Sin filtros | 47,96 | 0,965002 | 0,207 |
-| Una CNN | 62,47 | 0,968740 | 0,135 |
-| Ultra SD | 66,69 | 0,968206 | 0,216 |
-| Ultra SD con reducción de ruido | 68,62 | 0,969032 | 0,430 |
+| Una CNN | 62,28 | 0,968693 | 0,135 |
+| Ultra SD | 66,51 | 0,968166 | 0,217 |
+| Ultra SD con reducción de ruido | 68,04 | 0,968965 | 0,431 |
 
 En este patrón la segunda CNN mejoró VMAF, con una pequeña pérdida de SSIM y un aumento del indicador de bandas. Para valorar el resultado en un episodio real conviene comparar fondos, letras pequeñas, líneas finas y escenas con movimiento. La prueba no mide los FPS de una GPU física.
 

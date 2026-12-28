@@ -75,6 +75,7 @@ jobs:
       - name: Renderizar 320p a 1080p en la API de libmpv que usa Flutter
         run: |
           cc -std=c11 -Wall -Wextra -Werror tools/video_quality/render_mpv.c -o /tmp/render_mpv $(pkg-config --cflags --libs mpv epoxy egl)
+          python3 tools/video_quality/check_signals.py /tmp/render_mpv
           python3 scripts/video_benchmark.py --libmpv /tmp/render_mpv --ultra-sd --width 568 --height 320 --output video-results/ultra-sd-libmpv
       - uses: actions/upload-artifact@v7
         if: always()

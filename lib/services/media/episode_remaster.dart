@@ -41,6 +41,7 @@ enum RemasterFailure implements Exception {
 typedef _Media = ({
   VideoSize size,
   double duration,
+  double? videoDuration,
   int audio,
   int subs,
   String matrix,
@@ -170,6 +171,21 @@ class EpisodeRemaster {
     file.absolute.path,
   ];
 
+  // MP4 reports seconds. FFmpeg's Matroska muxer records a per-stream
+  // DURATION tag. A longer audio or subtitle track can mask truncated video.
+  static double? _seconds(Object? value) {
+    if (value is! String) return null;
+    final parts = value.split(':');
+    if (parts.length != 1 && parts.length != 3) return null;
+    var total = 0.0;
+    for (final part in parts) {
+      final n = double.tryParse(part);
+      if (n == null || !n.isFinite || n < 0) return null;
+      total = total * 60 + n;
+    }
+    return total.isFinite ? total : null;
+  }
+
   Future<_Media> _probe(
     String exe,
     Directory work,
@@ -182,8 +198,8 @@ class EpisodeRemaster {
         '-v',
         'error',
         '-show_entries',
-        'stream=codec_type,width,height,pix_fmt,color_transfer,color_range,color_space,sample_aspect_ratio:'
-            'stream_side_data=rotation:format=duration',
+        'stream=codec_type,width,height,duration,color_transfer,color_range,color_space,sample_aspect_ratio:'
+            'stream_tags=DURATION:stream_side_data=rotation:format=duration',
         '-of',
         'json',
         ..._input(file, format),
@@ -198,15 +214,18 @@ class EpisodeRemaster {
       (s) => s['codec_type'] == 'video',
       orElse: () => throw RemasterFailure.source,
     );
-    final width = video['width'] as int, height = video['height'] as int;
-    final duration = double.tryParse('${data['format']?['duration']}') ?? 0;
+    final width = video['width'], height = video['height'];
+    if (width is! int || height is! int) throw RemasterFailure.source;
+    final duration = _seconds(data['format']?['duration']) ?? 0;
+    final videoDuration =
+        _seconds(video['duration']) ?? _seconds(video['tags']?['DURATION']);
     final sideData = (video['side_data_list'] as List<dynamic>?) ?? const [];
     if (width <= 0 ||
         height <= 0 ||
         width > 1920 ||
         height > 1080 ||
         duration <= 0 ||
-        !duration.isFinite ||
+        videoDuration == 0 ||
         const {'smpte2084', 'arib-std-b67'}.contains(video['color_transfer']) ||
         const {'bt2020nc', 'bt2020c'}.contains(video['color_space']) ||
         !const {
@@ -221,6 +240,7 @@ class EpisodeRemaster {
     return (
       size: (width: width, height: height),
       duration: duration,
+      videoDuration: videoDuration,
       audio: streams.where((s) => s['codec_type'] == 'audio').length,
       subs: streams.where((s) => s['codec_type'] == 'subtitle').length,
       matrix: switch (video['color_space']) {
@@ -463,7 +483,10 @@ class EpisodeRemaster {
       try {
         await child.stdin.addStream(model.stdout);
         await child.stdin.close();
-      } on IOException {
+      } catch (error) {
+        // Cancellation or an early encoder exit can close the sink while
+        // VSPipe is sending a frame. Drain both processes before cleanup.
+        if (error is! IOException && error is! StateError) rethrow;
         model.kill(ProcessSignal.sigkill);
         child.kill(ProcessSignal.sigkill);
       }
@@ -556,8 +579,12 @@ class EpisodeRemaster {
         output,
       );
       final verified = await _probe(ffprobe, work, output, 'matroska');
+      final expectedTime = source.videoDuration ?? source.duration;
+      final actualTime = verified.videoDuration ?? verified.duration;
+      final tolerance = (expectedTime * .03).clamp(.12, 1.0);
       if (verified.size != size ||
           (source.duration - verified.duration).abs() > 1.0 ||
+          (expectedTime - actualTime).abs() > tolerance ||
           verified.audio != source.audio + (local.audio == null ? 0 : 1) ||
           verified.subs != source.subs + local.subtitles.length) {
         throw RemasterFailure.encode;

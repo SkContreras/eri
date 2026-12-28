@@ -207,7 +207,7 @@ void main() {
       },
     );
 
-    test('a local HLS rendition retains its original audio and aspect', () async {
+    Future<void> localHls() async {
       await encode([
         '-i',
         original.path,
@@ -234,11 +234,46 @@ void main() {
             '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXTINF:0.333,\nseg-00000.ts\n#EXT-X-ENDLIST\n',
           );
       local = LocalDownload(playlist, {});
-      final saved = await run(
-        EpisodeRemaster(engine: RemasterEngine.cpu, temporal: false),
-      );
-      expect(await tracks(saved), ['h264', 'aac']);
-    });
+    }
+
+    test(
+      'a local HLS rendition retains its original audio and aspect',
+      () async {
+        await localHls();
+        final saved = await run(
+          EpisodeRemaster(engine: RemasterEngine.cpu, temporal: false),
+        );
+        expect(await tracks(saved), ['h264', 'aac']);
+      },
+    );
+
+    test(
+      'NCNN reads a managed local HLS playlist and preserves embedded audio',
+      () async {
+        await localHls();
+        final saved = await run(
+          EpisodeRemaster(engine: RemasterEngine.animeVideoV3, temporal: false),
+        );
+        expect(await tracks(saved), ['h264', 'aac']);
+        expect(await library.list().length, 3);
+      },
+      timeout: const Timeout(Duration(minutes: 3)),
+      skip: Platform.environment['ERI_TEST_NCNN_EXPORT'] != '1',
+    );
+
+    test(
+      'NCNN cancellation stops both processes without publishing a partial file',
+      () async {
+        final job = EpisodeRemaster(engine: RemasterEngine.animeVideoV3);
+        job.progress.addListener(job.cancel);
+        await expectLater(run(job), throwsA(RemasterFailure.cancelled));
+        expect(await root.list().length, 1);
+        expect(await library.list().length, 1);
+        expect(await original.exists(), isTrue);
+      },
+      timeout: const Timeout(Duration(minutes: 3)),
+      skip: Platform.environment['ERI_TEST_NCNN_EXPORT'] != '1',
+    );
 
     test(
       'Ultra SD runs the packaged shaders in a Vulkan libplacebo export',
