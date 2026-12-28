@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'assets/anime4k/**'
+      - 'assets/anime4k/*.glsl'
       - 'scripts/video_benchmark.py'
       - 'scripts/video_probe.lua'
       - 'tools/video_quality/**'

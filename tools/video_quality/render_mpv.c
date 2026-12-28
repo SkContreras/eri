@@ -54,8 +54,10 @@ int main(int argc, char **argv) {
     option(mpv, "audio", "no");
     option(mpv, "sub", "no");
     option(mpv, "hwdec", "no");
-    option(mpv, "pause", "yes");
-    option(mpv, "keep-open", "yes");
+    option(mpv, "pause", "no");
+    option(mpv, "framedrop", "no");
+    option(mpv, "load-scripts", "no");
+    option(mpv, "osc", "no");
     option(mpv, "osd-level", "0");
     option(mpv, "gpu-sw", "yes");
     for (int i = 5; i < argc; ++i) {
@@ -65,7 +67,7 @@ int main(int argc, char **argv) {
         option(mpv, argv[i], eq + 1);
     }
     check(mpv_initialize(mpv) >= 0, "mpv_initialize");
-    mpv_request_log_messages(mpv, "warn");
+    mpv_request_log_messages(mpv, "info");
     mpv_opengl_init_params gl = {.get_proc_address = get_proc};
     mpv_render_param init[] = {
         {MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_OPENGL},
@@ -91,8 +93,10 @@ int main(int argc, char **argv) {
     mpv_opengl_fbo fbo = {.fbo = (int)framebuffer, .w = w, .h = h, .internal_format = GL_RGBA8};
     mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &fbo}, {0, NULL}};
     time_t deadline = time(NULL) + 45;
-    int ready = 0, frame = 0;
-    while (!ready || !frame) {
+    // The benchmark uses a repeated still. The first notification can
+    // describe a redraw of the blank startup texture on mpv 0.40.
+    int ready = 0, frames = 0;
+    while (!ready || frames < 3) {
         check(time(NULL) < deadline, "first video frame timeout");
         mpv_event *event = mpv_wait_event(mpv, 0.02);
         if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
@@ -106,13 +110,13 @@ int main(int argc, char **argv) {
             mpv_render_frame_info info = {0};
             mpv_render_param next = {MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info};
             check(mpv_render_context_get_info(render, next) == 0, "get frame info");
-            if (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) frame = 1;
+            if (ready && (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) &&
+                !(info.flags & (MPV_RENDER_FRAME_INFO_REDRAW | MPV_RENDER_FRAME_INFO_REPEAT))) {
+                frames++;
+            }
             check(mpv_render_context_render(render, params) == 0, "render frame");
         }
     }
-    // A playback-restart event and the first texture update are delivered
-    // independently. Redraw the paused frame only after observing both.
-    check(mpv_render_context_render(render, params) == 0, "redraw paused frame");
     glFinish();
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glReadBuffer(GL_COLOR_ATTACHMENT0);
