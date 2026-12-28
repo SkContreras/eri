@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_i18n/flutter_i18n.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/router/router.dart' show rootNavigatorKey;
 import 'package:jiruhub/views/pages/search/discover_poster.dart';
 import 'package:jiruhub/views/pages/search/unified_catalog.dart';
 
@@ -11,6 +14,43 @@ void main() {
   final toolbar = find.byKey(const ValueKey('discover-toolbar'));
   final preferences = find.byKey(const ValueKey('discover-preferences-panel'));
   final filters = find.byKey(const ValueKey('discover-filters-panel'));
+
+  testWidgets('Spanish actions share one row with both desktop rail widths', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final ctl = TextEditingController();
+    addTearDown(ctl.dispose);
+    final app = MaterialApp(
+      navigatorKey: rootNavigatorKey, locale: const Locale('es'),
+      supportedLocales: const [Locale('es')],
+      localizationsDelegates: [
+        FlutterI18nDelegate(translationLoader: FileTranslationLoader(
+          basePath: 'assets/i18n', fallbackFile: 'en', forcedLocale: const Locale('es'))),
+        ...GlobalMaterialLocalizations.delegates,
+      ],
+      home: Scaffold(body: MediaQuery(
+        // Ahem's uniform square glyphs are wider than Segoe UI.
+        data: const MediaQueryData(textScaler: TextScaler.linear(.84)),
+        child: UnifiedCatalog(
+          sources: [result('A', [ExtensionListItem(title:'Fixture',url:'/a')])],
+          query: '', type: null, controller: ctl, onSearch: (_) {},
+          onType: (_) {}, onMore: () {}, onSource: (_) {}, onMetadataChanged: (_) {},
+        ),
+      )),
+    );
+    for (final rail in [204.0, 72.0]) {
+      tester.view.physicalSize = Size(1266 - rail, 713);
+      await tester.pumpWidget(app);
+      await tester.pumpAndSettle();
+      final y = tester.getCenter(find.text('Todo')).dy;
+      for (final action in ['Agregar fuente', 'Filtro', 'Por fuente']) {
+        expect(tester.getCenter(find.text(action)).dy, closeTo(y, 1));
+      }
+      expect(tester.getSize(toolbar).height, lessThan(110));
+      expect(tester.takeException(), isNull);
+    }
+  });
 
   for (final width in [1648.0, 390.0]) {
     testWidgets('compact toolbar and opt-in preferences at width $width', (tester) async {

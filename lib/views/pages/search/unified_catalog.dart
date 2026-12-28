@@ -435,12 +435,14 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         _search(scheme),
       ],
       const SizedBox(height: 10),
-      if (desktop)
-        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          Expanded(flex: 5, child: types), const SizedBox(width: 12),
-          Flexible(flex: 3, child: Align(alignment: Alignment.centerRight, child: actions)),
-        ])
-      else ...[types, const SizedBox(height: 8), actions],
+      // Let each group take its natural width before wrapping either group.
+      // The extra "collapse all" action also fits when the rail is expanded.
+      SizedBox(width: double.infinity, child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12, runSpacing: 8,
+        children: [types, actions],
+      )),
     ]);
   }
 

@@ -27,7 +27,7 @@ abstract final class DiscoverGlassTheme {
 
   static const panelGradient = LinearGradient(
     begin: Alignment.topLeft, end: Alignment.bottomRight,
-    colors: [Color(0xB331254D), Color(0xDB15192D), Color(0xBA103342)],
+    colors: [Color(0x177F7886), Color(0x660D0C16), Color(0x41151220)],
     stops: [0, .53, 1],
   );
   static final panelShadow = BoxDecoration(
@@ -40,12 +40,12 @@ abstract final class DiscoverGlassTheme {
 
   static ShapeDecoration pill(bool selected, {ColorScheme? scheme}) => ShapeDecoration(
     shape: StadiumBorder(side: BorderSide(
-      color: selected ? const Color(0xDCF0E7FF) : const Color(0x668F95BA))),
+      color: selected ? const Color(0xDCF0E7FF) : const Color(0x44FFFFFF))),
     gradient: selected
       ? LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight,
           colors: [scheme?.primary ?? cyan, scheme?.secondary ?? pink])
       : const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-          colors: [Color(0x773B3457), Color(0x99202B40)]),
+          colors: [Color(0x66262432), Color(0x800F0E18)]),
   );
 
   static BoxDecoration pillHalo(bool selected, {bool shadows = true, ColorScheme? scheme}) => BoxDecoration(
@@ -59,7 +59,7 @@ abstract final class DiscoverGlassTheme {
   static final searchSurface = BoxDecoration(
     borderRadius: BorderRadius.circular(pillRadius),
     gradient: const LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight,
-      colors: [Color(0x80382B4B), Color(0x90203045), Color(0x70244657)]),
+      colors: [Color(0x562E2939), Color(0x730E0D17), Color(0x4D272330)]),
   );
 
   static OutlineInputBorder searchBorder({bool focused = false, Color focusColor = cyan}) => OutlineInputBorder(
@@ -168,7 +168,7 @@ class DiscoverGlassRim extends CustomPainter {
 }
 
 /// Viewport-sized ambient lighting, independent from scrolling content.
-/// A few gradients and two reflection bands, no blur or continuous animation.
+/// The shell supplies the pattern, including the user's plain option.
 class DiscoverAmbientPainter extends CustomPainter {
   const DiscoverAmbientPainter(this.light, {this.full = true});
   final DiscoverLight light;
@@ -186,26 +186,9 @@ class DiscoverAmbientPainter extends CustomPainter {
         stops: const [0, .42, 1],
       ).createShader(rect));
     }
-    glow(light.accent, const Alignment(-.85, -1.05), 1.05, .32);
-    glow(light.alternate, const Alignment(1.04, .72), 1.10, .29);
+    glow(light.accent, const Alignment(-.85, -1.05), 1.05, .14);
+    glow(light.alternate, const Alignment(1.04, .72), 1.10, .12);
     if (full) glow(light.accent, const Alignment(.58, 1.24), .75, .13);
-
-    void streak(double x, double width, Color color, double alpha) {
-      final path = Path()
-        ..moveTo(size.width * x, 0)
-        ..lineTo(size.width * (x + width), 0)
-        ..lineTo(size.width * (x + width) - size.height * .55, size.height)
-        ..lineTo(size.width * x - size.height * .55, size.height)
-        ..close();
-      canvas.drawPath(path, Paint()..shader = LinearGradient(
-        begin: Alignment.topCenter, end: Alignment.bottomCenter,
-        colors: [color.withValues(alpha: alpha), color.withValues(alpha: 0)],
-      ).createShader(rect));
-    }
-    if (full) {
-      streak(.46, .075, light.accent, .09);
-      streak(.65, .035, light.alternate, .065);
-    }
   }
 
   @override
@@ -227,7 +210,8 @@ class DiscoverGlassPanel extends StatelessWidget {
   final Widget child;
   final ValueListenable<DiscoverLight>? ambient;
 
-  Widget _paint(DiscoverLight light, Widget content, DiscoverEffects effects, bool active) => CustomPaint(
+  Widget _paint(DiscoverLight light, Widget content, DiscoverEffects effects, bool active,
+      BoxDecoration glass) => CustomPaint(
     foregroundPainter: DiscoverGlassRim(
       radius: DiscoverGlassTheme.panelRadius, accent: light.accent,
       alternate: light.alternate, panel: true,
@@ -239,7 +223,7 @@ class DiscoverGlassPanel extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(DiscoverGlassTheme.panelRadius),
           child: DecoratedBox(
-            decoration: const BoxDecoration(gradient: DiscoverGlassTheme.panelGradient),
+            decoration: glass,
             child: effects.dynamicLighting && active
                 ? CustomPaint(painter: DiscoverAmbientPainter(light, full: effects.fullLighting))
                 : const SizedBox.expand(),
@@ -262,6 +246,10 @@ class DiscoverGlassPanel extends StatelessWidget {
     final animate = active && (scope?.animations ?? true) &&
         !MediaQuery.disableAnimationsOf(context) && TickerMode.valuesOf(context).enabled;
     final scheme = Theme.of(context).colorScheme;
+    // White labels need a dark base when the mobile scaffold is light.
+    final glass = scheme.brightness == Brightness.light
+        ? const BoxDecoration(color: Color(0xff151525))
+        : const BoxDecoration(gradient: DiscoverGlassTheme.panelGradient);
     final home = scheme.brightness == Brightness.dark
         ? (accent: scheme.primary, alternate: scheme.secondary)
         : DiscoverArtworkColors.fallback;
@@ -274,7 +262,7 @@ class DiscoverGlassPanel extends StatelessWidget {
       : const BoxDecoration();
     return DecoratedBox(
       decoration: decoration,
-      child: controller == null ? _paint(home, content, effects, active) :
+      child: controller == null ? _paint(home, content, effects, active, glass) :
           ValueListenableBuilder<DiscoverLight>(
             valueListenable: controller, child: content,
             builder: (context, light, content) => TweenAnimationBuilder<DiscoverLight>(
@@ -282,7 +270,7 @@ class DiscoverGlassPanel extends StatelessWidget {
               duration: animate ? effects.ambientDuration : Duration.zero,
               curve: Curves.easeOutCubic, child: content,
               builder: (context, color, content) => _paint(
-                animate ? color : visibleLight(light), content!, effects, active),
+                animate ? color : visibleLight(light), content!, effects, active, glass),
             ),
           ),
     );
