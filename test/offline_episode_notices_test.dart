@@ -5,16 +5,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/views/pages/downloads_page.dart';
 
 void main() {
-  testWidgets('offline notices stay on the desktop episode route', (tester) async {
+  testWidgets('offline notices stay on the desktop episode route', (
+    tester,
+  ) async {
     final notices = OfflineEpisodeNotices();
     notices.show('Too early');
-    await tester.pumpWidget(fluent.FluentApp(
-      localizationsDelegates: const [GlobalMaterialLocalizations.delegate],
-      home: Builder(builder: (context) {
-        expect(ScaffoldMessenger.maybeOf(context), isNull);
-        return notices.wrap(const Scaffold(body: Text('Episode')));
-      }),
-    ));
+    await tester.pumpWidget(
+      fluent.FluentApp(
+        localizationsDelegates: const [GlobalMaterialLocalizations.delegate],
+        home: Builder(
+          builder: (context) {
+            expect(ScaffoldMessenger.maybeOf(context), isNull);
+            return notices.wrap(const Scaffold(body: Text('Episode')));
+          },
+        ),
+      ),
+    );
     notices.show('Restore only');
     await tester.pumpAndSettle();
     expect(find.text('Restore only'), findsOneWidget);
