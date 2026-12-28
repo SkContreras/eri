@@ -2,6 +2,8 @@ import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/edition.dart';
 import 'appearance_settings.dart';
+import 'restoration_dialog.dart';
+import 'package:jiruhub/services/media/restoration_settings.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/views/widgets/settings/download_storage_summary.dart';
 import 'package:jiruhub/controllers/tracking_page_controller.dart';
@@ -709,10 +711,10 @@ class _SettingsPageState extends State<SettingsPage> {
             buildSubtitle: () => _t(
               'Al abrir un episodio, Eri mejora los contornos y degradados con la GPU. '
               'Adapta el escalado al espacio del vídeo y reduce la carga si pierde fluidez. '
-              'Ultra requiere más potencia.',
+              'Ultra SD llega a 4× en vídeos de hasta 480p. Usa el botón Comparar para ver el original.',
               'When opening an episode, Eri improves lines and gradients with the GPU. '
               'Scaling follows the video area and quality adapts to keep playback smooth. '
-              'Ultra needs a faster GPU.',
+              'Ultra SD reaches 4× for sources up to 480p. Use Compare to see the original.',
             ),
             itemNameValue: {
               _t('Desactivado', 'Off'): EpisodeAnime4K.off.name,
@@ -720,11 +722,39 @@ class _SettingsPageState extends State<SettingsPage> {
               _t('Equilibrado · hasta 2×', 'Balanced · up to 2×'): EpisodeAnime4K.balanced.name,
               _t('Alta calidad · hasta 2×', 'High quality · up to 2×'): EpisodeAnime4K.high.name,
               _t('Ultra · hasta 2×', 'Ultra · up to 2×'): EpisodeAnime4K.ultra.name,
+              _t('Ultra SD · hasta 4×', 'Ultra SD · up to 4×'): EpisodeAnime4K.ultraSd.name,
+              _t('Anime clásico · hasta 576p', 'Classic anime · up to 576p'): EpisodeAnime4K.classic.name,
+              if (!isStoreEdition)
+                _t('Remaster IA · hasta 720p', 'AI remaster · up to 720p'): EpisodeAnime4K.remaster.name,
+              _t('Personalizado', 'Custom'): EpisodeAnime4K.custom.name,
             },
             buildGroupValue: () => EpisodeAnime4K.fromSetting(
               JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
             ).name,
             applyValue: (value) => JiruHubStorage.setSetting(SettingKey.episodeAnime4K, value),
+          ),
+        if (Platform.isLinux || Platform.isWindows)
+          SettingsTile(
+            key: const ValueKey('settings-episode-restoration'),
+            title: _t('Restauración de vídeo', 'Video restoration'),
+            buildSubtitle: () => _t(
+              'Configura el perfil Personalizado, el color y los filtros de limpieza.',
+              'Configure the Custom profile, color and cleanup filters.',
+            ),
+            onTap: () async {
+              final settings = await showDialog<RestorationSettings>(
+                context: context,
+                builder: (context) => RestorationDialog(
+                  spanish: _spanish,
+                  initial: RestorationSettings.fromSetting(
+                    JiruHubStorage.getSetting(SettingKey.episodeRestoration),
+                  ),
+                ),
+              );
+              if (settings != null && mounted) {
+                await JiruHubStorage.setSetting(SettingKey.episodeRestoration, settings.toMap());
+              }
+            },
           ),
         if (Platform.isLinux || Platform.isWindows)
           SettingsRadiosTile<String>(

@@ -101,7 +101,8 @@ class DesktopPackageTest(unittest.TestCase):
         self.body.update(shaders)
         self.write()
         self.unpack()
-        for path in ('assets/anime4k/extra.glsl', 'assets/Anime4K_Restore_CNN_M.glsl'):
+        for path in ('assets/anime4k/extra.glsl', 'assets/anime4k/Remaster.vpy',
+                     'assets/Anime4K_Restore_CNN_M.glsl'):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 member = zipfile.ZipInfo('data/flutter_assets/' + path)
                 member.file_size = 128
