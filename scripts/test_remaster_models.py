@@ -49,6 +49,16 @@ def main():
             pts = [float(f['best_effort_timestamp_time']) for f in probe['frames']]
             assert all(abs(t - i * 1001 / 24000) < .0011 for i, t in enumerate(pts)), pts
             print(name, scale, 'export passed', flush=True)
+            # Both models must also handle a non-square 320p source wider
+            # than one NCNN tile, with real overlap and a partial last tile.
+            runpy.run_path(str(SCRIPT), init_globals={
+                'video_in': original.resize.Bicubic(568, 320),
+                'user_data': f'{name}-4-170m-limited'})
+            with vs.get_output(0).clip.get_frame(0) as frame:
+                assert (frame.width, frame.height) == (2272, 1280)
+                assert max(bytes(frame[0])) - min(bytes(frame[0])) > 80
+            vs.clear_output(0)
+            print(name, '320p tiled 4x passed', flush=True)
 
 
 if __name__ == '__main__':

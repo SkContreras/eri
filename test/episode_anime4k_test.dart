@@ -1062,6 +1062,61 @@ void main() {
     },
   );
 
+  test('HLS remeasures after switching dimensions and returning from HDR', () async {
+    prepareSd();
+    final pixels = Uint8List(568 * 320 * 4);
+    for (var i = 0; i < 568 * 320; i++) {
+      final y = 14 + (i ~/ 568) * 2 ~/ 3 + (i % 568 ~/ 8 % 2) * 8;
+      pixels.fillRange(i * 4, i * 4 + 3, y);
+    }
+    player.frame = pixels;
+    await apply(EpisodeAnime4K.ultraSd);
+    expect(player.shaders, contains('Upscale_Denoise_CNN_x2_M.glsl'));
+    expect(player.readbacks, 1);
+    player.frame = null;
+    const nextSd = VideoParams(dw: 640, dh: 360);
+    final resized = video.changes.stream.firstWhere((r) => r.$1 != null);
+    player.data.change(nextSd);
+    expect(await resized.timeout(const Duration(seconds: 3)), (1920, 1080));
+    expect(player.readbacks, 2);
+    expect(player.shaders, isNot(contains('Upscale_Denoise')));
+    final reset = video.changes.stream.first;
+    player.data.change(const VideoParams(dw: 640, dh: 360, gamma: 'pq'));
+    expect(await reset.timeout(const Duration(seconds: 3)), (null, null));
+    final sdr = video.changes.stream.first;
+    player.data.change(nextSd);
+    expect(await sdr.timeout(const Duration(seconds: 3)), (1920, 1080));
+    await sample(2, 0);
+    expect(player.readbacks, 3);
+  });
+
+  test('late frame rate metadata enables SD restoration without a resize', () async {
+    prepareSd();
+    player.props.remove('container-fps');
+    await apply(EpisodeAnime4K.ultraSd);
+    expect(player.readbacks, 0);
+    expect(video.sizes, [(1136, 640)]);
+    final next = video.changes.stream.firstWhere((r) => r.$1 != null);
+    player.props['container-fps'] = '24';
+    await sample(2, 0);
+    expect(await next.timeout(const Duration(seconds: 3)), (1917, 1080));
+    expect(player.readbacks, 1);
+    await sample(4, 0);
+    expect(player.readbacks, 1);
+  });
+
+  test('custom native-size playback stays native at higher frame rates', () async {
+    prepareSd();
+    player.props['container-fps'] = '60';
+    await apply(
+      EpisodeAnime4K.custom,
+      settings: RestorationSettings.fromSetting({'maxScale': 1}),
+    );
+    expect(video.sizes, isEmpty);
+    expect(player.shaders, isNot(contains('Upscale_')));
+    expect(notices, isNot(contains(Anime4KNotice.restoreOnly)));
+  });
+
   test('exactly 2.4x keeps the 2x limit and never runs a second CNN', () async {
     prepareSd();
     display = const Size(1364, 768);
@@ -1096,9 +1151,11 @@ void main() {
       player.props['vo-passes'] = '{"fresh":[{"avg":34000000}]}';
       await apply(EpisodeAnime4K.ultraSd, viewport: view);
       expect(view.comparison.value?.effect, 'Anime4K 4×');
-      for (final n in [2, 4, 6]) {
-        await sample(n, 0);
-      }
+      await sample(2, 1);
+      expect(view.comparison.value?.renderMs, closeTo(34, .001));
+      expect(view.comparison.value?.dropped, 1);
+      await sample(4, 1);
+      await sample(6, 1);
       await qualityReduced.future.timeout(const Duration(seconds: 3));
       expect(video.sizes.last, (1136, 640));
       expect(player.shaders, isNot(contains('Upscale_CNN_x2_S.glsl')));

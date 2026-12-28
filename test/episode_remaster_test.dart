@@ -268,24 +268,53 @@ void main() {
           final job = EpisodeRemaster(engine: engine);
           final saved = await run(job);
           expect(await tracks(saved), ['h264', 'aac']);
-          final pts = await Process.run(probe!, [
-            '-v',
-            'error',
-            '-select_streams',
-            'v:0',
-            '-show_entries',
-            'frame=best_effort_timestamp_time',
-            '-of',
-            'json',
-            saved.path,
+          // Muxers may retain a negative AAC priming packet or shift the
+          // timeline by 1024/48000 s. Compare against the same muxer without
+          // inference, including the audio packets and their relative offset.
+          final reference = File(p.join(root.path, 'reference.mkv'));
+          await encode([
+            '-i',
+            original.path,
+            '-i',
+            audio.path,
+            '-map',
+            '0:v:0',
+            '-map',
+            '1:a:0',
+            '-c',
+            'copy',
+            reference.path,
           ]);
-          expect(pts.exitCode, 0);
-          final frames =
-              jsonDecode(pts.stdout as String)['frames'] as List<dynamic>;
+          Future<List<double>> timeline(File file, String stream) async {
+            final pts = await Process.run(probe!, [
+              '-v',
+              'error',
+              '-select_streams',
+              stream,
+              '-show_entries',
+              'packet=pts_time',
+              '-of',
+              'json',
+              file.path,
+            ]);
+            expect(pts.exitCode, 0);
+            final packets =
+                jsonDecode(pts.stdout as String)['packets'] as List<dynamic>;
+            return [for (final p in packets) double.parse(p['pts_time'])]
+              ..sort();
+          }
+
+          final frames = await timeline(saved, 'v:0');
+          final expected = await timeline(reference, 'v:0');
           expect(frames, hasLength(8));
-          for (final (index, frame) in frames.indexed) {
-            final time = double.parse(frame['best_effort_timestamp_time']);
-            expect(time, closeTo(index / 24, .002));
+          expect(expected, hasLength(8));
+          expect(
+            await timeline(saved, 'a:0'),
+            await timeline(reference, 'a:0'),
+          );
+          for (final (index, time) in frames.indexed) {
+            expect(time, closeTo(expected[index], .002));
+            expect(time - frames.first, closeTo(index / 24, .002));
           }
           expect(job.progress.value, 1);
           expect(await library.list().length, 2);

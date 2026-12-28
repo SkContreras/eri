@@ -11,6 +11,9 @@ def weights():
         if not Path(custom).is_absolute():
             raise ValueError('SAMEERI_REMASTER_MODELS must be an absolute path')
         return Path(custom)
+    local = Path.home() / '.sameeri' / 'models'
+    if local.is_dir():
+        return local
     # The API 4 NCNN plugin returns a str, older versions return bytes.
     return Path(os.fsdecode(vs.core.ncnn.Version()['path'])).parent / 'models'
 

@@ -9,18 +9,42 @@ class EpisodeViewport {
   BoxFit _fit = BoxFit.contain;
   VoidCallback? onChanged;
   VoidCallback? onCompare;
-  final comparison = ValueNotifier<({bool original, String effect})?>(null);
+  final comparison =
+      ValueNotifier<
+        ({bool original, String effect, double? renderMs, int? dropped})?
+      >(null);
   bool get showingOriginal => comparison.value?.original ?? false;
 
   void compare() {
     final current = comparison.value;
     if (current == null || onCompare == null) return;
-    comparison.value = (original: !current.original, effect: current.effect);
+    comparison.value = (
+      original: !current.original,
+      effect: current.effect,
+      renderMs: null,
+      dropped: null,
+    );
     onCompare!();
   }
 
   void setEffect(String name) {
-    comparison.value = (original: showingOriginal, effect: name);
+    comparison.value = (
+      original: showingOriginal,
+      effect: name,
+      renderMs: null,
+      dropped: null,
+    );
+  }
+
+  void reportPerformance(double? renderMs, int? dropped) {
+    final current = comparison.value;
+    if (current == null || current.original) return;
+    comparison.value = (
+      original: false,
+      effect: current.effect,
+      renderMs: renderMs,
+      dropped: dropped,
+    );
   }
 
   bool get ready => _pixels != null;

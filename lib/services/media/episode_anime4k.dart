@@ -382,7 +382,7 @@ class _Session {
     _attempts++;
     try {
       final pixels = await native.screenshot(format: null);
-      if (_stopped || pixels == null || pixels.length != size.width * size.height * 4) {
+      if (_stopped || pixels == null) {
         _attempts = 3;
         return;
       }
@@ -417,6 +417,7 @@ class _Session {
       _attempts = 0;
     }
     if (size == null || isHdr(params)) {
+      _analyzedInput = null;
       viewport?.comparison.value = null;
       await _reset();
       _notify(Anime4KNotice.unavailable);
@@ -438,29 +439,39 @@ class _Session {
     }
 
     final track = _track(params);
-    if (_sampledInput != size) {
+    bool validFps(double? fps) => fps != null && fps >= 1 && fps <= 240;
+    if (_sampledInput != size ||
+        (check &&
+            _ceiling.specialized &&
+            !validFps(_sourceFps) &&
+            !validFps(track.fps))) {
       _sampledInput = size;
       _sourceFps = await _number('container-fps');
       if (_stale(params)) return;
     }
-    final trackFps = track.fps;
-    final reported = trackFps != null && trackFps >= 1 && trackFps <= 240
-        ? trackFps
-        : _sourceFps;
-    final fps = reported != null && reported >= 1 && reported <= 240
-        ? reported
-        : null;
+    final reported = validFps(track.fps) ? track.fps : _sourceFps;
+    final fps = validFps(reported) ? reported : null;
     final level = _ceiling
         .limitFor(fps, native.state.rate)
         .forSource(size, params);
     if (level.specialized &&
         (level != EpisodeAnime4K.custom || settings.automatic)) {
+      if (_attempts == 0 && _installed != null) {
+        // HLS may switch between two resolutions, or publish its FPS late.
+        // Do not measure the last rendition through its own color correction.
+        await _reset();
+        if (_stale(params)) return;
+      }
       await _assess(size);
       if (_stale(params) || viewport?.showingOriginal == true) return;
       // Give an initial fade one more interval. Playback continues in the
       // meantime. Never calibrate on a frame already processed by our shaders.
-      if (_assessment == null && _attempts == 1 && _active == null &&
-          native.state.playing) return;
+      if (_assessment == null &&
+          _attempts == 1 &&
+          _active == null &&
+          native.state.playing) {
+        return;
+      }
     }
     final display = displaySize();
     final bounds =
@@ -473,7 +484,9 @@ class _Session {
       size,
       params,
       bounds,
-      level.scaleLimit(size, settings),
+      preset == EpisodeAnime4K.custom
+          ? math.min(settings.maxScale, level.scaleLimit(size, settings))
+          : level.scaleLimit(size, settings),
     );
     final plan = planAnime4K(
       input: size,
@@ -520,6 +533,11 @@ class _Session {
     final sync = await _number('avsync');
     final load = await _gpuLoad(fps, native.state, plan);
     if (_stale(params)) return;
+    final cadence = (fps ?? 0) * native.state.rate;
+    viewport?.reportPerformance(
+      load != null && cadence > 0 ? load * 1000 / cadence : null,
+      count != null && count >= 0 ? count : null,
+    );
     final reason = _playback.sample(native.state, count, sync, load);
     if (reason == null) {
       if (_missingPasses >= 2) return _withoutDetail('missing render pass');
@@ -666,7 +684,7 @@ class _Session {
           ? Anime4KNotice.modelFallback
           : plan.level.upscale &&
                 output == null &&
-                plan.level.scaleLimit(plan.input, settings) > 1
+                (preset != EpisodeAnime4K.custom || settings.maxScale > 1)
           ? Anime4KNotice.restoreOnly
           : null,
     );

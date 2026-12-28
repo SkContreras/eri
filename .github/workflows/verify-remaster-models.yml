@@ -7,6 +7,7 @@ on:
     paths:
       - 'assets/anime4k/Remaster.vpy'
       - 'scripts/test_remaster_models.py'
+      - 'scripts/prepare_remaster_models.py'
       - 'lib/services/media/episode_remaster.dart'
       - 'test/episode_remaster_test.dart'
       - '.github/workflows/verify-remaster-models.yml'
@@ -39,24 +40,16 @@ jobs:
         id: models
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
         with:
-          path: ${{ runner.temp }}/weights
-          key: sameeri-mlrt-v15.16-d4eaa8c1c4459082
+          path: ${{ runner.temp }}/models
+          key: sameeri-mlrt-layout-v15.16-d4eaa8c1c4459082
       - name: Extraer solo los modelos necesarios del paquete de vs-mlrt
         if: steps.models.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         run: |
           curl -fsSL --retry 3 -o models.7z https://github.com/AmusementClub/vs-mlrt/releases/download/v15.16/models.v15.16.7z
-          echo "d4eaa8c1c4459082185a9e1a2c54d7e2c776abeea6aef6aee0cb8f6c151dfb02  models.7z" | sha256sum -c -
-          7z e -oweights models.7z -r 'up2x-latest-conservative.onnx' 'up4x-latest-conservative.onnx' 'realesr-animevideov3.onnx'
-          ls -lh weights
+          python "$GITHUB_WORKSPACE/scripts/prepare_remaster_models.py" models.7z --directory "$SAMEERI_REMASTER_MODELS"
       - name: Verificar inferencia y marcas de tiempo en ambos motores
-        run: |
-          command -v vspipe || python -m pip show -f VapourSynth
-          models="$SAMEERI_REMASTER_MODELS"
-          mkdir -p "$models/RealESRGANv2" "$models/cugan"
-          cp "$RUNNER_TEMP"/weights/up*x-latest-conservative.onnx "$models/cugan/"
-          cp "$RUNNER_TEMP"/weights/realesr-animevideov3.onnx "$models/RealESRGANv2/"
-          python scripts/test_remaster_models.py
+        run: python scripts/test_remaster_models.py
       - uses: ./.github/actions/flutter-desktop
       - name: Exportar desde el gestor de Sameeri y verificar el MKV
         env:

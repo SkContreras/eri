@@ -45,6 +45,29 @@ void main() {
     },
   );
 
+  test('row padding does not change the measured artifacts or color', () {
+    final pixels = _frame((x, y) => 18 + y * 4 ~/ 5 + ((x ~/ 8) % 2) * 8);
+    final bytes = pixels.width * 4;
+    final stride = bytes + 24;
+    final padded = Uint8List(stride * pixels.height);
+    padded.fillRange(0, padded.length, 255);
+    for (var row = 0; row < pixels.height; row++) {
+      padded.setRange(
+        row * stride,
+        row * stride + bytes,
+        pixels.bgr,
+        row * bytes,
+      );
+    }
+    final result = assessFrame((
+      width: pixels.width,
+      height: pixels.height,
+      bgr: padded,
+    ));
+    expect(result?.blocked, isTrue);
+    expect(result, assessFrame(pixels));
+  });
+
   test(
     'washed neutral ramps get small bounded adjustments, saturated scenes keep their tint',
     () {
@@ -128,6 +151,14 @@ void main() {
       expect(
         noisy.matchesPasses(
           'EriClean EriColor EriAA EriCAS Anime4K-v3.2-Upscale-CNN-x2-(S)-Depth-to-Space',
+        ),
+        isFalse,
+      );
+      expect(
+        noisy.matchesPasses(
+          'EriClean EriColor EriAA EriCAS '
+          'Anime4K-v3.2-Upscale-Denoise-CNN-x2-(M)-Depth-to-Space '
+          'Anime4K-v3.2-Upscale-CNN-x2-(S)-Depth-to-Space',
         ),
         isTrue,
       );
@@ -224,7 +255,14 @@ void main() {
     expect(find.byType(IconButton), findsNothing);
     viewport.setEffect('Anime4K 4×');
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Anime4K 4× · View original'));
+    expect(find.byTooltip('Anime4K 4× · View original'), findsOneWidget);
+    viewport.reportPerformance(16.24, 2);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byTooltip(
+        'Anime4K 4× · View original\nRendering · 16.2 ms\nDropped frames · 2',
+      ),
+    );
     await tester.pumpAndSettle();
     expect(viewport.showingOriginal, isTrue);
     await tester.tap(find.byTooltip('Original · Restore Anime4K 4×'));

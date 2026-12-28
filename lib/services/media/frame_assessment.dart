@@ -21,7 +21,14 @@ FrameAssessment? assessFrame(FramePixels frame) {
       height < 48 ||
       width > 1920 ||
       height > 1080 ||
-      bgr.length != width * height * 4) {
+      bgr.length % height != 0) {
+    return null;
+  }
+  // screenshot-raw may pad each BGR0 row to a SIMD boundary.
+  final rowBytes = bgr.length ~/ height;
+  if (rowBytes < width * 4 ||
+      rowBytes >= width * 4 + 128 ||
+      rowBytes % 4 != 0) {
     return null;
   }
   final hist = List<int>.filled(256, 0);
@@ -55,7 +62,7 @@ FrameAssessment? assessFrame(FramePixels frame) {
   // Odd strides sample all phases of the 8-pixel block grid.
   for (var row = height ~/ 8; row < height - height ~/ 8; row += 5) {
     for (var x = width ~/ 10; x < width - width ~/ 10; x += 3) {
-      final i = (row * width + x) * 4, y = yAt(i);
+      final i = row * rowBytes + x * 4, y = yAt(i);
       hist[y]++;
       count++;
       final r = bgr[i + 2], g = bgr[i + 1], b = bgr[i];
@@ -66,7 +73,7 @@ FrameAssessment? assessFrame(FramePixels frame) {
         neutrals++;
       }
       inspect(x, i, 4, y);
-      inspect(row, i, 4 * width, y);
+      inspect(row, i, rowBytes, y);
     }
   }
 

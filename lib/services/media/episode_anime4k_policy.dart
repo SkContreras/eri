@@ -132,7 +132,12 @@ extension VideoDetailPlan on Anime4KPlan {
       ((restoration?.antiAlias ?? 0) == 0 || descriptions.contains('EriAA')) &&
       (!twice ||
           restoration?.model != null ||
-          descriptions.contains('Upscale-CNN-x2-(S)-Depth-to-Space')) &&
+          (descriptions.contains(
+                content == Anime4KContent.denoise
+                    ? 'Upscale-Denoise-CNN-x2-(M)-Depth-to-Space'
+                    : 'Upscale-CNN-x2-(M)-Depth-to-Space',
+              ) &&
+              descriptions.contains('Upscale-CNN-x2-(S)-Depth-to-Space'))) &&
       (!artCnn || descriptions.contains('ArtCNN C4F16 (Depth-To-Space)')) &&
       (!cfl || descriptions.contains('EriCfL (Upscaling Chroma)')) &&
       (finish != VideoFinish.ssim || descriptions.contains('EriSSIM')) &&

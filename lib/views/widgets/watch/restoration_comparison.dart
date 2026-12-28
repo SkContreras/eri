@@ -23,7 +23,13 @@ class RestorationComparison extends StatelessWidget {
                 : '${value.effect} · View original');
       return IconButton(
         key: const ValueKey('episode-compare'),
-        tooltip: label,
+        tooltip: [
+          label,
+          if (value.renderMs case final ms?)
+            '${es ? 'Renderizado' : 'Rendering'} · ${ms.toStringAsFixed(1)} ms',
+          if (value.dropped case final count?)
+            '${es ? 'Fotogramas descartados' : 'Dropped frames'} · $count',
+        ].join('\n'),
         color: Colors.white,
         icon: Icon(
           value.original ? Icons.visibility_off_outlined : Icons.compare,
