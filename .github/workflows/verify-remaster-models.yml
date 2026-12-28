@@ -61,16 +61,17 @@ jobs:
       - name: Verificar la activación y retirada de los tres filtros en mpv
         timeout-minutes: 8
         run: |
-          plugin=$(python -c 'import vapoursynth as vs; print(vs.core.ncnn.Version()["path"])')
+          # Include all shared libraries from the same wheel (not only the plugin).
+          python -m pip install --no-deps --only-binary=:all: --target "$RUNNER_TEMP/ncnn" vapoursynth-mlrt-ncnn==17.1.1
           docker run --rm \
             -v "$GITHUB_WORKSPACE/scripts:/project/scripts:ro" \
             -v "$GITHUB_WORKSPACE/assets/anime4k:/project/assets/anime4k:ro" \
-            -v "$plugin:/tmp/libvsncnn.so:ro" \
+            -v "$RUNNER_TEMP/ncnn:/tmp/ncnn:ro" \
             -v "$SAMEERI_REMASTER_MODELS:/models:ro" \
             -e SAMEERI_REMASTER_MODELS=/models archlinux:base bash -euc '
               pacman -Syu --noconfirm --needed mpv ffmpeg python vulkan-swrast
               vsdir=$(python -c "import pathlib, vapoursynth as vs; print(pathlib.Path(vs.__file__).parent)")
-              install -m 644 /tmp/libvsncnn.so "$vsdir/plugins/libvsncnn.so"
+              cp -R /tmp/ncnn/. "$vsdir/../"
               python -c "import vapoursynth as vs; print(vs.core.ncnn.Version())"
               python /project/scripts/test_remaster_mpv.py
             '

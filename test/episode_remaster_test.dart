@@ -68,7 +68,10 @@ void main() {
 
   final ffmpeg = EpisodeRemaster.tool('ffmpeg');
   final probe = EpisodeRemaster.tool('ffprobe');
-  final canEncode = ffmpeg != null && probe != null && Platform.isLinux;
+  final canEncode =
+      ffmpeg != null &&
+      probe != null &&
+      (Platform.isLinux || Platform.isWindows);
   group('local FFmpeg integration', skip: !canEncode, () {
     late Directory root, library;
     late File original, output;

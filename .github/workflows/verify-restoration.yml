@@ -45,6 +45,18 @@ jobs:
             build-essential clang cmake ninja-build pkg-config libgtk-3-dev \
             libmpv-dev libepoxy-dev libwebkit2gtk-4.1-dev libsecret-1-dev \
             libgl1-mesa-dri libegl-mesa0 xvfb xauth ffmpeg
+      - name: Preparar FFmpeg y FFprobe para las pruebas en Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue) -or
+              !(Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          # Use the executables directly so cancellation targets the encoder.
+          $exe = Get-ChildItem "$env:ChocolateyInstall/lib/ffmpeg" -Filter ffmpeg.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($exe) { $exe.DirectoryName >> "$env:GITHUB_PATH" }
       - uses: ./.github/actions/flutter-desktop
       - name: Verificar la resolución de dependencias
         run: flutter --no-version-check pub get --enforce-lockfile
@@ -102,6 +114,15 @@ jobs:
             }
           }
           if ($app.ExitCode -ne 0) { throw "Cierre con error $($app.ExitCode)" }
+      - name: Verificar lectura de fotogramas y limpieza temporal con libmpv nativo
+        shell: bash
+        env:
+          ERI_NATIVE_RESTORATION_TEST: '1'
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            export ERI_TEST_LIBMPV="$(cygpath -aw build/windows/x64/runner/Release/libmpv-2.dll)"
+          fi
+          flutter --no-version-check test --no-pub --reporter expanded test/episode_restoration_native_test.dart
       - run: git diff --exit-code -- pubspec.lock
       - name: Conservar el paquete de prueba
         uses: actions/upload-artifact@v4
