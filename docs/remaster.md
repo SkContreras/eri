@@ -11,8 +11,25 @@ La edición de escritorio de GitHub incluye dos funciones adicionales. **Remaste
 | Arch Linux con mpv, VapourSynth y NCNN compatibles | Shaders, filtro temporal y modelos si el dispositivo permite el procesamiento | FFmpeg y las herramientas externas elegidas |
 | Ubuntu 24.04 con libmpv 0.37 de la distribución | Shaders y filtro temporal. Esta compilación carece de VapourSynth. | VSPipe funciona independientemente de libmpv. |
 | Windows con la DLL de media_kit incluida | Shaders y limpieza espacial. Esta DLL carece de VapourSynth y rechazó `atadenoise`. | Se comprobó la ruta de CPU con FFmpeg externo. Los modelos requieren un entorno Vulkan compatible. |
+| Windows x64 con el paquete de prueba de esta rama | Limpieza temporal y VapourSynth con Real-CUGAN o AnimeVideoV3. La fluidez depende de la GPU y del vídeo. | Las herramientas de exportación siguen siendo independientes. |
 
 Otra compilación del mismo sistema puede tener capacidades distintas. Sameeri comprueba el motor durante la sesión. La [configuración del proveedor de la DLL](https://github.com/media-kit/libmpv-win32-video-build/blob/master/packages/ffmpeg.cmake) limita los filtros de FFmpeg incluidos en el reproductor.
+
+### Prueba de reproducción en Windows x64
+
+En **Ajustes → Restauración de vídeo** activa **Renderizar hasta 4K** y abre de nuevo el episodio. El modo amplía la textura hasta 3840 × 2160 respetando la proporción del vídeo. La red mantiene su límite de 2× o 4× y mpv completa la ampliación. La pantalla puede ser de 1080p. El botón de Anime4K muestra el tamaño confirmado al pasar el puntero. El indicador de resolución del archivo conserva el tamaño original.
+
+En **Anime4K** usa **Personalizado** con **Limpieza temporal** para probar `atadenoise`, o **Remaster IA** para activar VapourSynth en SDR hasta 720p. Son perfiles distintos. Ante una pérdida sostenida de velocidad, Eri sustituye la inferencia por shaders durante la sesión. Si persiste la sobrecarga gráfica, puede reducir la resolución. El modo de compatibilidad con Vanguard se mantiene.
+
+Para reproducir el entorno de prueba, guarda en una misma carpeta [7zr.exe de 7-Zip 26.06](https://github.com/ip7z/7zip/releases/tag/26.06), [mpv-dev x86_64 estándar de shinchiro](https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210), [Python 3.13.13 embebido x64](https://www.python.org/ftp/python/3.13.13/python-3.13.13-embed-amd64.zip), [VapourSynth64 Portable R83](https://github.com/vapoursynth/vapoursynth/releases/tag/R83), [la rueda win_amd64 de NCNN 17.1.2](https://pypi.org/project/vapoursynth-mlrt-ncnn/17.1.2/#files) y [models.v15.16.7z](https://github.com/AmusementClub/vs-mlrt/releases/tag/v15.16). Desde la raíz del proyecto ejecuta con Python 3.11 o posterior
+
+```powershell
+python scripts/prepare_windows_restoration.py .\paquetes .\motor-eri
+```
+
+El script verifica los seis SHA-256 antes de extraer archivos a una carpeta nueva. En una copia de prueba de Eri para Windows, coloca `libmpv-2.dll` y la carpeta `restoration` de ese resultado junto al ejecutable. El entorno es privado de esa instalación. No se descargan modelos al abrir el reproductor.
+
+Para repetir la prueba nativa de reproducción configura `ERI_NATIVE_RESTORATION_TEST=1`, `ERI_TEST_LIBMPV` con la ruta de la DLL y `ERI_VS_TEST_ROOT` con la ruta de la carpeta `restoration`. Con FFmpeg en PATH ejecuta `flutter test test/episode_restoration_native_test.dart`. Para comprobar también la textura, compila el punto de entrada separado `scripts/windows_restoration_probe.dart` en una copia de prueba, coloca un clip local sintético 16:9 de 15 segundos llamado `test.mp4` junto al ejecutable y ejecútalo con el argumento `custom`, `ultraSd` o `remaster`. El resultado se escribe en `probe.log`.
 
 ## Guardar una copia
 

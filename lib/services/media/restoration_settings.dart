@@ -35,6 +35,7 @@ class RestorationSettings {
   bool get restore => _values['restore'] != false;
   bool get deband => _values['deband'] != false;
   bool get temporal => _values['temporal'] == true;
+  bool get render4K => _values['render4K'] == true;
   int get maxScale => switch (_values['maxScale']) {
     1 => 1,
     2 => 2,
@@ -57,6 +58,7 @@ class RestorationSettings {
     'clamp': clamp,
     'deband': deband,
     'temporal': temporal,
+    'render4K': render4K,
     'matrix': matrix.name,
     'model': model.name,
   };

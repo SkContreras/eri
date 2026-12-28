@@ -217,6 +217,58 @@ void main() {
     await pumpEventQueue();
   }
 
+  final supersample = RestorationSettings.fromSetting({'render4K': true});
+  for (final input in [hd, fullHD]) {
+    test('UHD supersampling from ${input.dh}p ignores viewport and display, preserves comparison', () async {
+      display = const Size(1920, 1080);
+      player.data.change(input);
+      final view = EpisodeViewport()..report(const Size(880, 495), 1, BoxFit.contain);
+      final control = Anime4KControl();
+      await apply(EpisodeAnime4K.high, viewport: view, settings: supersample, control: control);
+      expect(video.sizes, [(3840, 2160)]);
+      expect(control.rendered, (width: 3840, height: 2160));
+      expect(player.shaders, contains('Upscale_CNN_x2_M'));
+      expect(player.shaders, isNot(contains('Upscale_CNN_x2_S')));
+      video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
+      expect(control.rendered, isNull);
+      video.rect.value = const Rect.fromLTWH(0, 0, 3840, 2160);
+      await control.toggle();
+      expect(control.rendered, isNull);
+      expect(player.shaders, isEmpty);
+      await control.toggle();
+      expect(control.rendered, (width: 3840, height: 2160));
+      expect(video.sizes, [(3840, 2160)]);
+      await player.release.single();
+      control.dispose();
+    });
+  }
+
+  test('UHD respects aspect ratio and drops back to viewport on overload', () async {
+    display = const Size(1920, 1080);
+    player.data.change(const VideoParams(dw: 960, dh: 720));
+    await apply(EpisodeAnime4K.high, settings: supersample);
+    expect(video.sizes, [(2880, 2160)]);
+    await sample(2, 0);
+    await sample(4, 8);
+    await sample(6, 16);
+    await qualityReduced.future.timeout(const Duration(seconds: 3));
+    expect(video.sizes.last, (1440, 1080));
+    await sample(8, 16);
+    expect(video.sizes, [(2880, 2160), (1440, 1080)]);
+    expect(supersample.render4K, isTrue);
+    await player.release.single();
+  });
+
+  test('UHD keeps a custom restore-only profile at native size', () async {
+    player.props['container-fps'] = '24';
+    await apply(EpisodeAnime4K.custom, settings: RestorationSettings.fromSetting({
+      'render4K': true, 'automatic': false, 'maxScale': 1,
+    }));
+    expect(video.sizes, isEmpty);
+    expect(player.shaders, isNot(contains('Upscale_')));
+    await player.release.single();
+  });
+
   test('the Flutter bundle contains the expected mpv shaders', () async {
     final names = <String>{};
     for (final level in EpisodeAnime4K.values) {

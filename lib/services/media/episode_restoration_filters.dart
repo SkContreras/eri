@@ -1,10 +1,26 @@
 import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
 
 import 'package:jiruhub/edition.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path/path.dart' as p;
 
 import 'episode_anime4k_policy.dart';
 import 'restoration_settings.dart';
+
+// mpv opens VSScript.dll by name. Load our private copy by absolute path
+// before creating the filter, without editing PATH or registering Python.
+// Keep the library loaded until the process exits (mpv owns worker threads).
+DynamicLibrary? _vsscript;
+
+void loadLocalVSScript(Directory runtime) {
+  if (!Platform.isWindows || isStoreEdition || _vsscript != null) return;
+  final dll = File(
+    p.join(runtime.path, 'Lib', 'site-packages', 'vapoursynth', 'vsscript.dll'),
+  );
+  if (dll.existsSync()) _vsscript = DynamicLibrary.open(dll.absolute.path);
+}
 
 /// Only copy-back exposes CPU frames without changing the player's decoder.
 /// Neural scaling also requires a known SDR matrix and bounded input area.
@@ -24,6 +40,49 @@ bool supportsRemaster(VideoParams p, VideoSize size, String decoder) =>
 const temporalFilter =
     'atadenoise=0a=0.015:0b=0.030:1a=0.02:1b=0.04:'
     '2a=0.02:2b=0.04:s=5:a=s';
+
+/// Slow inference can also slow mpv's playback clock without incrementing
+/// frame-drop-count. Measure only sustained, unbuffered playback.
+class NeuralPlaybackClock {
+  Duration? _position;
+  Duration _last = Duration.zero;
+  int _slow = 0;
+  double? _rate;
+
+  void reset() {
+    _position = null;
+    _slow = 0;
+  }
+
+  bool behind(PlayerState state, Duration now) {
+    if (!state.playing ||
+        state.buffering ||
+        state.completed ||
+        state.rate <= 0 ||
+        state.position <= Duration.zero) {
+      reset();
+      return false;
+    }
+    final elapsed = (now - _last).inMilliseconds;
+    final previous = _position;
+    if (previous != null && _rate == state.rate && elapsed < 1500) return false;
+    final sameRate = state.rate == _rate;
+    _position = state.position;
+    _last = now;
+    _rate = state.rate;
+    final progress = previous == null
+        ? -1
+        : (state.position - previous).inMilliseconds;
+    _slow =
+        sameRate &&
+            elapsed <= 5000 &&
+            progress >= 0 &&
+            progress < elapsed * state.rate * .75
+        ? _slow + 1
+        : 0;
+    return _slow >= 2;
+  }
+}
 
 class EpisodeRestorationFilters {
   EpisodeRestorationFilters(this.native);
@@ -50,6 +109,11 @@ class EpisodeRestorationFilters {
     try {
       if (model != null) {
         if (isStoreEdition || model == RemasterModel.auto) return false;
+        loadLocalVSScript(
+          Directory(
+            p.join(p.dirname(Platform.resolvedExecutable), 'restoration'),
+          ),
+        );
         final path = await script();
         final matrix = params.colormatrix == 'bt.709' ? '709' : '170m';
         // mpv's length-delimited option string also handles Windows drive

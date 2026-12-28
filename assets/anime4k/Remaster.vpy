@@ -42,8 +42,15 @@ def remaster(source, model, scale, matrix, levels):
         raise FileNotFoundError(path.name)
     # Call the VS-MLRT NCNN plugin directly. Bounded tiles share an overlap
     # to avoid seams. A single stream keeps peak memory modest on integrated GPUs.
-    tile = [min(n, 320) for n in (source.width, source.height)]
-    overlap = [16 if n > 320 else 0 for n in (source.width, source.height)]
+    # Fit the smallest aligned tile covering each strip, up to 384 px.
+    # For example 640x360 now uses two 336x360 tiles instead of six 320².
+    def tile_length(n):
+        if n <= 384:
+            return n
+        strips = (n - 32 + 351) // 352
+        return 32 + 4 * ((n - 32 + 4 * strips - 1) // (4 * strips))
+    tile = [tile_length(n) for n in (source.width, source.height)]
+    overlap = [16 if n > 384 else 0 for n in (source.width, source.height)]
     enlarged = vs.core.ncnn.Model(
         rgb, str(path), device_id=0, num_streams=1, fp16=True,
         tilesize=tile, overlap=overlap)

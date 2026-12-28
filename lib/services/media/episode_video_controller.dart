@@ -57,26 +57,40 @@ VideoController createEpisodeVideoController(
     isLinux: Platform.isLinux,
     windowsHasHardware: windowsHasHardware,
   );
+  final preset = protected && onAnime4KNotice == null
+      ? EpisodeAnime4K.off
+      : EpisodeAnime4K.fromSetting(
+          JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
+        );
+  final settings = !hardware
+      ? const RestorationSettings()
+      : RestorationSettings.fromSetting(
+          JiruHubStorage.getSetting(SettingKey.episodeRestoration),
+        );
+  // These filters require accessible YUV frames even in Hardware mode.
+  final copyBack =
+      hardware &&
+      (preset == EpisodeAnime4K.remaster ||
+          preset == EpisodeAnime4K.classic ||
+          (preset == EpisodeAnime4K.custom && settings.temporal));
+  final decoder = copyBack ? 'auto-copy' : hwdec;
   logger.info(
     '[EpisodeProbe] mode=${mode.name} '
     'render=${hardware ? 'hardware-requested' : 'software'} '
-    'hwdec=${hwdec ?? 'auto'} '
+    'hwdec=${decoder ?? 'auto'} '
     'windowsPhysicalAdapter=${windowsHasHardware ?? 'unchecked'}',
   );
   final video = VideoController(
     player,
     configuration: VideoControllerConfiguration(
       enableHardwareAcceleration: hardware,
-      hwdec: hwdec,
+      hwdec: decoder,
     ),
   );
   // Explain the temporary block without initializing shaders or GPU probes.
   if (protected) {
     anime4K?.unavailable(Anime4KNotice.vanguard);
-    if (onAnime4KNotice != null &&
-        EpisodeAnime4K.fromSetting(
-          JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
-        ) != EpisodeAnime4K.off) {
+    if (onAnime4KNotice != null && preset != EpisodeAnime4K.off) {
       final platform = player.platform;
       video.waitUntilFirstFrameRendered.then((_) {
         if (platform is NativePlayer && !platform.disposed) {
@@ -88,9 +102,6 @@ VideoController createEpisodeVideoController(
   }
   final native = player.platform;
   if (native is NativePlayer) {
-    final preset = EpisodeAnime4K.fromSetting(
-      JiruHubStorage.getSetting(SettingKey.episodeAnime4K),
-    );
     if (preset == EpisodeAnime4K.off && anime4K == null) return video;
     if (hardware &&
         (!Platform.isWindows || _windowsHasHardware) &&
@@ -105,9 +116,7 @@ VideoController createEpisodeVideoController(
           detail: EpisodeVideoDetail.fromSetting(
             JiruHubStorage.getSetting(SettingKey.episodeVideoDetail),
           ),
-          settings: RestorationSettings.fromSetting(
-            JiruHubStorage.getSetting(SettingKey.episodeRestoration),
-          ),
+          settings: settings,
           viewport: viewport,
           onNotice: onAnime4KNotice,
         ),

@@ -123,6 +123,14 @@ class _RestorationDialogState extends State<RestorationDialog> {
               'Choose a profile in Anime4K. Changes apply when opening the next episode.',
             ),
           ),
+          toggle(
+            'render4K',
+            t('Renderizar hasta 4K', 'Render up to 4K'),
+            t(
+              'Con el escalado activo, procesa hasta 3840 × 2160 y ajusta la imagen a tu pantalla, incluso en 1080p. Consume más GPU. Si pierde fluidez, Eri reduce la resolución.',
+              'With upscaling enabled, process up to 3840 × 2160 and fit the result to your screen, even at 1080p. Uses more GPU power. Eri lowers the resolution if playback slows.',
+            ),
+          ),
           if (!isStoreEdition) ...[
             heading(t('Remaster IA', 'AI remaster')),
             select('model', t('Modelo local', 'Local model'), {

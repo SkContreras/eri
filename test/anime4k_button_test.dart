@@ -5,6 +5,8 @@ import 'package:jiruhub/views/pages/watch/video/anime4k_button.dart';
 
 class _Control extends Anime4KControl {
   @override
+  ({int width, int height})? rendered;
+  @override
   Anime4KState state = Anime4KState.off;
 
   @override
@@ -47,6 +49,16 @@ void main() {
       await tester.tap(button);
       await tester.pumpAndSettle();
       expect(control.active, isFalse);
+      control.state = Anime4KState.upscale;
+      control.rendered = (width: 3840, height: 2160);
+      control.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(
+        find.byTooltip('Anime4K · Upscaling · 3840×2160 · Show original'),
+        findsOneWidget,
+      );
+      if (!compact) expect(find.text('4K UHD'), findsOneWidget);
+      control.rendered = null;
       control.state = Anime4KState.waiting;
       control.notifyListeners();
       await tester.pump();

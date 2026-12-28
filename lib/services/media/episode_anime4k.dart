@@ -45,6 +45,10 @@ enum Anime4KNotice {
     'Remaster IA no disponible · Se usa Anime4K',
     'AI remaster unavailable · Using Anime4K',
   ),
+  slowModel(
+    'Remaster IA no mantiene el ritmo · Se usa Anime4K',
+    'AI remaster too slow · Using Anime4K',
+  ),
   temporalFallback(
     'Limpieza temporal no disponible · Se usa limpieza espacial',
     'Temporal filter unavailable · Using spatial cleanup',
@@ -68,6 +72,8 @@ class Anime4KControl extends ChangeNotifier {
   final bool Function()? blocked;
   Anime4KState _state = Anime4KState.preparing;
   Anime4KState get state => _state;
+  VideoSize? _rendered;
+  VideoSize? get rendered => _rendered;
   Anime4KNotice? _reason;
   Anime4KNotice? get reason => _reason;
   Future<void> Function()? _switch;
@@ -78,9 +84,10 @@ class Anime4KControl extends ChangeNotifier {
       _state != Anime4KState.unavailable && _state != Anime4KState.preparing;
   bool get active => state == Anime4KState.upscale || state == Anime4KState.restore;
 
-  void _show(Anime4KState next, [Anime4KNotice? reason]) {
-    if (_disposed || (_state == next && _reason == reason)) return;
+  void _show(Anime4KState next, [Anime4KNotice? reason, VideoSize? size]) {
+    if (_disposed || (_state == next && _reason == reason && _rendered == size)) return;
     _state = next;
+    _rendered = size;
     _reason = reason;
     notifyListeners();
   }
@@ -122,8 +129,11 @@ VideoSize? _fitOutput(
   VideoSize source,
   VideoParams params,
   Size? display,
-  int limit,
-) {
+  int limit, {
+  bool render4K = false,
+}) {
+  const uhd = Size(3840, 2160);
+  if (render4K) display = uhd;
   if (limit <= 1 || display == null || display.isEmpty || !display.isFinite) {
     return null;
   }
@@ -135,8 +145,10 @@ VideoSize? _fitOutput(
           display.height.round() * 5 > source.height * 12
       ? 4
       : 2;
-  final w = math.min(source.width * scale, display.width.round());
-  final h = math.min(source.height * scale, display.height.round());
+  // The network retains its own 2x/4x ceiling. In supersampling mode
+  // mpv's final scaler fills the remaining distance to the UHD texture.
+  final w = render4K ? uhd.width.round() : math.min(source.width * scale, display.width.round());
+  final h = render4K ? uhd.height.round() : math.min(source.height * scale, display.height.round());
   final width = math.min(w, (source.width * h / source.height).round());
   final height = math.min(h, (source.height * w / source.width).round());
   // Anamorphic sources can have a wider coded MAIN plane than their
@@ -283,7 +295,11 @@ class _Session {
   final RestorationSettings settings;
   late final _filters = EpisodeRestorationFilters(native);
   bool _modelBlocked = false;
+  bool _slowModel = false;
+  final _inferenceClock = NeuralPlaybackClock();
+  final _elapsed = Stopwatch()..start();
   bool _temporalBlocked = false;
+  bool _render4KBlocked = false;
   VideoSize? _analyzedInput;
   FrameAssessment? _assessment;
   int _attempts = 0;
@@ -396,7 +412,7 @@ class _Session {
     } else if (rect?.width == output.width && rect?.height == output.height) {
       // A quick comparison can finish before the next periodic check.
       _textureReady(output);
-      control!._show(Anime4KState.upscale);
+      control!._show(Anime4KState.upscale, null, output);
     } else {
       control!._show(Anime4KState.waiting);
     }
@@ -567,8 +583,11 @@ class _Session {
       display,
     ) ?? display;
     final limit = level.scaleLimit(size, settings);
-    return _fitOutput(size, params, bounds,
-        preset == EpisodeAnime4K.custom ? math.min(settings.maxScale, limit) : limit);
+    return _fitOutput(
+      size, params, bounds,
+      preset == EpisodeAnime4K.custom ? math.min(settings.maxScale, limit) : limit,
+      render4K: settings.render4K && !_render4KBlocked,
+    );
   }
 
   // At most one accepted sample per source. Ignore a black opening
@@ -611,6 +630,7 @@ class _Session {
       _sampledInput = null;
       _analyzedInput = null;
       _playback.reset();
+      _inferenceClock.reset();
       if (!_stopped) {
         await _filters.clear();
         if (_active?.restoration != null) _reconcile = true;
@@ -741,6 +761,12 @@ class _Session {
       count != null && count >= 0 ? count : null,
     );
     final reason = _playback.sample(native.state, count, sync, load);
+    if (plan.restoration?.model != null &&
+        (reason != null || _inferenceClock.behind(native.state, _elapsed.elapsed))) {
+      _slowModel = true;
+      logger.info('[Anime4K] ${reason ?? 'slow inference'}, switching to shaders');
+      return _withoutFilter(plan);
+    }
     if (reason == null) {
       if (_missingPasses >= 2) return _withoutDetail('missing render pass');
       return;
@@ -748,6 +774,15 @@ class _Session {
     if (level != EpisodeAnime4K.light &&
         (reason == _PlaybackMonitor.drops ||
             reason == _PlaybackMonitor.budget)) {
+      if (settings.render4K && !_render4KBlocked && output != null) {
+        _render4KBlocked = true;
+        if (_outputSize(size, params, level) != output) {
+          logger.info('[Anime4K] $reason, returning to viewport resolution');
+          await _update(false);
+          if (!_stopped) _notify(Anime4KNotice.reduced);
+          return;
+        }
+      }
       if (plan.enhanced) {
         // Avoid swapping one large CNN for another after a measured overload.
         if (plan.artCnn) _ceiling = EpisodeAnime4K.balanced;
@@ -782,9 +817,7 @@ class _Session {
     }
     await _filters.clear();
     await _update(false);
-    _notify(
-      model ? Anime4KNotice.modelFallback : Anime4KNotice.temporalFallback,
-    );
+    if (!model) _notify(Anime4KNotice.temporalFallback);
   }
 
   Future<void> _withoutDetail(String reason) async {
@@ -872,6 +905,7 @@ class _Session {
     _comparisonSurface = null;
     _reconcile = false;
     _playback.reset();
+    _inferenceClock.reset();
     if (output != surface?.output || plan.input != surface?.input) {
       _textureWait.stop();
       if (output != null) {
@@ -902,7 +936,7 @@ class _Session {
     );
     _notify(
       plan.level == EpisodeAnime4K.remaster && output != null && model == null
-          ? Anime4KNotice.modelFallback
+          ? (_slowModel ? Anime4KNotice.slowModel : Anime4KNotice.modelFallback)
           : plan.level.upscale &&
                 output == null &&
                 (preset != EpisodeAnime4K.custom || settings.maxScale > 1)

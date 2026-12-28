@@ -16,6 +16,9 @@ class Anime4KButton extends StatelessWidget {
       builder: (context, _) {
         final active = control.active;
         final state = control.state;
+        final size = control.rendered;
+        final uhd = size == (width: 3840, height: 2160);
+        final resolution = size == null ? '' : ' · ${size.width}×${size.height}';
         final pending =
             state == Anime4KState.preparing || state == Anime4KState.waiting;
         final hint = switch (state) {
@@ -35,8 +38,8 @@ class Anime4KButton extends StatelessWidget {
                 : 'Anime4K · Restore only · Show original',
           Anime4KState.upscale =>
             es
-                ? 'Anime4K · Reescalado · Volver al original'
-                : 'Anime4K · Upscaling · Show original',
+                ? 'Anime4K · Reescalado$resolution · Volver al original'
+                : 'Anime4K · Upscaling$resolution · Show original',
           Anime4KState.unavailable =>
             es ? control.reason!.es : control.reason!.en,
         };
@@ -68,7 +71,7 @@ class Anime4KButton extends StatelessWidget {
                       Flexible(
                         child: FittedBox(
                           child: Text(
-                            compact ? '4K' : 'Anime4K',
+                            compact ? '4K' : uhd ? '4K UHD' : 'Anime4K',
                             style: TextStyle(
                               color: foreground,
                               fontSize: 12,

@@ -234,9 +234,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(temporal);
       await tester.pumpAndSettle();
+      final render = find.byKey(const ValueKey('restoration-render4K'));
+      await tester.ensureVisible(render);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(render).value, isFalse);
+      await tester.tap(render);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Guardar'));
       await tester.pumpAndSettle();
       expect(result?.temporal, isTrue);
+      expect(result?.render4K, isTrue);
       expect(tester.takeException(), isNull);
     },
   );
