@@ -44,8 +44,8 @@ class _ConnectedShowcaseState extends State<_ConnectedShowcase> {
         content: Text(
           enable
               ? t(
-                  'Activa esta opción en cada equipo con la misma cuenta. Eri enviará al servidor huellas de episodio y serie, duración, posición, modo de reproducción y, si corresponde, huellas de la sala y del participante.\n\nSolo cuenta lo que se valide con conexión desde ahora. Conservarás tus logros locales. Tus amigos solo verán las piezas verificadas si decides compartirlas.',
-                  'Enable on each device with the same account. Eri sends episode and series fingerprints, duration, position, playback mode and, where applicable, room and participant fingerprints.\n\nOnly future online activity can be verified. Your local achievements stay on this device. Friends only see verified pins if you choose to share them.',
+                  'Activa esta opción en cada equipo con la misma cuenta. Eri enviará al servidor huellas de episodio y serie, duración, posición, modo de reproducción y, si corresponde, huellas de la sala y del participante.\n\nSolo cuenta lo que se valide con conexión desde ahora. Conservarás tus logros locales. Tú decides si compartes tus piezas o tu nivel con amigos. La XP y el historial son privados.',
+                  'Enable on each device with the same account. Eri sends episode and series fingerprints, duration, position, playback mode and, where applicable, room and participant fingerprints.\n\nOnly future online activity can be verified. Your local achievements stay on this device. You choose whether to share your pins or level with friends. XP and history stay private.',
                 )
               : t(
                   'Se detendrá el envío desde este dispositivo. Se conservarán los logros de tu cuenta y tu selección de privacidad.',
@@ -140,6 +140,22 @@ class _ConnectedShowcaseState extends State<_ConnectedShowcase> {
                             v,
                           ),
                   ),
+                if (cloud && sync.linked && sync.verified.experience != null)
+                  FilterChip(
+                    key: const Key('share-verified-level'),
+                    label: Text(
+                      t('Mostrar nivel a amigos', 'Show level to friends'),
+                    ),
+                    selected: sync.sharingLevel,
+                    onSelected: sync.editing
+                        ? null
+                        : (value) => sync.style(
+                            sync.verified.pins,
+                            sync.verified.backdrop,
+                            sync.sharing,
+                            shareLevel: value,
+                          ),
+                  ),
                 IconButton(
                   tooltip: t(
                     'Desactivar sincronización aquí',
@@ -213,20 +229,20 @@ class VerifiedProfilePins extends StatefulWidget {
   final String code;
   final bool es;
   final MedalSync? source;
-  final Widget Function(List<Prize> prizes)? builder;
+  final Widget Function(FriendMedals data)? builder;
   @override
   State<VerifiedProfilePins> createState() => _VerifiedProfilePinsState();
 }
 
 class _VerifiedProfilePinsState extends State<VerifiedProfilePins> {
   MedalSync get sync => widget.source ?? MedalAccount.shared.sync;
-  late Future<List<Prize>> pins;
+  late Future<FriendMedals?> display;
   String? owner;
   bool linked = false;
   void load() {
     owner = sync.owner;
     linked = sync.linked;
-    pins = sync.friends(widget.code);
+    display = sync.friends(widget.code);
   }
 
   void changed() {
@@ -259,13 +275,15 @@ class _VerifiedProfilePinsState extends State<VerifiedProfilePins> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<Prize>>(
-    key: ValueKey((widget.code, owner, linked)),
-    future: pins,
+  Widget build(BuildContext context) => FutureBuilder<FriendMedals?>(
+    key: ValueKey((widget.code, sync, owner, linked)),
+    future: display,
     builder: (_, snapshot) {
-      final items = snapshot.data;
-      if (items == null || items.isEmpty) return const SizedBox.shrink();
-      if (widget.builder case final build?) return build(items);
+      final data = snapshot.data;
+      if (data == null || (data.pins.isEmpty && data.level == null)) {
+        return const SizedBox.shrink();
+      }
+      if (widget.builder case final build?) return build(data);
       return Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 8,
@@ -275,8 +293,11 @@ class _VerifiedProfilePinsState extends State<VerifiedProfilePins> {
             color: Color(0xff60d7bf),
             size: 18,
           ),
-          Text(widget.es ? 'Logros verificados' : 'Verified achievements'),
-          for (final p in items)
+          if (data.level case final n?)
+            Text(widget.es ? 'Nivel $n' : 'Level $n'),
+          if (data.pins.isNotEmpty)
+            Text(widget.es ? 'Logros verificados' : 'Verified achievements'),
+          for (final p in data.pins)
             Tooltip(
               message: p.label(widget.es),
               child: CustomPaint(

@@ -311,9 +311,20 @@ void main() {
       final data = ProfileShowcase.parse(null);
       final enriched = data.withMedals(book, true);
       expect(Prize.values, hasLength(50));
-      expect(enriched.items, hasLength(book.earnedCount));
-      expect(enriched.items.values.map((i) => i.prize), containsAll(initial));
-      expect(enriched.items.values.every((i) => book.owns(i.prize!)), isTrue);
+      final pieces = enriched.items.values
+          .map((i) => i.prize)
+          .whereType<Prize>();
+      expect(pieces, hasLength(book.earnedCount));
+      expect(pieces, containsAll(initial));
+      expect(pieces.every(book.owns), isTrue);
+      expect(
+        enriched.items.values
+            .where((item) => item.prize == null)
+            .map((item) => item.id),
+        LevelReward.values
+            .where((r) => r.level <= book.experience!.number)
+            .map((r) => r.id),
+      );
       expect(enriched.look.pins, initial.map((p) => 'eri-prize-${p.name}'));
       expect(enriched.items['eri-prize-legend'], isNull);
       expect(data.items, isEmpty);

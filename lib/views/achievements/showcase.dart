@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/services/achievements/catalog.dart';
+import 'package:jiruhub/services/achievements/experience.dart';
 import 'package:jiruhub/services/achievements/medal_account.dart';
 import 'package:jiruhub/services/achievements/medal_sync.dart';
 import 'package:jiruhub/services/achievements/medal_book.dart';
 import 'package:jiruhub/views/widgets/shell/guide_topics.dart' show eriSpanish;
+import 'experience_sheet.dart';
 import 'prize_art.dart';
 
 part 'connected_showcase.dart';
@@ -46,18 +48,21 @@ class MedalButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final es = eriSpanish(context);
-    final book = MedalBook.shared;
+    final sync = MedalAccount.shared.sync;
     final title = es ? 'Mi vitrina' : 'My showcase';
     void open() => openMedalShowcase(context, es: es);
     return ListenableBuilder(
-      listenable: book,
+      listenable: Listenable.merge([sync, sync.verified, sync.local]),
       builder: (context, _) {
+        final book = sync.enabled && sync.ready ? sync.verified : sync.local;
         final icon = Badge(
           isLabelVisible: book.hasNew,
           backgroundColor: _gold,
           child: const Icon(Icons.emoji_events_outlined, size: 21),
         );
-        final hint = book.hasNew
+        final hint = book.leveledUp
+            ? (es ? '¡Subiste de nivel!' : 'Level up!')
+            : book.hasNew
             ? (es ? 'Tienes nuevos logros' : 'New achievements')
             : title;
         if (compact) {
@@ -132,12 +137,14 @@ class _MedalShowcaseState extends State<MedalShowcase> {
   PrizeKind? _kind;
   bool _pending = false;
   late final Set<Prize> _newPieces;
+  late final bool _leveledUp;
   bool _exporting = false, _exportFailed = false;
 
   @override
   void initState() {
     super.initState();
     _newPieces = book.newPieces.toSet();
+    _leveledUp = book.leveledUp;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) book.markSeen();
     });
@@ -292,6 +299,8 @@ class _MedalShowcaseState extends State<MedalShowcase> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   _feature(wide),
+                                  if (book.experience case final xp?)
+                                    _progress(xp),
                                   if (widget.controls != null) widget.controls!,
                                   if (book.failed)
                                     TextButton.icon(
@@ -492,6 +501,80 @@ class _MedalShowcaseState extends State<MedalShowcase> {
       ),
     );
   }
+
+  Widget _progress(Experience xp) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Material(
+      color: _panel,
+      borderRadius: BorderRadius.circular(15),
+      child: InkWell(
+        key: const Key('showcase-progress'),
+        borderRadius: BorderRadius.circular(15),
+        onTap: () => showExperience(
+          context,
+          xp: xp,
+          verified: book.verified,
+          es: es,
+          blur: false,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              const Icon(Icons.auto_awesome_rounded, color: _gold, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 8,
+                      children: [
+                        Text(
+                          _leveledUp || book.leveledUp
+                              ? t(
+                                  '¡Subiste al nivel ${xp.number}!',
+                                  'Level up! Level ${xp.number}',
+                                )
+                              : t('Nivel ${xp.number}', 'Level ${xp.number}'),
+                          style: const TextStyle(
+                            color: _gold,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          '${xp.xp} / ${xp.nextXp} XP',
+                          style: const TextStyle(color: _muted, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    LinearProgressIndicator(
+                      value: xp.fraction,
+                      semanticsLabel: t('Progreso de nivel', 'Level progress'),
+                      backgroundColor: Colors.white12,
+                      color: _gold,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: _muted,
+                semanticLabel: t(
+                  'Ver experiencia y recompensas',
+                  'View XP and rewards',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _feature(bool wide) {
     final banner = ClipRRect(
@@ -694,7 +777,7 @@ class _MedalShowcaseState extends State<MedalShowcase> {
                               : _newPieces.contains(p)
                               ? t('Nuevo', 'New')
                               : t('Conseguido', 'Earned'))
-                        : '$current / ${p.goal}',
+                        : '$current / ${p.goal}  ·  +${p.rarity.xp} XP',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -758,6 +841,14 @@ class _MedalShowcaseState extends State<MedalShowcase> {
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
                       fontSize: 22,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    '${p.rarity.label(es)}  ·  +${p.rarity.xp} XP',
+                    style: TextStyle(
+                      color: Color(p.tint),
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 9),

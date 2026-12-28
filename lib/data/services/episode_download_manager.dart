@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:jiruhub/services/achievements/medal_book.dart' show FinishedRelease;
 import 'episode_download_transport.dart';
 
 enum DownloadState {
@@ -52,7 +53,7 @@ class DownloadCandidate {
 class EpisodeDownloadRequest {
   EpisodeDownloadRequest({required List<Object?> identity, required this.title,
     required this.group, required this.episode, required List<DownloadCandidate> candidates,
-    List<Object?>? seriesIdentity, Iterable<List<Object?>> aliasIdentities = const [], this.medalId,
+    List<Object?>? seriesIdentity, Iterable<List<Object?>> aliasIdentities = const [], this.medalId, this.finishedRelease,
     this.canonical = false, this.lowData = false, this.allowPresence=false})
     : id = hashIdentity(identity),
       seriesKey = hashIdentity(seriesIdentity ?? identity),
@@ -60,11 +61,12 @@ class EpisodeDownloadRequest {
       candidates = List.unmodifiable(candidates);
   EpisodeDownloadRequest.restore({required this.id, required this.title,
     required this.group, required this.episode, required List<DownloadCandidate> candidates,
-    required this.seriesKey, Set<String> aliases = const {}, this.canonical = false, this.medalId,
+    required this.seriesKey, Set<String> aliases = const {}, this.canonical = false, this.medalId, this.finishedRelease,
     this.lowData = false,this.allowPresence=false}) : candidates = List.unmodifiable(candidates),
     aliases = Set.unmodifiable(aliases);
   final String id, title, group, episode, seriesKey;
   final String? medalId;
+  final FinishedRelease? finishedRelease;
   final Set<String> aliases;
   final List<DownloadCandidate> candidates;
   final bool canonical, lowData, allowPresence;
@@ -75,13 +77,14 @@ class EpisodeDownloadRequest {
 
 class DownloadEntry {
   DownloadEntry({required this.id, required this.title, required this.group,
-    required this.episode, this.allowPresence=false, String? seriesKey, this.canonicalId, this.medalId,
+    required this.episode, this.allowPresence=false, String? seriesKey, this.canonicalId, this.medalId, this.finishedRelease,
     Iterable<String> aliases = const []})
     : seriesKey = seriesKey ?? id, aliases = aliases.toSet();
   final String id;
   String title, group, episode, seriesKey;
   String? canonicalId;
   String? medalId;
+  FinishedRelease? finishedRelease;
   // Older journals cannot establish whether a source was marked adult.
   bool allowPresence;
   final Set<String> aliases;
@@ -107,6 +110,7 @@ class DownloadEntry {
     'version': 1, 'id': id, 'allowPresence':allowPresence, 'title': title, 'group': group, 'episode': episode,
     'seriesKey': seriesKey, 'canonicalId': canonicalId, 'aliases': aliases.toList(),
     if (medalId != null) 'medalId': medalId,
+    if (finishedRelease != null) 'finishedRelease': finishedRelease!.toJson(),
     'state': state.name, 'received': received, 'total': total, 'error': error,
     'entry': entry, 'audio': audio, 'position': position, 'created': created.toIso8601String(),
     'files': {for (final f in files.entries) f.key:
@@ -122,6 +126,7 @@ class DownloadEntry {
       seriesKey: EpisodeDownloadRequest.validHash(key) ? key as String : id,
       canonicalId: EpisodeDownloadRequest.validHash(canonical) ? canonical as String : null,
       medalId: EpisodeDownloadRequest.validHash(json['medalId']) ? json['medalId'] as String : null,
+      finishedRelease: FinishedRelease.fromJournal(json['finishedRelease']),
       aliases: aliases is List ? aliases.take(64).where(EpisodeDownloadRequest.validHash).cast<String>() : const []);
     value.state = DownloadState.values.byName(json['state'] as String);
     value.received = json['received'] as int;
@@ -255,6 +260,11 @@ class EpisodeDownloadManager extends ChangeNotifier {
     var changed = false;
     if (request.medalId != null && entry.medalId == null) {
       entry.medalId = request.medalId;
+      changed = true;
+    }
+    if (entry.finishedRelease == null && request.finishedRelease != null &&
+        request.canonical && request.medalId == entry.medalId) {
+      entry.finishedRelease = request.finishedRelease;
       changed = true;
     }
     if (entry.allowPresence && !request.allowPresence) {
@@ -455,6 +465,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
               _requests[id] = EpisodeDownloadRequest.restore(id: id, title: value.title,allowPresence:value.allowPresence,
                 group: value.group, episode: value.episode, candidates: candidates,
                 seriesKey: value.seriesKey, aliases: value.aliases, medalId: value.medalId,
+                finishedRelease: value.finishedRelease,
                 canonical: value.canonicalId == id, lowData: data['lowData'] == true);
             }
           }

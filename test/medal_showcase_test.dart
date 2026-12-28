@@ -176,11 +176,13 @@ Future<void> catalogSheet() async {
       PrizeKind.emblem => 'Emblema',
     };
     guide.writeln(
-      '## $kind · ${p.es}\n\n![${p.es}](iconos/${p.name}.png)\n\n${p.hint(true)}\n',
+      '## $kind · ${p.es} · ${p.rarity.es} · +${p.rarity.xp} XP\n\n![${p.es}](iconos/${p.name}.png)\n\n${p.hint(true)}\n',
     );
     entries.add({
       'id': p.name,
       'kind': p.kind.name,
+      'rarity': p.rarity.name,
+      'xp': p.rarity.xp,
       'icon': 'iconos/${p.name}.png',
       'tint': '#${(p.tint & 0xffffff).toRadixString(16).padLeft(6, '0')}',
       'goal': p.goal,

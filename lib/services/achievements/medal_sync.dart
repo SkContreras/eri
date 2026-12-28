@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'catalog.dart';
 import 'medal_book.dart';
 
+typedef FriendMedals = ({List<Prize> pins, int? level});
+
 typedef MedalRequest =
     Future<Map<String, dynamic>> Function(
       String owner,
@@ -27,6 +29,7 @@ class MedalSync extends ChangeNotifier implements PlaybackWitness {
       linked = false,
       ready = false,
       sharing = false,
+      sharingLevel = false,
       editing = false,
       refreshing = false;
   String? problem;
@@ -56,7 +59,7 @@ class MedalSync extends ChangeNotifier implements PlaybackWitness {
     _version = 0;
     _retry = null;
     problem = null;
-    ready = sharing = editing = refreshing = false;
+    ready = sharing = sharingLevel = editing = refreshing = false;
     verified.clearVerified();
     if (identical(local.witness, this)) local.witness = null;
     if (allowed) {
@@ -98,6 +101,7 @@ class MedalSync extends ChangeNotifier implements PlaybackWitness {
     verified.installVerified(data);
     _version = version;
     sharing = data['share'] == true;
+    sharingLevel = data['shareLevel'] == true;
     ready = true;
     if (problem != 'interrupted' || _current?.done != true) {
       problem = null;
@@ -125,7 +129,13 @@ class MedalSync extends ChangeNotifier implements PlaybackWitness {
     }
   }
 
-  Future<void> style(List<Prize> pins, Scenery sky, bool share) async {
+  Future<void> style(
+    List<Prize> pins,
+    Scenery sky,
+    bool share, {
+    bool? shareLevel,
+  }) async {
+    if (shareLevel != null && (!linked || verified.experience == null)) return;
     if (!ready || editing || !enabled) return;
     final version = _version, generation = _epoch;
     editing = true;
@@ -136,6 +146,7 @@ class MedalSync extends ChangeNotifier implements PlaybackWitness {
         'pins': [for (final p in pins) p.name],
         'sky': sky.name,
         'share': share,
+        if (shareLevel != null) 'shareLevel': shareLevel,
       });
       if (epoch != _epoch) return;
       if (response['status'] == 'conflict') {
@@ -151,20 +162,24 @@ class MedalSync extends ChangeNotifier implements PlaybackWitness {
     }
   }
 
-  Future<List<Prize>> friends(String target) async {
+  Future<FriendMedals?> friends(String target) async {
     final owner = _owner, epoch = _epoch;
-    if (owner == null || !linked || target.isEmpty) return const [];
+    if (owner == null || !linked || target.isEmpty) return null;
     try {
       final reply = await _call(owner, 'friends', {'target': target});
       if (epoch != _epoch || !linked || reply['status'] != 'ok') {
-        return const [];
+        return null;
       }
-      return (reply['pins'] as List)
-          .take(3)
-          .map((id) => Prize.values.byName(id as String))
-          .toList();
+      final number = reply['level'];
+      return (
+        pins: (reply['pins'] as List)
+            .take(3)
+            .map((id) => Prize.values.byName(id as String))
+            .toList(),
+        level: number is int && number > 0 && number <= 100000 ? number : null,
+      );
     } catch (_) {
-      return const [];
+      return null;
     }
   }
 

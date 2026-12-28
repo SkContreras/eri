@@ -40,9 +40,45 @@ El servidor conserva una reproducción temporal por cuenta y exige una amistad a
 
 ## Nivel y experiencia
 
-La versión actual muestra los datos de `showcase.level` cuando existen. El número de nivel proviene de `number` y la barra compara `xp` con `nextXp`. Los 7 350 de 10 000 XP y el nivel 42 son un ejemplo de la demo, equivalente al 73,5 % de la barra.
+Pulsa la barra de nivel en **Mi perfil** o **Mi biblioteca → Mi vitrina**. Verás la XP acumulada, los puntos que faltan para subir y el desglose por episodios, animes y logros. Al subir de nivel, el trofeo de la biblioteca muestra un aviso. Abre la vitrina para verlo sin interrumpir el vídeo.
 
-Todavía no hay reglas para conceder XP ni subir de nivel. Los 50 logros usan su propio progreso. Mostrar la actividad, reproducir un episodio o desbloquear una pieza no otorga experiencia en esta versión. Si se incorporan recompensas más adelante, conviene calcularlas en el servidor con los logros verificados. La actividad compartida es opcional y puede interrumpirse en cualquier momento.
+| Acción | XP | Cuándo cuenta |
+| --- | ---: | --- |
+| Completar un episodio | 10 | Al ver el 80 % de sus segundos distintos en el reproductor integrado |
+| Terminar un anime | 100 | Al completar todos los episodios regulares de una entrega finalizada e identificada en el catálogo |
+| Logro común | 50 | Al conseguir la pieza por primera vez |
+| Logro raro | 150 | Al conseguir la pieza por primera vez |
+| Logro épico | 350 | Al conseguir la pieza por primera vez |
+| Logro legendario | 750 | Al conseguir la pieza por primera vez |
+
+Cada episodio, entrega y logro suma una vez. Repetir escenas, adelantar, marcar como visto o cambiar la decoración no da puntos por sí solo. La forma de una pieza y su rareza son independientes. Consulta la tabla de los [50 logros](../lib/services/achievements/catalog.dart) para conocer sus condiciones y su rareza.
+
+Se empieza en el nivel 1. Llegar al 2 requiere 100 XP y cada salto posterior pide 50 XP más. El nivel `n` empieza en `25 × (n − 1) × (n + 2)` XP acumulada. El excedente se conserva, incluso al subir varios niveles de golpe. En la demo, 30 episodios, 2 entregas y 15 logros suman 2 150 XP. Eso sitúa al usuario en el nivel 8 con 400 de 450 XP hacia el 9.
+
+### Recompensas
+
+En **Mi perfil** pulsa la barra y la próxima recompensa. Elige un accesorio desbloqueado para probarlo, revisa el borrador y pulsa **Guardar cambios**. También aparece en **Personalizar**. Las recompensas de nivel ocupan sus propias categorías y dejan libres los espacios para destacar logros.
+
+| Nivel | Accesorio | ID |
+| ---: | --- | --- |
+| 2 | Marco Halo de jade | `eri-level-jade` |
+| 4 | Título Cronista | `eri-level-narrator` |
+| 7 | Decoración Polvo estelar | `eri-level-stardust` |
+| 10 | Estandarte Luna violeta | `eri-level-moon` |
+| 15 | Marco Corona solar | `eri-level-sun` |
+| 20 | Título Leyenda de Eri | `eri-level-legend` |
+| 30 | Estandarte Cerezo en flor | `eri-level-rose` |
+| 50 | Decoración Constelación áurea | `eri-level-nova` |
+
+Los accesorios se guardan en el dispositivo y se comprueban contra el nivel de la vitrina activa. El prefijo `eri-level-` está reservado. La personalización solo guarda IDs. El nivel puede seguir subiendo después del 50.
+
+### Progreso local y verificado
+
+- **En este equipo** usa los episodios y logros del perfil local, incluidas las descargas. Para el bono se necesita la ficha oficial finalizada con un total conocido y la identidad canónica de cada episodio. Si la ficha se completó después, al volver a reproducir un capítulo identificado se revisan las huellas que ya existen.
+- **Verificados** usa exclusivamente el registro de la cuenta. Entra a **Mi vitrina → Sincronizar y verificar logros** en cada dispositivo. Las dos vitrinas progresan por separado. Los datos locales no se importan como prueba de reproducción. El servidor incorpora los episodios y logros que ya había validado.
+- **Mostrar nivel a amigos** empieza desactivado y requiere una ficha de Comunidad. Solo las amistades aceptadas reciben el número de nivel al consultar el perfil. La XP exacta, los contadores y el historial permanecen privados. **Mostrar selección a amigos** y los permisos de **Mi actividad** son independientes.
+
+Para instalar el servicio y el catálogo consulta [XP verificada en el servidor](vitrina.md#xp-verificada-en-el-servidor).
 
 ## Destacar logros
 
@@ -78,7 +114,7 @@ Usa fondos transparentes. El perfil conserva la proporción y los colores origin
 
 ## Entregar datos al perfil
 
-Los 50 premios de Eri ya usan el arte de [PrizeArt](../lib/views/achievements/prize_art.dart). Los datos de nivel, estadísticas y otros accesorios siguen siendo opcionales. Para ampliarlos añade el objeto `showcase` a la ficha propia que recibe [`Community.card`](../lib/services/profiles/community.dart) y a la ficha pública que devuelve `Community.profile(target)` dentro de `profile`. En las respuestas que actualicen la ficha completa, incluye también `showcase`. El [modelo de presentación](../lib/services/profiles/profile_showcase.dart) acepta este ejemplo.
+Los 50 premios de Eri ya usan el arte de [PrizeArt](../lib/views/achievements/prize_art.dart). La barra del propietario usa su vitrina activa. Los datos de nivel de una ficha antigua sirven como presentación cuando falta una vitrina con XP. Las estadísticas y los demás accesorios son opcionales. Para ampliarlos añade el objeto `showcase` a la ficha propia que recibe [`Community.card`](../lib/services/profiles/community.dart) y a la ficha pública que devuelve `Community.profile(target)` dentro de `profile`. En las respuestas que actualicen la ficha completa, incluye también `showcase`. El [modelo de presentación](../lib/services/profiles/profile_showcase.dart) acepta este ejemplo.
 
 ```json
 {
@@ -136,9 +172,9 @@ La previsualización y los accesorios se inspiran en los [perfiles personalizado
 ```sh
 flutter test test/profile_activity_test.dart test/music_controller_test.dart test/discord_playback_test.dart
 flutter test test/profile_banner_test.dart test/profile_showcase_test.dart test/community_ui_test.dart
-flutter test test/medal_book_test.dart test/medal_profile_test.dart test/medal_showcase_test.dart test/medal_sync_test.dart
+flutter test test/experience_test.dart test/medal_book_test.dart test/medal_profile_test.dart test/medal_showcase_test.dart test/medal_sync_test.dart
 node --test tools/community/test_hub.mjs tools/community/test_forum.mjs
 ERI_PROFILE_SCREENSHOTS=build/perfil flutter test test/profile_preview_test.dart
 ```
 
-Con `@electric-sql/pglite` disponible en Node, `node test/profile_activity.test.cjs` verifica localmente los permisos, la caducidad y los cambios de sesión. La última orden del bloque genera capturas de escritorio y móvil con los datos de la demo. En Linux utiliza Noto Sans si está instalada.
+Con `@electric-sql/pglite` disponible en Node, `node test/verified_medals.test.cjs` prueba los logros, la XP y los controles de privacidad. El comando `node test/profile_activity.test.cjs` verifica localmente los permisos, la caducidad y los cambios de sesión. La última orden del bloque genera capturas de escritorio y móvil con los datos de la demo. En Linux utiliza Noto Sans si está instalada.

@@ -2,6 +2,8 @@
 
 Desde **Mi biblioteca → Mi vitrina**, toca una pieza para ver cómo conseguirla. En móvil abre el trofeo de Biblioteca. Puedes destacar tres, elegir cuál ocupa el centro y cambiar el paisaje. Un punto dorado en el trofeo avisa cuando hay logros nuevos.
 
+Pulsa la barra de nivel para ver [cómo ganar XP y desbloquear accesorios](perfil-vitrina.md#nivel-y-experiencia). El nivel empieza en 1 y el trofeo de la biblioteca avisa cuando subes de nivel.
+
 Hay **50 logros** y cinco paisajes. Las 20 medallas llevan cintas, los 18 emblemas tienen forma de escudo y los 12 trofeos se apoyan en un pedestal. Cada pieza tiene una ilustración propia. Activa **Por conseguir** para ver primero las que tienen mayor porcentaje de avance. Puedes combinarlo con el filtro de tipo. Al tocar una pieza bloqueada podrás verla a color. En los retos de calendario y duración también verás qué partes faltan.
 
 En **Editar perfil → Elegir portada de logros**, selecciona **Usar portada**. La imagen se aplica al borrador. Para publicarla, pulsa **Guardar perfil**. El perfil muestra una foto fija de la selección. Si consigues otra medalla, puedes volver a montar la portada cuando quieras. Para quitarla, elige otra imagen en el editor y guarda.
@@ -11,7 +13,7 @@ En **Editar perfil → Elegir portada de logros**, selecciona **Usar portada**. 
 1. Inicia sesión con la misma cuenta de Eri en cada equipo. En **Mi biblioteca → Mi vitrina**, selecciona **Sincronizar y verificar logros** y acepta el aviso en cada dispositivo. La opción está desactivada inicialmente. El emparejamiento antiguo por código no identifica una cuenta de Eri.
 2. **Verificados** muestra el progreso, las fechas, las piezas destacadas y el fondo que confirma el servidor. Se actualiza al abrir la vitrina, al volver a la aplicación, al recibir un premio y cada minuto mientras la vitrina esté visible. Usa el botón de actualizar para consultarlo al momento.
 3. **En este equipo** conserva tu vitrina anterior y permite avanzar sin conexión. Un premio local no se convierte en verificado al iniciar sesión. Puedes volver a reproducir un episodio para validarlo. Los segundos sin conexión solo cuentan en la colección local. Para verificar logros de Descargas necesitas conexión mientras los reproduces.
-4. Para presumir los logros en Comunidad, activa **Mostrar selección a amigos**. Solo los amigos aceptados verán las piezas destacadas con el sello de Eri. Los demás datos de progreso son privados. Puedes ocultar las piezas desmarcando la opción. La imagen de portada que guardes por separado seguirá siendo visible según los ajustes del perfil.
+4. Para presumir los logros en Comunidad, activa **Mostrar selección a amigos**. Solo los amigos aceptados verán las piezas destacadas con el sello de Eri. Puedes activar **Mostrar nivel a amigos** por separado para enseñar solo el número. La XP exacta, las fechas y los contadores son privados. Puedes ocultar las piezas desmarcando la opción. La imagen de portada que guardes por separado seguirá siendo visible según los ajustes del perfil.
 5. El botón de la nube tachada detiene la verificación en el dispositivo sin eliminar los premios de la cuenta ni cambiar la selección compartida. Si quieres ocultar esa selección, hazlo antes de desactivar la sincronización.
 
 El servidor usa su reloj y el desplazamiento horario de la primera conexión de la cuenta. El calendario verificado mantiene ese desplazamiento aunque viajes o cambies la hora del equipo. La reproducción verificada funciona en un dispositivo a la vez. Si cambias de dispositivo, pausa el anterior y continúa en el nuevo. Si aparece un aviso de interrupción, pausa y reanuda en el dispositivo que quieras usar. Las salas verificadas necesitan una sala de Eri en línea con al menos un invitado presente. Una sala local no ofrece esa comprobación.
@@ -68,7 +70,7 @@ Los premios locales, días, selección y datos de conteo se guardan en la caja H
 
 La versión de 22 piezas conserva sus identificadores, fechas, portada y avances. Al abrir Eri se evalúan los nuevos umbrales que pueden comprobarse con los contadores guardados. Las métricas nuevas, como la duración o las series distintas, empiezan a contar al actualizar. Para identificar las series se guardan hasta 4096 huellas con un contador limitado a doce episodios por serie. Esta tabla se borra al completar los tres retos acumulativos por serie. El reto diario conserva hasta tres huellas del último día de reproducción.
 
-El contador reutiliza el flujo de posición. Se conservan los 12 episodios parciales más recientes con un bit por segundo y hasta 4096 huellas de episodios completados para evitar repeticiones. Al superar esos límites se descarta el registro más antiguo, conservando los premios. Se guarda un avance cada 90 segundos nuevos, al cambiar o cerrar la reproducción y al ganar o editar piezas. En un cierre abrupto se puede perder el avance desde el último guardado.
+El contador reutiliza el flujo de posición. Se conservan los 12 episodios parciales más recientes con un bit por segundo. La vitrina conserva las huellas de los episodios completados para evitar repeticiones incluso después de 4096 episodios. Una versión anterior pudo descartar huellas al superar ese límite. Cada entrega completada guarda como clave la huella de su primer episodio. La copia de una descarga identificada puede guardar el ID de su ficha pública y el número de episodios para calcular el bono sin conexión. Se guarda un avance cada 90 segundos nuevos, al cambiar o cerrar la reproducción y al ganar o editar piezas. En un cierre abrupto se puede perder el avance desde el último guardado.
 
 ## Reglas del servidor
 
@@ -78,10 +80,33 @@ Al reproducir se envían huellas de serie y episodio, duración, posición, modo
 
 La verificación acredita que la actividad recibida cumple las reglas. Las extensiones no ofrecen constancia independiente de la identidad, la duración o la reproducción efectiva del archivo. Un cliente modificado podría simular actividad en tiempo real. El servicio no puede comprobar si alguien estuvo mirando la pantalla.
 
+## XP verificada en el servidor
+
+1. Después de [`verified_medals`](../supabase/migrations/20261228100048_verified_medals.sql), aplica [`profile_experience`](../supabase/migrations/20261228223207_profile_experience.sql). El cliente sigue usando `public.eri_medals` con su propia sesión. La XP de episodios y logros funciona desde esta migración. La función `hub` no interviene en el cálculo.
+2. Para el bono de anime, genera el catálogo desde una edición de confianza de [Anime Offline Database](https://github.com/manami-project/anime-offline-database) de Manami. Usa el JSONL oficial descomprimido con su cabecera o el directorio de un índice de catálogo de Eri que contenga `source.json` y `records.jsonl`. El [conversor](../tools/community/xp_catalog.dart) solo usa entradas finalizadas con un ID de AniList inequívoco y un total válido. Descarta conflictos y emite únicamente pares de enteros, además de la atribución del catálogo. Conserva la atribución y las condiciones ODbL 1.0 y DbCL 1.0.
+3. Ejecuta el SQL generado como propietario de las migraciones en la base de la instalación. Primero pruébalo en un entorno de desarrollo. Repite la importación cuando haya una edición nueva. Las entregas existentes se mantienen y las nuevas se reconocen en la próxima sincronización. El cliente nunca sube ni el catálogo ni recuentos de episodios.
+
+```sh
+flutter pub get
+dart run tools/community/xp_catalog.dart /ruta/anime-offline-database.jsonl > catalogo-xp.sql
+psql -X -v ON_ERROR_STOP=1 -f catalogo-xp.sql
+```
+
+El ejemplo usa la conexión seleccionada en el entorno de `psql`. Comprueba la carga desde esa misma conexión.
+
+```sql
+select count(distinct anime) as entregas, count(*) as episodios
+from eri_account.xp_catalog;
+```
+
+La tabla privada contiene las huellas canónicas de los episodios regulares 1…N, sin títulos ni perfiles. La función compara esas huellas con las reproducciones terminadas del propietario. Solo se reconoce una entrega al alcanzar el conjunto completo, aunque sus capítulos se hayan visto fuera de orden o antes de cargar el catálogo. El servidor calcula la XP a partir del recuento de episodios, las entregas completadas y las fechas únicas de las piezas. El reproductor conserva la misma frecuencia de avisos. Las consultas de amigos usan el nivel ya calculado a partir de esos contadores.
+
+La respuesta privada incluye `book.experience` con `episodes`, `anime`, `achievements` (XP de logros), `total`, `number`, `xp` y `nextXp`. El campo opcional `shareLevel` de la operación `style` usa la misma versión de edición que la portada. Si un cliente antiguo lo omite conserva el permiso anterior. La operación `friends` solo añade `level` cuando hay autorización. Un servidor anterior sigue mostrando las piezas sin otorgar XP verificada.
+
 ## Comprobación
 
 ```sh
-flutter test test/medal_book_test.dart test/medal_showcase_test.dart test/medal_profile_test.dart test/medal_sync_test.dart
+flutter test test/experience_test.dart test/medal_book_test.dart test/medal_showcase_test.dart test/medal_profile_test.dart test/medal_sync_test.dart
 node test/verified_medals.test.cjs
 ```
 

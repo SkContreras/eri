@@ -43,7 +43,10 @@ Future<void> showProfileItem(BuildContext context, ShowcaseItem item, bool es) {
             ),
             const SizedBox(height: 4),
             Text(
-              item.caption(es),
+              item.prize == null
+                  ? item.caption(es)
+                  : '${item.caption(es)} · ${item.rarity.label(es)} · +${item.prize!.rarity.xp} XP',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,

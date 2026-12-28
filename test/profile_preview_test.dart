@@ -146,6 +146,16 @@ void main() {
       );
       await capture(tester, 'perfil-$width');
       if (width == 1344 || width == 390) {
+        final progress = find.byKey(const Key('profile-progress'));
+        await tester.tap(progress);
+        await capture(tester, 'experiencia-$width');
+        expect(find.text('Mi experiencia'), findsOneWidget);
+        final rewards = find.byKey(const Key('xp-rewards'));
+        await tester.tap(rewards);
+        await capture(tester, 'recompensas-$width');
+        expect(find.text('Recompensas'), findsOneWidget);
+        await tester.tap(find.byType(CloseButton).last);
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('profile-activity-settings')));
         await capture(tester, 'privacidad-actividad-$width');
         expect(find.text('Mostrarme en línea'), findsOneWidget);
@@ -173,7 +183,7 @@ void main() {
         await capture(tester, 'equipado');
         community.card = {...community.card}..remove('showcase');
         await community.refresh();
-        await capture(tester, 'sin-nivel');
+        await capture(tester, 'perfil-local');
       } else {
         await tester.tap(find.text('Cancelar'));
         await tester.pumpAndSettle();

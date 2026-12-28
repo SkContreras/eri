@@ -970,6 +970,8 @@ class DetailPageController extends GetxController {
         if(first.audio==CatalogAudio.other||first.audio==CatalogAudio.unknown)first.audioLabel.trim().toLowerCase(),
         first.edition.name,if(unknown)[first.source.package,first.source.url,first.group,first.episode.url]],
       canonical:true, aliasIdentities:aliases,
+      finishedRelease: FinishedRelease.fromCatalog(episode.release.id, episode.release.count,
+        finished:episode.release.finished),
       medalId: episodeStamp(package:first.source.package, detail:first.source.url,
         group:first.group, locator:first.episode.url, canonical:episode.key),
       seriesIdentity:['canonical-series',unifiedCatalog.value?.structure.root.id??episode.release.id],

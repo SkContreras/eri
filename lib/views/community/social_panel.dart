@@ -77,6 +77,7 @@ class _SocialPanelState extends State<SocialPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!c.busy) unawaited(c.refresh());
+      if (page == SocialPage.me) unawaited(widget.medalSync?.refresh());
     });
   }
 
@@ -569,7 +570,10 @@ class _SocialPanelState extends State<SocialPanel> {
   Widget? _verified(Json card) {
     final sync = widget.medalSync;
     final target = card['code'];
-    if (sync == null || target is! String || page != SocialPage.person) {
+    if (sync == null ||
+        target is! String ||
+        page != SocialPage.person ||
+        !c.friends.any((friend) => friend['code'] == target)) {
       return null;
     }
     return VerifiedProfilePins(
@@ -577,7 +581,9 @@ class _SocialPanelState extends State<SocialPanel> {
       code: target,
       es: widget.es,
       source: sync,
-      builder: (prizes) {
+      builder: (verified) {
+        final prizes = verified.pins;
+        final number = verified.level;
         final display = ProfileShowcase.parse(
           null,
         ).withPrizes(prizes, prizes, widget.es);
@@ -588,9 +594,21 @@ class _SocialPanelState extends State<SocialPanel> {
             children: [
               ProfileHeading(
                 Icons.verified_rounded,
-                t('Logros verificados', 'Verified achievements'),
+                prizes.isNotEmpty
+                    ? t('Logros verificados', 'Verified achievements')
+                    : t('Nivel verificado', 'Verified level'),
+                trailing: number == null
+                    ? null
+                    : Text(
+                        t('Nivel $number', 'Level $number'),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
               ),
-              ProfileShelf(es: widget.es, data: display, look: display.look),
+              if (prizes.isNotEmpty)
+                ProfileShelf(es: widget.es, data: display, look: display.look),
             ],
           ),
         );
@@ -786,7 +804,10 @@ class _SocialPanelState extends State<SocialPanel> {
       refresh: _loading || c.busy
           ? null
           : me
-          ? c.refresh
+          ? () {
+              unawaited(c.refresh());
+              unawaited(widget.medalSync?.refresh());
+            }
           : () => _profile(card['code'] as String),
       loading: _loading || c.busy,
       notice: _notice == null && c.problem == null

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:jiruhub/services/profiles/profile_showcase.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 
+import '../achievements/experience_sheet.dart';
 import 'profile_glass.dart';
 import 'profile_identity.dart';
 import 'showcase_view.dart';
@@ -74,6 +75,30 @@ class _ProfileViewState extends State<ProfileView> {
   void dispose() {
     _scroll.dispose();
     super.dispose();
+  }
+
+  Future<void> _experience() async {
+    final source = _data;
+    final xp = source.experience;
+    if (!widget.mine || xp == null) return;
+    final reward = await showExperience(
+      context,
+      xp: xp,
+      verified: source.verifiedXp,
+      es: widget.es,
+      preview: _store != null,
+      blur: widget.blur,
+    );
+    if (!mounted ||
+        reward == null ||
+        _store == null ||
+        source.verifiedXp != _data.verifiedXp) {
+      return;
+    }
+    final item = _data.items[reward.id];
+    if (item == null) return;
+    _open();
+    if (!_look.includes(item)) setState(() => _draft = _look.toggle(item));
   }
 
   void _open() {
@@ -306,7 +331,14 @@ class _ProfileViewState extends State<ProfileView> {
               sliver: SliverList.list(
                 children: [
                   if (widget.notice != null) widget.notice!,
-                  if (hasProgress) ProfileProgress(_data, es: widget.es),
+                  if (hasProgress)
+                    ProfileProgress(
+                      _data,
+                      es: widget.es,
+                      onExperience: widget.mine && _data.experience != null
+                          ? _experience
+                          : null,
+                    ),
                   if (showShelf || showCollection) ...[
                     if (hasProgress) SizedBox(height: dense ? 11 : 14),
                     ProfileHeading(

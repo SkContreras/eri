@@ -138,8 +138,125 @@ async function run(){
         raise exception 'Missing pieces %',(select array_agg(id) from eri_account.medal_rules where not b.dates ? id);
       end if;
     end $$`);
+  await checkExperience();
   await sql(`delete from auth.users where id='${owner}'`);
   assert.equal((await row('select count(*)::int as n from eri_account.medal_views')).n,0);
   console.log('OK: permissions, two sessions, clock, replay, overlap, styles, privacy, rooms, revocation, cleanup.');
 }
+
+async function checkExperience() {
+  // Upgrade a live book. No replays or loss of verified dates required.
+  const before = await read();
+  await sql(fs.readFileSync('supabase/migrations/20261228223207_profile_experience.sql','utf8'));
+  const rules = (await db.query('select id,xp from eri_account.medal_rules')).rows;
+  const catalog = fs.readFileSync('lib/services/achievements/catalog.dart','utf8');
+  const tiers = {common:50, rare:150, epic:350, legendary:750};
+  const tierById = new Map(Array.from(catalog.matchAll(
+    /(\w+)\(\s*Milestone\.\w+,\s*\d+,\s*PrizeKind\.\w+,\s*PrizeRarity\.(\w+),/g),
+    ([,id,rarity]) => [id, tiers[rarity]]));
+  assert.equal(tierById.size,50);
+  for (const r of rules) assert.equal(tierById.get(r.id), r.xp, r.id);
+  const verify = (book,anime) => {
+    const xp = book.experience;
+    const achievements = Object.keys(book.dates).reduce((sum,id)=>sum+tierById.get(id),0);
+    const episodes = book.counts.episodes || 0;
+    const total = episodes*10 + anime*100 + achievements;
+    let number=1, nextXp=100, current=total;
+    while(current>=nextXp) {current-=nextXp; number++; nextXp+=50;}
+    assert.deepEqual(xp,{episodes,anime,achievements,total,number,xp:current,nextXp});
+  };
+  const base = await read();
+  assert.deepEqual(base.dates,before.dates);
+  assert.equal(base.shareLevel,false);
+  verify(base,0);
+  assert.deepEqual((await read()).experience,base.experience);
+  for(const role of ['authenticated','anon']) {
+    await sql('set role '+role);
+    for(const statement of [
+      'select * from eri_account.xp_catalog',
+      'select eri_account.xp_register_release(1,1)',
+      "select eri_account.medal_events('read','{}')",
+      "select eri_account.xp_completed('"+owner+"')",
+      "select eri_account.xp_snapshot(null::eri_account.medal_books)",
+      "update eri_account.medal_rules set xp=750",
+      "update eri_account.medal_books set completed_anime=99"
+    ]) await assert.rejects(sql(statement),/permission denied/);
+    await sql('reset role');
+  }
+  for (const key of ['xp','total','level','anime','experience','shareLevel']) {
+    assert.equal((await rpc('read',{offset:0,[key]:1})).status,'invalid');
+  }
+  assert.equal((await start(5,0,{anime:1})).status,'invalid');
+  const stamp=(id,n)=>require('node:crypto').createHash('sha256')
+      .update(JSON.stringify(['release',id,n])).digest('hex');
+  const finish=async(id,n)=>{
+    const playback=await start(1,0,{episode:stamp(id,n)});
+    assert.ok(playback.lease);
+    return (await tick(playback.lease,80,50)).book;
+  };
+  const register=async(id,n)=>(await row(
+    'select eri_account.xp_register_release($1,$2) as n',[id,n])).n;
+  const anime=61000001;
+  assert.equal(await register(anime,2),2);
+  assert.equal(await register(anime,1),0);
+  await assert.rejects(register(anime+1,0),/invalid_parameter_value|invalid parameter/i);
+  // Last episode alone, prologue and episodes from another installment cannot
+  // fill the missing first chapter. A backfilled manifest applies on refresh.
+  verify(await finish(anime,2),0);
+  verify(await finish(anime,0),0);
+  verify(await finish(anime+1,1),0);
+  const awarded=await finish(anime,1);
+  verify(awarded,1);
+  assert.equal((await start(1,0,{episode:stamp(anime,1)})).done,true);
+  assert.deepEqual((await read()).experience,awarded.experience);
+  assert.equal(await register(anime+1,1),1);
+  const updated=await read();
+  verify(updated,2);
+  assert.equal(updated.experience.total,awarded.experience.total+100);
+  assert.deepEqual((await read()).experience,updated.experience);
+
+  const style={version:updated.version, sky:updated.sky,pins:updated.pins, share:false};
+  const target={target:'000000000001'};
+  const friends=async()=>{await act(other,guest);const result=await rpc('friends',target);await act(owner,desktop);return result;};
+  assert.deepEqual(await friends(),{status:'ok',pins:[]});
+  assert.equal((await rpc('style',{...style,shareLevel:'true'})).status,'invalid');
+  assert.equal((await rpc('style',{...style,shareLevel:true,xp:500})).status,'invalid');
+  const optIn=await rpc('style',{...style,shareLevel:true});
+  assert.equal(optIn.book.shareLevel,true);
+  verify(optIn.book,2);
+  const publicLevel = {status:'ok',pins:[],level:optIn.book.experience.number};
+  assert.deepEqual(await friends(),publicLevel);
+  assert.equal((await rpc('style',{...style,shareLevel:false})).status,'conflict');
+  assert.deepEqual(await friends(),publicLevel);
+  await sql('update eri_social.links set accepted=false');
+  assert.deepEqual(await friends(),{status:'ok',pins:[]});
+  await sql('update eri_social.links set accepted=true');
+  // An older device editing the pins must not change level privacy.
+  const pins=await rpc('style',{...style,version:optIn.book.version,share:true});
+  assert.deepEqual(await friends(),{...publicLevel,pins:style.pins});
+  const hidden=await rpc('style',{...style,version:pins.book.version,share:true,shareLevel:false});
+  assert.equal(hidden.book.shareLevel,false);
+  assert.deepEqual(await friends(),{status:'ok',pins:style.pins});
+  await act(other,guest);
+  const stranger=await read();
+  verify(stranger,0);
+  assert.equal(stranger.experience.total,50);
+  await act(owner,phone);
+  await assert.rejects(read(),/insufficient_privilege|insufficient privilege|42501/);
+  await act(owner,desktop);
+  // Test exact level boundaries, including beyond the UI milestones.
+  const {rows} = await db.query(`
+    select n,delta,eri_account.xp_snapshot(jsonb_populate_record(
+      null::eri_account.medal_books,jsonb_build_object('dates','{}'::jsonb,
+      'counts',jsonb_build_object('episodes',(25::bigint*(n-1)*(n+2))/10+delta),
+      'completed_anime',0))) as xp
+    from unnest(array[2,3,4,5,20,100,1000,20000]) n cross join generate_series(-1,1) delta`);
+  for (const {n,delta,xp} of rows) {
+    assert.equal(xp.number,delta<0?n-1:n);
+    assert.equal(xp.xp,delta<0?50*n-10:delta*10);
+    assert.equal(xp.nextXp,50*(xp.number+1));
+  }
+  console.log('OK: XP upgrade, all 50 tiers, thresholds, replay, complete releases, read-only access, separate friend controls.');
+}
+
 run().catch(e=>{ console.error(e.message,e.where,e.position,e.detail,e.stack?.slice(0,530));process.exitCode=1; }).finally(()=>db.close());

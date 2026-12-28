@@ -11,6 +11,7 @@ En la bienvenida de escritorio pulsa **Continuar con Google** para entrar o regi
 5. Al activar **Mostrar mi red de amigos**, otras personas pueden descubrir las amistades que también hayan activado esa opción. Puedes desactivarla cuando quieras. Tu propia lista de contactos sigue accesible en **Amigos**.
 6. El contador de **Vitrina** abre los [50 logros](vitrina.md). En **Personalizar** puedes destacar hasta cinco piezas y equipar los accesorios que tengas. La apariencia se guarda en este dispositivo. **Mostrar selección a amigos** comparte por separado hasta tres premios verificados. Consulta la [guía de perfil, portadas y favoritos](perfil-vitrina.md).
 7. En **Mi perfil → Mi actividad** elige si tus amigos pueden ver qué anime estás viendo o qué canción escuchas. Durante la reproducción, el candado abre estos controles. Ambos permisos empiezan desactivados. Consulta [cómo compartir y ocultar la actividad](perfil-vitrina.md#mi-actividad).
+8. Pulsa la barra de nivel para consultar [tu experiencia y tus recompensas](perfil-vitrina.md#nivel-y-experiencia). Puedes activar **Mostrar nivel a amigos** desde la vitrina verificada sin compartir tu historial.
 
 ## Contactos, mensajes e invitaciones
 

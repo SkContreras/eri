@@ -1,9 +1,10 @@
 import 'package:hive/hive.dart';
 import 'package:jiruhub/services/achievements/catalog.dart';
 import 'package:jiruhub/services/achievements/medal_book.dart';
+import 'package:jiruhub/services/achievements/experience.dart';
 
 /// Display data only. The caller supplies the visible collection for this card.
-/// Unlock rules, ownership and XP are never computed from local activity.
+/// Only the owner's book contributes level rewards, never an editable look.
 enum ShowcaseKind {
   achievement,
   medal,
@@ -16,6 +17,97 @@ enum ShowcaseKind {
 }
 
 enum ShowcaseRarity { common, rare, epic, legendary, special }
+
+/// Unlocks are derived from the active book on every rebuild. The persisted
+/// look may only select pieces available at that level.
+enum LevelReward {
+  jade(
+    2,
+    ShowcaseKind.frame,
+    ShowcaseRarity.common,
+    'Halo de jade',
+    'Jade halo',
+  ),
+  narrator(
+    4,
+    ShowcaseKind.title,
+    ShowcaseRarity.rare,
+    'Cronista',
+    'Chronicler',
+    'star',
+  ),
+  stardust(
+    7,
+    ShowcaseKind.decoration,
+    ShowcaseRarity.epic,
+    'Polvo estelar',
+    'Stardust',
+  ),
+  moon(
+    10,
+    ShowcaseKind.banner,
+    ShowcaseRarity.epic,
+    'Luna violeta',
+    'Violet moon',
+    'moon',
+  ),
+  sun(
+    15,
+    ShowcaseKind.frame,
+    ShowcaseRarity.legendary,
+    'Corona solar',
+    'Solar crown',
+  ),
+  legend(
+    20,
+    ShowcaseKind.title,
+    ShowcaseRarity.legendary,
+    'Leyenda de Eri',
+    'Eri legend',
+    'fire',
+  ),
+  rose(
+    30,
+    ShowcaseKind.banner,
+    ShowcaseRarity.special,
+    'Cerezo en flor',
+    'Cherry blossom',
+    'flower',
+  ),
+  nova(
+    50,
+    ShowcaseKind.decoration,
+    ShowcaseRarity.legendary,
+    'Constelación áurea',
+    'Golden constellation',
+  );
+
+  const LevelReward(
+    this.level,
+    this.kind,
+    this.rarity,
+    this.es,
+    this.en, [
+    this.glyph,
+  ]);
+  final int level;
+  final ShowcaseKind kind;
+  final ShowcaseRarity rarity;
+  final String es, en;
+  final String? glyph;
+  String get id => 'eri-level-$name';
+  String label(bool spanish) => spanish ? es : en;
+  ShowcaseItem item(bool spanish) => ShowcaseItem._(
+    id: id,
+    name: label(spanish),
+    kind: kind,
+    rarity: rarity,
+    glyph: glyph,
+    description: spanish
+        ? 'Recompensa del nivel $level.'
+        : 'Level $level reward.',
+  );
+}
 
 enum ProfileAccent { automatic, peach, rose, violet, ocean, mint }
 
@@ -66,6 +158,7 @@ class ShowcaseItem {
         .firstOrNull;
     if (id is! String ||
         !_identifier.hasMatch(id) ||
+        id.startsWith('eri-level-') ||
         name == null ||
         kind == null) {
       return null;
@@ -142,7 +235,16 @@ class ProfileLook {
 }
 
 class ProfileShowcase {
-  ProfileShowcase._(this.level, this.stats, this.items, this._look);
+  ProfileShowcase._(
+    this.level,
+    this.stats,
+    this.items,
+    this._look, {
+    this.experience,
+    this.verifiedXp = false,
+  });
+  final Experience? experience;
+  final bool verifiedXp;
   final ProfileLevel? level;
   final Map<ProfileMetric, int> stats;
   final Map<String, ShowcaseItem> items;
@@ -190,7 +292,21 @@ class ProfileShowcase {
   /// prize, influence progress, or masquerade as an earned local piece.
   ProfileShowcase withMedals(MedalBook? book, bool es) {
     if (book == null || book.earnedCount == 0) return this;
-    return withPrizes(Prize.values.where(book.owns), book.pins, es);
+    final collection = withPrizes(Prize.values.where(book.owns), book.pins, es);
+    final xp = book.experience;
+    if (xp == null) return collection;
+    return ProfileShowcase._(
+      (number: xp.number, xp: xp.xp, nextXp: xp.nextXp),
+      Map.unmodifiable({...stats, ProfileMetric.anime: xp.anime}),
+      Map.unmodifiable({
+        ...collection.items,
+        for (final reward in LevelReward.values)
+          if (reward.level <= xp.number) reward.id: reward.item(es),
+      }),
+      collection._look,
+      experience: xp,
+      verifiedXp: book.verified,
+    );
   }
 
   ProfileShowcase withPrizes(
@@ -209,7 +325,7 @@ class ProfileShowcase {
           kind: p.kind == PrizeKind.medal
               ? ShowcaseKind.medal
               : ShowcaseKind.achievement,
-          rarity: ShowcaseRarity.common,
+          rarity: ShowcaseRarity.values.byName(p.rarity.name),
           prize: p,
         ),
     };
@@ -217,10 +333,14 @@ class ProfileShowcase {
     final hasPins =
         existing is List &&
         existing.any((id) => id is String && visible[id]?.kind.canPin == true);
-    return ProfileShowcase._(level, stats, Map.unmodifiable(visible), {
-      ..._look,
-      if (!hasPins) 'pins': pins.map(key).toList(),
-    });
+    return ProfileShowcase._(
+      level,
+      stats,
+      Map.unmodifiable(visible),
+      {..._look, if (!hasPins) 'pins': pins.map(key).toList()},
+      experience: experience,
+      verifiedXp: verifiedXp,
+    );
   }
 
   /// Reconcile old local preferences, an in-flight draft or a server response

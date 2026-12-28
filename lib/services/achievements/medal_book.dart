@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import 'catalog.dart';
+import 'experience.dart';
 
 typedef SaveMedals = Future<void> Function(Map<String, Object> data);
 typedef PartyProof = ({String room, String member});
@@ -32,10 +33,48 @@ String episodeStamp({
   required String locator,
   ({int releaseId, int number})? canonical,
 }) {
-  final data = canonical == null
-      ? ['source', package, detail, group, locator]
-      : ['release', canonical.releaseId, canonical.number];
+  if (canonical != null) {
+    return _canonicalStamp(canonical.releaseId, canonical.number);
+  }
+  final data = ['source', package, detail, group, locator];
   return sha256.convert(utf8.encode(jsonEncode(data))).toString();
+}
+
+String _canonicalStamp(int id, int n) =>
+    sha256.convert(utf8.encode(jsonEncode(['release', id, n]))).toString();
+
+/// Trusted local metadata for one finished installment, never a playlist
+/// length or a franchise root. Neither ID nor count goes to the medals RPC.
+class FinishedRelease {
+  const FinishedRelease._(this.id, this.episodes);
+  final int id, episodes;
+  static FinishedRelease? fromCatalog(
+    int id,
+    int? count, {
+    required bool finished,
+  }) {
+    if (!finished ||
+        id <= 0 ||
+        id > 2147483647 ||
+        count == null ||
+        count < 1 ||
+        count > 20000) {
+      return null;
+    }
+    return FinishedRelease._(id, count);
+  }
+
+  Map<String, int> toJson() => {'id': id, 'episodes': episodes};
+  static FinishedRelease? fromJournal(Object? raw) {
+    if (raw is! Map || raw['id'] is! int || raw['episodes'] is! int) {
+      return null;
+    }
+    return fromCatalog(
+      raw['id'] as int,
+      raw['episodes'] as int,
+      finished: true,
+    );
+  }
 }
 
 /// Matches the grouping key already used by Downloads.
@@ -124,6 +163,19 @@ class MedalBook extends ChangeNotifier {
   final _pins = <Prize>[];
   final _visits = <int>{};
   final _finished = <String>{};
+  // Each completed anime is keyed by the stamp of episode one.
+  final _anime = <String>{};
+  Experience? _verifiedXp;
+  Experience? get experience {
+    if (verified) return _verifiedXp;
+    if (_writer == null) return null;
+    return Experience.local(
+      episodes: count(Milestone.episodes),
+      anime: _anime.length,
+      earned: _earned.keys,
+    );
+  }
+
   final _partial = <String, _Coverage>{};
   // Only retain the distinct values required for each goal.
   static const _limits = {
@@ -152,7 +204,10 @@ class MedalBook extends ChangeNotifier {
   bool get failed => _failed;
   Iterable<Prize> get newPieces =>
       _earned.keys.where((p) => !_seen.contains(p));
-  bool get hasNew => newPieces.isNotEmpty;
+  int? _seenLevel;
+  bool get leveledUp =>
+      _seenLevel != null && (experience?.number ?? 0) > _seenLevel!;
+  bool get hasNew => newPieces.isNotEmpty || leveledUp;
   int get earnedCount => _earned.length;
   Scenery get backdrop => _backdrop;
   List<Prize> get pins => List.unmodifiable(_pins);
@@ -212,6 +267,9 @@ class MedalBook extends ChangeNotifier {
       ..clear()
       ..addAll(pins);
     _backdrop = sky;
+    _verifiedXp = Experience.fromServer(data['experience']);
+    // Treat the first snapshot for this session as the baseline.
+    _seenLevel ??= _verifiedXp?.number;
     notifyListeners();
   }
 
@@ -222,6 +280,8 @@ class MedalBook extends ChangeNotifier {
     _distinct.clear();
     _pins.clear();
     _seen.clear();
+    _verifiedXp = null;
+    _seenLevel = null;
     _backdrop = Scenery.tide;
     notifyListeners();
   }
@@ -262,9 +322,11 @@ class MedalBook extends ChangeNotifier {
         _visits.addAll(days.whereType<int>().where(_validDay).take(100));
       }
       if (finished is List) {
-        _finished.addAll(
-          finished.whereType<String>().where(_stamp.hasMatch).take(4096),
-        );
+        _finished.addAll(finished.whereType<String>().where(_stamp.hasMatch));
+        final anime = raw['anime'];
+        if (anime is List) {
+          _anime.addAll(anime.whereType<String>().where(_finished.contains));
+        }
       }
       if (partial is Map) {
         for (final item in partial.entries.take(_maxPartial)) {
@@ -342,6 +404,9 @@ class MedalBook extends ChangeNotifier {
     _record(Milestone.landscapes, _backdrop.index);
     _displayProgress();
     _award(day, changed: added);
+    final last = raw is Map ? _number(raw['seenLevel']) : 0;
+    final level = experience!.number;
+    _seenLevel = last > 0 && last <= level ? last : level;
   }
 
   void visit([DateTime? now]) {
@@ -378,6 +443,7 @@ class MedalBook extends ChangeNotifier {
   void markSeen() {
     if (!hasNew) return;
     _seen.addAll(_earned.keys);
+    _seenLevel = experience?.number;
     if (verified) {
       notifyListeners();
     } else {
@@ -442,6 +508,7 @@ class MedalBook extends ChangeNotifier {
     required bool offline,
     required bool sharedRoom,
     required String? series,
+    required FinishedRelease? release,
   }) {
     if (_writer == null || _finished.contains(id) || !_stamp.hasMatch(id)) {
       return;
@@ -470,8 +537,7 @@ class MedalBook extends ChangeNotifier {
     }
     _partial.remove(id);
     _finished.add(id);
-    // Bound the deduplication window without losing any awarded pieces.
-    if (_finished.length > 4096) _finished.remove(_finished.first);
+    _checkAnime(release);
     if (_visits.length < 100) _visits.add(day);
     void bump(Milestone m) {
       _counts[m] = count(m) + 1;
@@ -536,6 +602,19 @@ class MedalBook extends ChangeNotifier {
     _award(day);
   }
 
+  // Check only on a new completion or when revisiting an episode whose
+  // release has since finished airing. Missing or irregular episodes can't
+  // substitute for a regular episode. Streams and downloads share stamps.
+  bool _checkAnime(FinishedRelease? release) {
+    if (release == null || release.episodes > _finished.length) return false;
+    final first = _canonicalStamp(release.id, 1);
+    if (_anime.contains(first) || !_finished.contains(first)) return false;
+    for (var n = release.episodes; n >= 2; n--) {
+      if (!_finished.contains(_canonicalStamp(release.id, n))) return false;
+    }
+    return _anime.add(first);
+  }
+
   void _recordSeries(String id) {
     if (_daily.length < 3) _daily.add(id);
     _best(Milestone.dailySeries, _daily.length);
@@ -574,6 +653,7 @@ class MedalBook extends ChangeNotifier {
           'pins': [for (final p in _pins) p.name],
           'backdrop': _backdrop.name,
           'seen': [for (final p in _seen) p.name],
+          if (_seenLevel != null) 'seenLevel': _seenLevel!,
           'today': _today,
           'todayCount': _todayCount,
           'saturday': _saturday,
@@ -584,6 +664,7 @@ class MedalBook extends ChangeNotifier {
           },
           'days': _visits.toList(),
           'finished': _finished.toList(),
+          'anime': _anime.toList(),
           'partial': {
             for (final e in _partial.entries) e.key: e.value.encode(),
           },
@@ -634,6 +715,7 @@ class MedalPlayback {
     bool offline = false,
     bool sharedRoom = false,
     String? series,
+    FinishedRelease? release,
     PartyProof? proof,
   }) {
     if (id == _id && position == _position) return;
@@ -647,6 +729,9 @@ class MedalPlayback {
     if (_id != id) {
       reset();
       _id = id;
+      if (book._finished.contains(id) && book._checkAnime(release)) {
+        book._changed();
+      }
     }
     final previous = _position, delta = position - previous;
     final tick = _clock(), elapsed = tick - _last;
@@ -678,6 +763,7 @@ class MedalPlayback {
       offline: offline,
       sharedRoom: sharedRoom,
       series: series,
+      release: release,
     );
   }
 }

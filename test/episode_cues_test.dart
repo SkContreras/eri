@@ -127,6 +127,8 @@ void main() {
           2: (releaseId: 142, number: 1),
         },
       );
+      expect(canonical.releaseForKey(canonical.keys[1]!), same(release));
+      expect(canonical.releaseForKey(canonical.keys[2]!), isNull);
       expect(canonical.skipTarget(1), (malId: 76, number: 2));
       expect(canonical.skipTarget(2), isNull);
       expect(canonical.neighbor(2, 1), isNull);

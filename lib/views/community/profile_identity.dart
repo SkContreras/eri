@@ -380,9 +380,15 @@ class ProfileIdentity extends StatelessWidget {
 }
 
 class ProfileProgress extends StatelessWidget {
-  const ProfileProgress(this.data, {super.key, required this.es});
+  const ProfileProgress(
+    this.data, {
+    super.key,
+    required this.es,
+    this.onExperience,
+  });
   final ProfileShowcase data;
   final bool es;
+  final VoidCallback? onExperience;
 
   Widget _level(ProfileLevel value, Color accent) {
     final current = value.xp;
@@ -396,13 +402,35 @@ class ProfileProgress extends StatelessWidget {
           spacing: 12,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(
-              es ? 'Nivel ${value.number}' : 'Level ${value.number}',
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 16,
-                color: accent,
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    es ? 'Nivel ${value.number}' : 'Level ${value.number}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                      color: accent,
+                    ),
+                  ),
+                ),
+                if (onExperience != null) ...[
+                  const SizedBox(width: 5),
+                  Icon(
+                    data.verifiedXp
+                        ? Icons.verified_rounded
+                        : Icons.devices_rounded,
+                    color: data.verifiedXp
+                        ? const Color(0xff76ebc9)
+                        : profileMuted,
+                    size: 15,
+                    semanticLabel: data.verifiedXp
+                        ? (es ? 'Progreso verificado' : 'Verified progress')
+                        : (es ? 'En este equipo' : 'On this device'),
+                  ),
+                ],
+              ],
             ),
             if (current != null)
               Text(
@@ -528,6 +556,8 @@ class ProfileProgress extends StatelessWidget {
     ];
     final level = data.level;
     return GlassTile(
+      key: const Key('profile-progress'),
+      onTap: onExperience,
       padding: EdgeInsets.symmetric(
         vertical: shortProfile(context) ? 12 : 15,
         horizontal: 18,
@@ -538,7 +568,26 @@ class ProfileProgress extends StatelessWidget {
           final split =
               box.maxWidth <
               ((level != null ? 245 : 0) + stats.length * 128) * unit;
-          final levelView = level == null ? null : _level(level, accent);
+          final levelView = level == null
+              ? null
+              : onExperience == null
+              ? _level(level, accent)
+              : Tooltip(
+                  message: es
+                      ? 'Ver experiencia y recompensas'
+                      : 'View XP and rewards',
+                  child: Row(
+                    children: [
+                      Expanded(child: _level(level, accent)),
+                      const SizedBox(width: 5),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 19,
+                        color: profileMuted,
+                      ),
+                    ],
+                  ),
+                );
           if (!split) {
             return Row(
               children: [

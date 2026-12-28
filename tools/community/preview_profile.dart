@@ -228,6 +228,14 @@ class PreviewCatalog implements BannerCatalog {
       );
 }
 
+String _demoEpisode(int id, int number) => episodeStamp(
+  package: 'preview',
+  detail: '',
+  group: 0,
+  locator: '',
+  canonical: (releaseId: id, number: number),
+);
+
 MedalBook previewMedals() {
   final day = DateTime(2026, 12, 5, 19);
   final book = MedalBook(clock: () => day);
@@ -240,6 +248,12 @@ MedalBook previewMedals() {
       'series': 12,
     },
     'days': [for (int i = 1; i <= 18; i++) 20261100 + i],
+    // Seed two complete 12-episode installments in the local demo ledger.
+    'finished': [
+      for (var i = 1; i <= 3; i++)
+        for (var n = 1; n <= (i < 3 ? 12 : 6); n++) _demoEpisode(i, n),
+    ],
+    'anime': [_demoEpisode(1, 1), _demoEpisode(2, 1)],
   }, (_) async {});
   return book
     ..pin(Prize.reel)
@@ -263,6 +277,7 @@ class PreviewCommunity extends Community {
       ),
     );
     result.card['bio'] = 'Entre nubes es mi favorito.';
+    result._showcase['stats'] = {'hours': 12, 'rooms': 3};
     result.card['favorites'] = [
       for (final item in PreviewCatalog.items.take(4)) item.title,
     ];

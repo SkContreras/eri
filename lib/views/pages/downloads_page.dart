@@ -919,6 +919,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
         }
         _medals.sample(medalId, position.inSeconds, p.state.duration.inSeconds,
           series: widget.entry.seriesKey == widget.entry.id ? null : widget.entry.seriesKey,
+          release: widget.entry.finishedRelease,
           offline:true);
       });
       if (widget.entry.position > 0) {
