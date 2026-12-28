@@ -459,6 +459,7 @@ void main() {
     await sample(2, 0);
     expect(notices.last, Anime4KNotice.noGpu);
     expect(control.state, Anime4KState.unavailable);
+    expect(player.shaders, isEmpty);
     expect(checks.hasListener, isFalse);
     await player.release.single();
     lease.release();
