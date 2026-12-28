@@ -4,12 +4,16 @@ import 'package:get/get.dart' show Get, Inst, Obx;
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/services/profiles/banner_catalog.dart';
+import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/services/community/desktop_links.dart';
 import 'package:jiruhub/services/repository_link.dart';
 import 'package:jiruhub/views/dialogs/extension_repositories.dart';
+import 'package:jiruhub/services/achievements/medal_account.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/profile_showcase.dart';
@@ -95,6 +99,14 @@ class SocialBarState extends State<SocialBar> {
       case EriDestination.post:
         await showForum(context, link: link, spanish: es);
       case EriDestination.anime:
+        if (link is LocalFavoriteLink) {
+          final row = link.local;
+          if (SearchSourceAccess.canOpen(row.package, requireAvailable: true) &&
+              DiscoverNavigation.detailLocation(row.package, row.url) != null) {
+            await DetailPage.open(context, package: row.package, url: row.url);
+            break;
+          }
+        }
         if (link.animeId != null) {
           await openSharedAnime(context, link, es: es);
           break;
@@ -134,6 +146,7 @@ class SocialBarState extends State<SocialBar> {
           initial: page,
           target: target,
           profileBlur: performance != HomePerformanceProfile.economy,
+          medalSync: MedalAccount.shared.sync,
           showcaseStore: ShowcaseStore.onDevice(JiruHubStorage.settings),
         );
         if (!Get.isRegistered<PaletteController>()) return panel;

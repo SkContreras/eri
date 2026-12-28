@@ -7,7 +7,7 @@ import 'profile_glass.dart';
 import 'showcase_art.dart';
 
 Future<void> showProfileItem(BuildContext context, ShowcaseItem item, bool es) {
-  final color = item.rarity.color;
+  final color = item.tint;
   return showDialog<void>(
     context: context,
     builder: (dialog) => AlertDialog(
@@ -43,7 +43,7 @@ Future<void> showProfileItem(BuildContext context, ShowcaseItem item, bool es) {
             ),
             const SizedBox(height: 4),
             Text(
-              item.rarity.label(es),
+              item.caption(es),
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
@@ -91,12 +91,12 @@ class ProfileShelf extends StatelessWidget {
 
   Widget _tile(BuildContext context, int index, double width) {
     final item = data.items[look.pins[index]]!;
-    final tone = item.rarity.color;
+    final tone = item.tint;
     final size = (width * .58).clamp(50.0, shortProfile(context) ? 70.0 : 78.0);
     return SizedBox(
       width: width,
       child: Tooltip(
-        message: '${item.name} · ${item.rarity.label(es)}',
+        message: '${item.name} · ${item.caption(es)}',
         excludeFromSemantics: true,
         child: Material(
           type: MaterialType.transparency,
@@ -133,7 +133,7 @@ class ProfileShelf extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    item.rarity.label(es),
+                    item.caption(es),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 11.5, color: tone, height: 1.25),
@@ -189,6 +189,32 @@ class ProfileShelf extends StatelessWidget {
       padding: const EdgeInsets.all(7),
       child: LayoutBuilder(
         builder: (context, box) {
+          if (count > 3 &&
+              box.maxWidth < 450 &&
+              MediaQuery.textScalerOf(context).scale(14) <= 18) {
+            return Row(
+              children: [
+                for (final id in look.pins)
+                  Expanded(
+                    child: Builder(
+                      builder: (context) {
+                        final item = data.items[id]!;
+                        final size = math.min(65.0, box.maxWidth / count - 3);
+                        return Tooltip(
+                          message: '${item.name} · ${item.caption(es)}',
+                          child: IconButton(
+                            iconSize: size,
+                            padding: EdgeInsets.zero,
+                            onPressed: () => showProfileItem(context, item, es),
+                            icon: ShowcaseArt(item, size: size),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            );
+          }
           const min = 92.0;
           final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
           final columns = (box.maxWidth / (min * scale)).floor().clamp(
@@ -418,7 +444,7 @@ class _ProfileCollectionState extends State<ProfileCollection> {
     final action = item.kind.canPin
         ? (selected ? t('Quitar', 'Unpin') : t('Fijar', 'Pin'))
         : (selected ? t('Quitar', 'Remove') : t('Equipar', 'Equip'));
-    final color = item.rarity.color;
+    final color = item.tint;
     return GlassTile(
       active: selected,
       tint: selected ? color : null,
@@ -441,7 +467,7 @@ class _ProfileCollectionState extends State<ProfileCollection> {
                   ),
                 ),
                 Text(
-                  item.rarity.label(widget.es),
+                  item.caption(widget.es),
                   style: TextStyle(fontSize: 12, color: color),
                 ),
               ],

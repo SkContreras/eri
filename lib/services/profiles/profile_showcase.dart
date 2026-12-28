@@ -1,4 +1,6 @@
 import 'package:hive/hive.dart';
+import 'package:jiruhub/services/achievements/catalog.dart';
+import 'package:jiruhub/services/achievements/medal_book.dart';
 
 /// Display data only. The caller supplies the visible collection for this card.
 /// Unlock rules, ownership and XP are never computed from local activity.
@@ -41,12 +43,14 @@ class ShowcaseItem {
     this.description,
     this.icon,
     this.glyph,
+    this.prize,
   });
 
   final String id, name;
   final ShowcaseKind kind;
   final ShowcaseRarity rarity;
   final String? description, icon, glyph;
+  final Prize? prize;
 
   static const assetDirectory = 'assets/community/showcase/';
 
@@ -180,6 +184,43 @@ class ProfileShowcase {
       Map.unmodifiable(items),
       look is _Map ? Map.unmodifiable(look) : const {},
     );
+  }
+
+  /// Only the owner may supply a local book. A remote item cannot grant a
+  /// prize, influence progress, or masquerade as an earned local piece.
+  ProfileShowcase withMedals(MedalBook? book, bool es) {
+    if (book == null || book.earnedCount == 0) return this;
+    return withPrizes(Prize.values.where(book.owns), book.pins, es);
+  }
+
+  ProfileShowcase withPrizes(
+    Iterable<Prize> earned,
+    List<Prize> pins,
+    bool es,
+  ) {
+    String key(Prize p) => 'eri-prize-${p.name}';
+    final visible = {
+      ...items,
+      for (final p in earned)
+        key(p): ShowcaseItem._(
+          id: key(p),
+          name: p.label(es),
+          description: p.hint(es),
+          kind: p.kind == PrizeKind.medal
+              ? ShowcaseKind.medal
+              : ShowcaseKind.achievement,
+          rarity: ShowcaseRarity.common,
+          prize: p,
+        ),
+    };
+    final existing = _look['pins'];
+    final hasPins =
+        existing is List &&
+        existing.any((id) => id is String && visible[id]?.kind.canPin == true);
+    return ProfileShowcase._(level, stats, Map.unmodifiable(visible), {
+      ..._look,
+      if (!hasPins) 'pins': pins.map(key).toList(),
+    });
   }
 
   /// Reconcile old local preferences, an in-flight draft or a server response

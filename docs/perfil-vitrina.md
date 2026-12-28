@@ -1,6 +1,32 @@
-# Vitrina del perfil de Eri
+# Perfil y vitrina de Eri
 
-En **Mi perfil → Vitrina → Personalizar** se pueden ordenar hasta cinco logros o medallas, elegir el color y equipar un estandarte, un marco, una decoración de portada y un título. La vista previa refleja el borrador. **Cancelar** lo descarta y **Guardar cambios** conserva la selección. Quien visita otro perfil solo puede inspeccionar las piezas que el servidor haga visibles.
+## Elegir la portada
+
+1. En **Mi perfil** pulsa **Portada**. También puedes entrar por **Editar perfil → Explorar banners**.
+2. Elige uno de los seis fondos de Eri, sube una imagen o pulsa el corazón con el nombre de un anime. El buscador permite elegir la temporada por su título, año y miniatura. Si falta la panorámica, puedes usar el póster.
+3. Arrastra la imagen y ajusta el zoom. **Póster completo** conserva la ilustración vertical con los lados rellenos. **Combinar** añade imágenes hasta tener tres. Selecciona una miniatura inferior para encuadrarla, sustituirla o quitarla. Los acabados disponibles son **Natural**, **Cine**, **Ocaso** y **Manga**.
+4. Si tienes premios destacados, **Mis logros** añade hasta tres a la composición. Arrástralos a la posición que quieras. El ojo muestra la portada con el avatar y las decoraciones de tu perfil.
+5. Pulsa **Usar portada** para volver al borrador y **Guardar perfil** para publicarla. Cerrar el editor de portada conserva el borrador anterior. La portada guardada es una imagen plana de 864 × 288 píxeles, así que al volver a editarla verás una sola imagen.
+
+Para buscar imágenes de AniList activa **Ajustes → Catálogo y privacidad → Servicios en línea → Motor unificado de episodios**. Los fondos incluidos y las fotos del dispositivo funcionan sin ese permiso. El recorte y la composición se hacen en el dispositivo. El servidor recibe el PNG final en el campo `cover` con el prefijo `png:` y un límite de 960 000 bytes para la imagen. La portada horizontal es independiente del estandarte vertical de la vitrina.
+
+## Mostrar favoritos y abrir sus fichas
+
+Pulsa el lápiz de **Animes favoritos** o entra por **Editar perfil**. Si tu perfil aún necesita un alias, el editor completo te permite elegirlo. Hay hasta ocho lugares. Usa **Buscar anime con póster**, elige una sugerencia de tu biblioteca o escribe un título. El icono de enlace vincula una ficha a un título anterior o cambia la temporada. Arrastra el asa de una fila o usa el menú para cambiar el orden. Pulsa **Guardar perfil**.
+
+Al tocar cualquier parte de un póster se abre la ficha en Eri. Cuando tienes la serie en tu biblioteca, Eri puede abrir directamente la fuente instalada. Para una ficha vinculada usa el identificador de la entrega y el mismo recorrido que los enlaces de anime compartidos. Si un título antiguo carece de referencia, puedes elegir la edición correcta en el catálogo. Con los metadatos desactivados se conserva la búsqueda por título. Si falta la ilustración se mantiene el acceso desde la tarjeta con el título.
+
+### Compatibilidad del servicio
+
+El editor envía `favorites` como lista de títulos. La lista opcional `favoriteIds` lleva el ID público de AniList o `null` en cada posición. Por ejemplo, `{"favorites":["Cowboy Bebop","Otro título"],"favoriteIds":[1,null]}`. El perfil público nunca incluye direcciones de extensiones, cabeceras de descarga ni rutas de la biblioteca.
+
+Despliega la versión de [hub.ts](../tools/community/hub.ts) de esta rama como `hub` antes de distribuir el cliente. La función almacena cadenas y pares `{title,id}` en la columna JSONB existente y normaliza las respuestas propias y las de visita. Los clientes antiguos siguen recibiendo títulos y pueden perder los enlaces si vuelven a guardar desde un editor antiguo. Los favoritos no requieren otra migración SQL. El cliente consulta las imágenes por ID en un lote de hasta ocho con permiso de metadatos. Abrir otro perfil no envía su lista de títulos a AniList.
+
+## Destacar logros
+
+- **Vitrina → contador de logros** abre el [catálogo de 50 piezas](vitrina.md) con sus ilustraciones, condiciones y progreso. El contador usa la colección verificada cuando la cuenta está sincronizada y lista. En los demás casos muestra los premios locales. **Editar perfil → Elegir portada de logros** sigue disponible para usar uno de los cinco paisajes.
+- **Vitrina → Personalizar** permite ordenar hasta cinco piezas desbloqueadas, cambiar el color y equipar los accesorios disponibles. **Cancelar** descarta el borrador y **Guardar cambios** conserva la selección local.
+- **Mostrar selección a amigos** comparte hasta tres premios verificados con amistades aceptadas. El sello depende de la respuesta del servidor. La imagen que publiques con premios dibujados es decorativa y sigue visible aunque desactives esa opción. Para habilitar la verificación de cuentas consulta la [migración de logros](../supabase/migrations/20261228100048_verified_medals.sql) y los [requisitos de instalación](vitrina.md#sincronización-y-verificación).
 
 ## Probar el diseño y los iconos
 
@@ -11,7 +37,7 @@ flutter pub get
 flutter run -d linux -t tools/community/preview_profile.dart
 ```
 
-La [demo](../tools/community/preview_profile.dart) usa el mismo panel que Eri, sin iniciar sesión. Incluye datos ficticios y guarda los cambios en memoria hasta que cierres la demo. Pulsa **Luna** para ver otro perfil.
+La [demo](../tools/community/preview_profile.dart) usa el mismo panel que Eri, sin iniciar sesión. Incluye datos ficticios y guarda los cambios en memoria hasta que cierres la demo. Prueba los pósteres ficticios, abre **Portada** o pulsa **Luna** para ver otro perfil. El catálogo de la demo funciona sin conexión.
 
 1. Coloca tu arte en [`assets/community/showcase/`](../assets/community/showcase/). La carpeta ya está declarada en `pubspec.yaml`.
 2. Para probar una pieza en la demo, nombra el archivo con su ID y la extensión `.webp` o `.png`. Si están los dos, la demo usa WebP. Detén y vuelve a ejecutar la demo al añadir archivos.
@@ -30,7 +56,7 @@ Usa fondos transparentes. El perfil conserva la proporción y los colores origin
 
 ## Entregar datos al perfil
 
-Añade el objeto opcional `showcase` a la ficha propia que recibe [`Community.card`](../lib/services/profiles/community.dart) y a la ficha pública que devuelve `Community.profile(target)` dentro de `profile`. En las respuestas que actualicen la ficha completa, incluye también `showcase`. El [modelo de presentación](../lib/services/profiles/profile_showcase.dart) acepta este ejemplo.
+Los 50 premios de Eri ya usan el arte de [PrizeArt](../lib/views/achievements/prize_art.dart). Los datos de nivel, estadísticas y otros accesorios siguen siendo opcionales. Para ampliarlos añade el objeto `showcase` a la ficha propia que recibe [`Community.card`](../lib/services/profiles/community.dart) y a la ficha pública que devuelve `Community.profile(target)` dentro de `profile`. En las respuestas que actualicen la ficha completa, incluye también `showcase`. El [modelo de presentación](../lib/services/profiles/profile_showcase.dart) acepta este ejemplo.
 
 ```json
 {
@@ -71,7 +97,7 @@ Añade el objeto opcional `showcase` a la ficha propia que recibe [`Community.ca
 
 ## Conectar el guardado público
 
-La implementación actual de [`ShowcaseStore.onDevice` en la barra social](../lib/views/community/social_bar.dart) guarda la apariencia por cuenta en Hive, bajo `eri-showcase-v1-<código>`. Solo el propietario lee esas preferencias en ese dispositivo. Las visitas ven exclusivamente lo que su respuesta pública incluya en `showcase`. Una ficha antigua sigue funcionando sin inventar niveles ni premios.
+La implementación actual de [`ShowcaseStore.onDevice` en la barra social](../lib/views/community/social_bar.dart) guarda la apariencia por cuenta en Hive, bajo `eri-showcase-v1-<código>`. Solo el propietario lee esas preferencias en ese dispositivo. Las visitas ven el contenido permitido por la respuesta pública de `showcase` y, por separado, la selección verificada autorizada por el servicio de logros. Una ficha antigua sigue funcionando sin inventar niveles ni premios.
 
 Cuando tu servicio esté listo, sustituye el almacén local por `ShowcaseStore(save: guardarApariencia)`, sin `readLocal`. El callback tiene la firma `Future<void> guardarApariencia(String owner, Map<String, Object> look)`. Recibe únicamente el objeto `look` del ejemplo.
 
@@ -79,11 +105,17 @@ Cuando tu servicio esté listo, sustituye el almacén local por `ShowcaseStore(s
 2. Guarda la selección completa. Devuelve la ficha actualizada y reemplaza el mapa de `showcase` en `Community.card` antes de notificar a la interfaz. Si falla el guardado, lanza una excepción. El editor conservará el borrador para reintentar.
 3. Entrega en cada consulta pública únicamente las piezas y métricas que esa visita pueda ver. Todo lo incluido en `items` se puede consultar con **Ver colección**, aunque no aparezca entre los cinco destacados.
 
+## Referencias de diseño
+
+La previsualización y los accesorios se inspiran en los [perfiles personalizados de Discord](https://support.discord.com/hc/es/articles/4403147417623-Perfiles-personalizados). La separación entre fondos y objetos destacados toma como referencia la [tienda de puntos de Steam](https://store.steampowered.com/points/shop/c/home/). El catálogo distingue la panorámica y el póster mediante [`bannerImage` y `coverImage` de AniList](https://docs.anilist.co/reference/object/media).
+
 ## Verificación
 
 ```sh
-flutter test test/profile_showcase_test.dart test/community_ui_test.dart
+flutter test test/profile_banner_test.dart test/profile_showcase_test.dart test/community_ui_test.dart
+flutter test test/medal_book_test.dart test/medal_profile_test.dart test/medal_showcase_test.dart test/medal_sync_test.dart
+node --test tools/community/test_hub.mjs tools/community/test_forum.mjs
 ERI_PROFILE_SCREENSHOTS=build/perfil flutter test test/profile_preview_test.dart
 ```
 
-La segunda orden genera capturas de escritorio y móvil con los datos de la demo. En Linux utiliza Noto Sans si está instalada.
+La última orden genera capturas de escritorio y móvil con los datos de la demo. En Linux utiliza Noto Sans si está instalada.

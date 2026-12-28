@@ -425,6 +425,39 @@ class AnimeDiscovery {
     return value is Map<Object?,Object?> && metadataEnabled ? await _enrichSeries(value) : null;
   }
 
+  /// A user-initiated cover search or a batch of up to eight public IDs.
+  /// Never look up a list of untrusted titles received from another profile.
+  static Future<List<Map<Object?, Object?>>> profileArtwork({
+    String? title,
+    Set<int> ids = const {},
+    required CancelToken cancel,
+  }) async {
+    final query = title?.trim() ?? '';
+    if (!metadataEnabled || cancel.isCancelled || ids.length > 8 ||
+        ids.any((id) => id < 1 || id > 99999999) ||
+        ids.isEmpty && (query.isEmpty || query.length > 200)) {
+      return const [];
+    }
+    final permission = _metadataToken;
+    final result = await _query(
+      r'query($q:String,$ids:[Int!]){Page(page:1,perPage:8){'
+      r'media(search:$q,id_in:$ids,type:ANIME,isAdult:false){'
+      'id isAdult seasonYear bannerImage title{romaji english native} '
+      'coverImage{medium large extraLarge}}}}',
+      ids.isEmpty ? {'q': query} : {'ids': ids.toList()},
+      cancel,
+      stage: 'profile-artwork',
+    );
+    if (permission.isCancelled || cancel.isCancelled || !metadataEnabled) {
+      return const [];
+    }
+    final page = result?['Page'];
+    final rows = page is Map ? page['media'] : null;
+    if (rows is! List) throw const FormatException('profile-artwork');
+    return rows.whereType<Map<Object?, Object?>>().where((row) =>
+        row['isAdult'] == false && (ids.isEmpty || ids.contains(row['id']))).toList();
+  }
+
   static Future<List<Map<Object?,Object?>>?> _seriesCandidates(String title) async {
     if(title.trim().isEmpty||title.length>200||!metadataEnabled)return null;
     final query=AnimeTitleEvidence.withoutYear(title);

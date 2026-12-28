@@ -1,16 +1,24 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:jiruhub/services/achievements/catalog.dart';
+import 'package:jiruhub/services/achievements/medal_book.dart';
+import 'package:jiruhub/services/achievements/medal_sync.dart';
 import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/views/achievements/showcase.dart';
+import 'package:jiruhub/services/profiles/banner_catalog.dart';
 import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/services/profiles/profile_book.dart';
 import 'package:jiruhub/services/profiles/profile_showcase.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'profile_art.dart';
+import 'profile_banner_studio.dart';
 import 'profile_editor.dart';
 import 'profile_favorites.dart';
 import 'profile_glass.dart';
 import 'profile_view.dart';
+import 'showcase_view.dart';
 import 'shared_anime_card.dart';
 import 'conversation.dart';
 
@@ -24,14 +32,20 @@ class SocialPanel extends StatefulWidget {
     required this.initial,
     this.target,
     this.showcaseStore,
+    this.medalBook,
+    this.medalSync,
     this.profileBlur = true,
+    this.bannerCatalog = const AniListBannerCatalog(),
   });
   final Community community;
   final bool es;
   final SocialPage initial;
   final String? target;
   final ShowcaseStore? showcaseStore;
+  final MedalBook? medalBook;
+  final MedalSync? medalSync;
   final bool profileBlur;
+  final BannerCatalog bannerCatalog;
   @override
   State<SocialPanel> createState() => _SocialPanelState();
 }
@@ -188,13 +202,18 @@ class _SocialPanelState extends State<SocialPanel> {
     }
   }
 
+  bool get _favoritesOnly =>
+      page == SocialPage.edit && _history.last.data?['focusFavorites'] == true;
   String get _title => switch (page) {
     SocialPage.me => t('Mi perfil', 'My profile'),
     SocialPage.alerts => t('Notificaciones', 'Notifications'),
     SocialPage.inbox => t('Mensajes', 'Messages'),
     SocialPage.friends => t('Amigos', 'Friends'),
     SocialPage.person => t('Perfil', 'Profile'),
-    SocialPage.edit => t('Editar perfil', 'Edit profile'),
+    SocialPage.edit =>
+      _favoritesOnly
+          ? t('Editar favoritos', 'Edit favorites')
+          : t('Editar perfil', 'Edit profile'),
     SocialPage.chat => t('Conversación', 'Conversation'),
   };
 
@@ -348,8 +367,12 @@ class _SocialPanelState extends State<SocialPanel> {
   final _peopleKey = GlobalKey();
   bool _scheduled = false;
   void _markVisibleActivity() {
-    if (_scheduled || c.busy || c.problem != null || page != SocialPage.alerts)
+    if (_scheduled ||
+        c.busy ||
+        c.problem != null ||
+        page != SocialPage.alerts) {
       return;
+    }
     _scheduled = true;
     final displayed = c.contacts;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -360,8 +383,9 @@ class _SocialPanelState extends State<SocialPanel> {
           !identical(displayed, c.contacts) ||
           c.busy ||
           c.problem != null ||
-          ModalRoute.of(context)?.isCurrent != true)
+          ModalRoute.of(context)?.isCurrent != true) {
         return;
+      }
       final viewport =
           _peopleKey.currentContext?.findRenderObject() as RenderBox?;
       if (viewport == null || !viewport.hasSize) return;
@@ -532,6 +556,95 @@ class _SocialPanelState extends State<SocialPanel> {
     );
   }
 
+  // A book injected without a sync service is the standalone offline demo.
+  // Real accounts use the same switch between verified and on-device awards
+  // as the library, including its consent dialog.
+  MedalBook? get _book {
+    final sync = widget.medalSync;
+    if (sync == null) return widget.medalBook;
+    return sync.enabled && sync.ready ? sync.verified : sync.local;
+  }
+
+  Widget? _verified(Json card) {
+    final sync = widget.medalSync;
+    final target = card['code'];
+    if (sync == null || target is! String || page != SocialPage.person) {
+      return null;
+    }
+    return VerifiedProfilePins(
+      key: ValueKey((target, _version)),
+      code: target,
+      es: widget.es,
+      source: sync,
+      builder: (prizes) {
+        final display = ProfileShowcase.parse(
+          null,
+        ).withPrizes(prizes, prizes, widget.es);
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ProfileHeading(
+                Icons.verified_rounded,
+                t('Logros verificados', 'Verified achievements'),
+              ),
+              ProfileShelf(es: widget.es, data: display, look: display.look),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget? _awardButton() {
+    final book = _book;
+    if (book == null) return null;
+    final verified = book == widget.medalSync?.verified;
+    return Tooltip(
+      message: verified
+          ? t('Ver mis logros verificados', 'See my verified achievements')
+          : t('Ver mis logros locales', 'See my local achievements'),
+      child: TextButton.icon(
+        onPressed: () =>
+            openMedalShowcase(context, es: widget.es, book: widget.medalBook),
+        icon: Badge(
+          isLabelVisible: book.hasNew,
+          child: Icon(
+            verified
+                ? Icons.verified_rounded
+                : Icons.workspace_premium_outlined,
+            size: 18,
+          ),
+        ),
+        label: Text('${book.earnedCount}/${Prize.values.length}'),
+      ),
+    );
+  }
+
+  ProfileShowcase get _myCollection =>
+      ProfileShowcase.parse(c.card['showcase']).withMedals(_book, widget.es);
+
+  Future<void> _cover() async {
+    if (page != SocialPage.me || _owner == null || c.code != _owner) return;
+    final card = c.card;
+    final collection = _myCollection;
+    final bytes = await chooseProfileBanner(
+      context,
+      community: c,
+      es: widget.es,
+      card: card,
+      look: collection.resolve(_store?.readLocal?.call(_owner)),
+      favorites: List<String>.from(card['favorites'] as List? ?? const []),
+      catalog: widget.bannerCatalog,
+      blur: widget.profileBlur,
+      book: _book,
+    );
+    if (mounted && bytes != null && c.code == _owner && page == SocialPage.me) {
+      _push(SocialPage.edit, {'cover': bytes});
+    }
+  }
+
   Widget _profilePage() {
     final me = page == SocialPage.me;
     final card = me ? c.card : person;
@@ -600,8 +713,16 @@ class _SocialPanelState extends State<SocialPanel> {
     final favoriteSection = me || favorites.isNotEmpty
         ? ProfileFavorites(
             titles: favorites,
+            releases: profileFavoriteIds(favorites, card['favoriteIds']),
+            catalog: widget.bannerCatalog,
             es: widget.es,
-            edit: me ? edit : null,
+            edit: me
+                ? () => _push(SocialPage.edit, {
+                    'focusFavorites':
+                        EriLink.validAlias(c.alias ?? '') &&
+                        LocalProfile.validName(c.name ?? ''),
+                  })
+                : null,
           )
         : null;
     final people = showNetwork
@@ -648,6 +769,10 @@ class _SocialPanelState extends State<SocialPanel> {
       key: ValueKey((page, card['code'], _history.length)),
       card: card,
       mine: me,
+      changeCover: me ? _cover : null,
+      collection: me ? _myCollection : null,
+      achievements: me ? _awardButton() : null,
+      verified: _verified(card),
       es: widget.es,
       store: me ? _store : null,
       blur: widget.profileBlur,
@@ -736,7 +861,13 @@ class _SocialPanelState extends State<SocialPanel> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: c,
+    listenable: Listenable.merge([
+      c,
+      widget.medalBook,
+      widget.medalSync,
+      widget.medalSync?.local,
+      widget.medalSync?.verified,
+    ]),
     builder: (context, _) {
       if (c.code != _owner || !c.linked) {
         return Dialog(
@@ -753,11 +884,10 @@ class _SocialPanelState extends State<SocialPanel> {
         return _profilePage();
       }
       final error = c.problem;
-      final editing = page == SocialPage.edit
-          ? ProfileShowcase.parse(c.card['showcase'])
-          : null;
+      final editing = page == SocialPage.edit ? _myCollection : null;
       final look = editing?.resolve(_store?.readLocal?.call(_owner!));
       final body = Column(
+        mainAxisSize: _favoritesOnly ? MainAxisSize.min : MainAxisSize.max,
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 9, 10, 10),
@@ -798,12 +928,19 @@ class _SocialPanelState extends State<SocialPanel> {
                 ),
               ),
             ),
-          Expanded(
+          Flexible(
+            fit: _favoritesOnly ? FlexFit.loose : FlexFit.tight,
             child: KeyedSubtree(
               key: ValueKey((page, _history.length)),
               child: switch (page) {
                 SocialPage.edit => ProfileEditor(
                   appearance: (collection: editing!, look: look!),
+                  initialCover: _history.last.data?['cover'] as Uint8List?,
+                  favoritesOnly: _favoritesOnly,
+                  bannerCatalog: widget.bannerCatalog,
+                  medalBook: widget.medalBook,
+                  coverBook: _book,
+                  blur: widget.profileBlur,
                   es: widget.es,
                   community: c,
                   onSaved: () {
@@ -842,7 +979,7 @@ class _SocialPanelState extends State<SocialPanel> {
       );
       if (page == SocialPage.edit) {
         return ProfileGlass(
-          width: 660,
+          width: _favoritesOnly ? 510 : 660,
           blur: widget.profileBlur,
           accent: look!.accent,
           child: body,

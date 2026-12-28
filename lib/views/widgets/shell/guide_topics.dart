@@ -11,6 +11,7 @@ enum GuideTopic {
   source,
   discover,
   library,
+  achievements,
   downloads,
   player,
   identify,
@@ -51,6 +52,8 @@ class GuideEntry {
       GuideTopic.discover => 'play ver episodio servidor idioma buscar search',
       GuideTopic.library =>
         'favorito biblioteca guardar progreso historial history favorites',
+      GuideTopic.achievements =>
+        'logro medallas vitrina trofeo emblema insignia perfil portada achievements medals badges trophies showcase cover',
       GuideTopic.downloads => 'descargar descargas offline download mp4 hls',
       GuideTopic.player =>
         'resolución calidad imagen anime4k filtros video filters',
@@ -146,6 +149,25 @@ List<GuideEntry> guideEntries({
       desktop
           ? t('Abrir mi biblioteca', 'Open my library')
           : t('Abrir Biblioteca', 'Open Library'),
+      '/favorites',
+    ),
+    GuideEntry(
+      GuideTopic.achievements,
+      Icons.emoji_events_outlined,
+      t('Ganar medallas y decorar tu perfil', 'Earn medals and decorate your profile'),
+      [
+        t('Abre $library y pulsa el trofeo de Mi vitrina. Elige una pieza para ver su objetivo y progreso.',
+          'Open $library and tap the My showcase trophy. Choose a piece to see its goal and progress.'),
+        t('Usa Eri en días distintos y reproduce al menos el 80 % de cada episodio en el reproductor integrado o desde Descargas. No necesitas una racha.',
+          'Use Eri on different days and watch at least 80% of each episode in the built-in player or Downloads. No streak required.'),
+        t('Entra con la misma cuenta en cada dispositivo y pulsa Sincronizar y verificar logros en Mi vitrina. Mantén la conexión para sumar avances en Verificados. Los logros anteriores siguen en En este equipo.',
+          'Sign in to the same account on each device and select Sync and verify achievements in My showcase. Stay connected for verified progress. Earlier achievements remain under This device.'),
+        t('Activa Mostrar selección a amigos para compartir tus piezas verificadas. Solo tus amigos verán la selección y podrás ocultarla cuando quieras.',
+          'Turn on Show pins to friends to share your verified selection with friends. You can hide it at any time.'),
+        t('Destaca hasta tres piezas y elige un fondo. En Editar perfil, pulsa Elegir portada de logros y luego Usar portada. Tus amigos verán la imagen cuando guardes el perfil.',
+          'Pin up to three pieces and choose a backdrop. In Edit profile, select Choose achievement cover and then Use cover. Friends see the image once you save the profile.'),
+      ],
+      t('Abrir $library', 'Open $library'),
       '/favorites',
     ),
     GuideEntry(

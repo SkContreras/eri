@@ -366,6 +366,9 @@ class PartySession {
   PartyCloud? _cloud;
   String? _cloudToken;
   bool get online => _invite?.online ?? false;
+  ({String room, String member})? get medalProof =>
+      online && people >= 2 && (phase == PartyPhase.synced || phase == PartyPhase.hosting)
+          ? _cloud?.medalProof : null;
   bool get realtimeConnected => _cloud?.live ?? false;
   bool get recovering => _cloud?.recovering ?? false;
   bool get localNetwork => _invite?.endpoint.scheme == 'ws';

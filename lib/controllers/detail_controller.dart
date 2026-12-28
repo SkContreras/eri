@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/achievements/medal_book.dart';
 import 'package:jiruhub/services/media/episode_sources.dart';
 import 'package:jiruhub/views/pages/watch/episode_source_host.dart';
 import 'package:dio/dio.dart' show CancelToken;
@@ -919,6 +920,7 @@ class DetailPageController extends GetxController {
     return EpisodeDownloadRequest(
       allowPresence: !rt.extension.nsfw,
       identity: ids.first, aliasIdentities: ids.skip(1),
+      medalId: episodeStamp(package:package, detail:url, group:group, locator:ep.url),
       seriesIdentity: ['source-series',package,url],
       title: selected.title, group: g.title, episode: ep.name,
       candidates: [DownloadCandidate(package, rt.extension.version, ep.url,
@@ -968,6 +970,8 @@ class DetailPageController extends GetxController {
         if(first.audio==CatalogAudio.other||first.audio==CatalogAudio.unknown)first.audioLabel.trim().toLowerCase(),
         first.edition.name,if(unknown)[first.source.package,first.source.url,first.group,first.episode.url]],
       canonical:true, aliasIdentities:aliases,
+      medalId: episodeStamp(package:first.source.package, detail:first.source.url,
+        group:first.group, locator:first.episode.url, canonical:episode.key),
       seriesIdentity:['canonical-series',unifiedCatalog.value?.structure.root.id??episode.release.id],
       title: unifiedCatalog.value?.structure.root.title ?? episode.release.title,
       group: [episode.release.title,first.audioLabel,

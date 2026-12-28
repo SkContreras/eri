@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {input} from './hub.ts';
+import {input,profileFavorites} from './hub.ts';
 const device='G'.repeat(43),token='T'.repeat(43),ticket='Y'.repeat(43);
 test('server receives a different proof per device and never stores raw pairing material',async()=>{
   const data=await input({device,token,ticket,action:'enroll',label:'Linux'});
@@ -71,4 +71,21 @@ test('private extension files require a signed-in friend and a bounded v2 envelo
   for(const id of [null,'1',0,-5,1.5,2**54]){
     assert.equal(await input({...read,id},'oauth'),null);
   }
+});
+
+test('profile favorites retain exact release IDs and a backwards-compatible string list',async()=>{
+  const edit={action:'edit',revision:1,v:2,name:'Luna',alias:'luna_88',bio:'',favorites:['A','B'],discoverable:false};
+  const patch=await input({...edit,favoriteIds:[123,null]},'demo');
+  const stored=patch.body.p_args.favorites;
+  assert.deepEqual(stored,[{title:'A',id:123},'B']);
+  const expected={favorites:['A','B'],favoriteIds:[123,null]};
+  assert.deepEqual(profileFavorites({favorites:stored}),expected);
+  assert.deepEqual(profileFavorites({profile:{favorites:stored}}),{profile:expected});
+  assert.deepEqual(profileFavorites({favorites:['A','B']}),{favorites:['A','B']});
+  assert.deepEqual(profileFavorites({favorites:[{title:'A',id:0,url:'https://untrusted.local'}]}),{favorites:['A']});
+  assert.deepEqual(profileFavorites({status:'conflict'}),{status:'conflict'});
+  for(const favoriteIds of [[1],[1,2,3],['123',null],[{},2],[1,-1],[0,1],[1.2,2],[100000000,1],null]){
+    assert.equal(await input({...edit,favoriteIds},'demo'),null);
+  }
+  assert.equal(await input({...edit,favorites:['A',' A '],favoriteIds:[1,2]},'demo'),null);
 });

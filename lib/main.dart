@@ -1,3 +1,5 @@
+import 'package:jiruhub/services/achievements/medal_book.dart';
+import 'package:jiruhub/services/achievements/medal_account.dart';
 import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/services/windows_timings.dart';
@@ -207,10 +209,14 @@ void main(List<String> args) async {
     runApp(MainApp(budget: budget));
     // Let the interactive shell build before starting optional maintenance.
     await WidgetsBinding.instance.endOfFrame;
+    final medalSettings = JiruHubStorage.settings;
+    MedalBook.shared.start(medalSettings.get(MedalBook.storageKey),
+        (data) => medalSettings.put(MedalBook.storageKey, data));
     if (Platform.isWindows) logger.info('[Window] First interface frame submitted');
     AnimeThemesSync.shared.start();
     unawaited(Community.shared.start().then((_) {
       AccountLibrary.shared.start();
+      MedalAccount.shared.start();
       return ProfileSync.shared.start();
     }));
     unawaited(Future<void>(() => AnimeDiscovery.pruneCache(force: true)));
@@ -319,7 +325,11 @@ class _MainAppState extends State<MainApp> {
     _resources = AppResources(widget.budget)..start();
     c = Get.put(ApplicationController());
     _logLifecycle = AppLifecycleListener(
-      onResume: VanguardGuard.shared.refresh,
+      onResume: () {
+        VanguardGuard.shared.refresh();
+        MedalBook.shared.visit();
+        unawaited(MedalAccount.shared.sync.refresh());
+      },
       onPause: _flushPending,
       onDetach: _flushPending,
       onExitRequested: _requestExit,
@@ -327,6 +337,7 @@ class _MainAppState extends State<MainApp> {
   }
 
   void _flushPending() {
+    unawaited(MedalBook.shared.flush());
     unawaited(MiruRequest.flushCookies());
     unawaited(MiruLog.flush());
   }
@@ -334,6 +345,7 @@ class _MainAppState extends State<MainApp> {
   @override
   void dispose() {
     VanguardGuard.shared.stop();
+    MedalAccount.shared.stop();
     AccountLibrary.shared.stop();
     AccountPreferences.shared.stop();
     Community.shared.stop();

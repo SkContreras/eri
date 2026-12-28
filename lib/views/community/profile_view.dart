@@ -20,6 +20,10 @@ class ProfileView extends StatefulWidget {
     required this.refresh,
     required this.blur,
     this.back,
+    this.changeCover,
+    this.collection,
+    this.achievements,
+    this.verified,
     this.online,
     this.notice,
     this.store,
@@ -29,8 +33,10 @@ class ProfileView extends StatefulWidget {
   final Json card;
   final bool mine, es, loading, blur;
   final bool? online;
-  final VoidCallback? back, refresh;
+  final VoidCallback? back, refresh, changeCover;
   final Widget actions, sections;
+  final Widget? achievements, verified;
+  final ProfileShowcase? collection;
   final Widget? notice, bio, recommendations;
   final ShowcaseStore? store;
 
@@ -40,7 +46,8 @@ class ProfileView extends StatefulWidget {
 
 class _ProfileViewState extends State<ProfileView> {
   final _scroll = ScrollController();
-  late ProfileShowcase _data = ProfileShowcase.parse(widget.card['showcase']);
+  late ProfileShowcase _data =
+      widget.collection ?? ProfileShowcase.parse(widget.card['showcase']);
   ShowcaseStore? get _store => widget.mine ? widget.store : null;
   String get _owner => widget.card['code'] as String;
   late ProfileLook _look = _data.resolve(_store?.readLocal?.call(_owner));
@@ -54,8 +61,10 @@ class _ProfileViewState extends State<ProfileView> {
   void didUpdateWidget(ProfileView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.card['showcase'], widget.card['showcase']) ||
+        oldWidget.collection != widget.collection ||
         oldWidget.store != widget.store) {
-      _data = ProfileShowcase.parse(widget.card['showcase']);
+      _data =
+          widget.collection ?? ProfileShowcase.parse(widget.card['showcase']);
       _look = _data.resolve(_store?.readLocal?.call(_owner));
       if (_draft != null) _draft = _data.resolve(_draft!.toJson());
     }
@@ -269,6 +278,7 @@ class _ProfileViewState extends State<ProfileView> {
     online: widget.online,
     preview: preview,
     inspect: (item) => showProfileItem(context, item, widget.es),
+    changeCover: !preview && widget.mine ? widget.changeCover : null,
     actions: preview ? null : widget.actions,
     bio: preview ? null : widget.bio,
   );
@@ -302,8 +312,13 @@ class _ProfileViewState extends State<ProfileView> {
                     ProfileHeading(
                       Icons.emoji_events_outlined,
                       t('Vitrina', 'Showcase'),
-                      trailing: showCollection
-                          ? TextButton.icon(
+                      trailing: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 4,
+                        children: [
+                          ?widget.achievements,
+                          if (showCollection)
+                            TextButton.icon(
                               onPressed: _open,
                               style: TextButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(
@@ -323,12 +338,14 @@ class _ProfileViewState extends State<ProfileView> {
                                     ? t('Personalizar', 'Customize')
                                     : t('Ver colección', 'Collection'),
                               ),
-                            )
-                          : null,
+                            ),
+                        ],
+                      ),
                     ),
                     if (showShelf)
                       ProfileShelf(es: widget.es, data: _data, look: _look),
                   ],
+                  ?widget.verified,
                   if (widget.recommendations != null) widget.recommendations!,
                   if (showShelf || hasProgress)
                     SizedBox(height: dense ? 11 : 17),

@@ -28,6 +28,17 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
   Future<Json> accountLibrary(String owner, Json patch) =>
       _request(owner, 'eri_library_state', patch);
 
+  Future<Json> accountMedals(String owner, String op, Json args) async {
+    try {
+      return await _request(owner,'eri_medals',{'op':op,'args':args});
+    } on SyncFailure catch (error) {
+      if (const {'conflict','expired','invalid'}.contains(error.reason)) {
+        return {'status':error.reason};
+      }
+      rethrow;
+    }
+  }
+
   Future<Json> _request(String owner, String rpc, Json patch) async {
     if (_account.id != owner) throw const SyncFailure('login');
     final token = await _account.access();

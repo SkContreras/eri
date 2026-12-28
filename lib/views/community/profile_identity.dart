@@ -21,6 +21,8 @@ class ProfileIdentity extends StatelessWidget {
     this.bio,
     this.avatarPreview,
     this.coverPreview,
+    this.coverLayer,
+    this.changeCover,
     this.inspect,
     this.preview = false,
   });
@@ -32,6 +34,8 @@ class ProfileIdentity extends StatelessWidget {
   final bool? online;
   final Widget? actions, bio;
   final Uint8List? avatarPreview, coverPreview;
+  final Widget? coverLayer;
+  final VoidCallback? changeCover;
   final ValueChanged<ShowcaseItem>? inspect;
   ShowcaseItem? _worn(ShowcaseKind kind) => collection.items[look.worn[kind]];
 
@@ -249,12 +253,13 @@ class ProfileIdentity extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    ProfileArt(
-                      card,
-                      size: coverHeight,
-                      cover: true,
-                      preview: coverPreview,
-                    ),
+                    coverLayer ??
+                        ProfileArt(
+                          card,
+                          size: coverHeight,
+                          cover: true,
+                          preview: coverPreview,
+                        ),
                     const DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
@@ -296,6 +301,30 @@ class ProfileIdentity extends StatelessWidget {
                   banner,
                   size: preview || compact ? 82 : 128,
                   overlay: true,
+                ),
+              ),
+            ),
+          if (changeCover != null)
+            Positioned(
+              right: 17,
+              top: 62,
+              child: Tooltip(
+                message: es ? 'Cambiar portada' : 'Change cover',
+                child: OutlinedButton.icon(
+                  key: const Key('profile-change-cover'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    backgroundColor: const Color(0x980e0e1c),
+                    side: const BorderSide(color: Color(0x52ffffff)),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(40, 38),
+                  ),
+                  onPressed: changeCover,
+                  icon: const Icon(
+                    Icons.add_photo_alternate_outlined,
+                    size: 19,
+                  ),
+                  label: Text(es ? 'Portada' : 'Cover', maxLines: 1),
                 ),
               ),
             ),

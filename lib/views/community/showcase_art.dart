@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:jiruhub/services/achievements/catalog.dart';
 import 'package:jiruhub/services/profiles/profile_showcase.dart';
+import 'package:jiruhub/views/achievements/prize_art.dart';
 
 extension ShowcaseLabels on ShowcaseKind {
   String label(bool es) => switch (this) {
@@ -29,6 +31,16 @@ extension ShowcaseTone on ShowcaseRarity {
     ShowcaseRarity.epic => const Color(0xffc39aff),
     ShowcaseRarity.legendary => const Color(0xffffc567),
     ShowcaseRarity.special => const Color(0xffff8ead),
+  };
+}
+
+extension ShowcasePiece on ShowcaseItem {
+  Color get tint => prize == null ? rarity.color : Color(prize!.tint);
+  String caption(bool es) => switch (prize?.kind) {
+    PrizeKind.emblem => es ? 'Emblema' : 'Emblem',
+    PrizeKind.trophy => es ? 'Trofeo' : 'Trophy',
+    PrizeKind.medal => es ? 'Medalla' : 'Medal',
+    null => rarity.label(es),
   };
 }
 
@@ -65,7 +77,7 @@ class ShowcaseArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tone = item.rarity.color;
+    final tone = item.tint;
     final banner = item.kind == ShowcaseKind.banner;
     final frame = item.kind == ShowcaseKind.frame;
     final decoration = item.kind == ShowcaseKind.decoration;
@@ -104,7 +116,9 @@ class ShowcaseArt extends StatelessWidget {
               ),
             ),
     );
-    final art = icon == null
+    final art = item.prize != null
+        ? CustomPaint(painter: PrizeFace(item.prize!))
+        : icon == null
         ? fallback
         : Image.asset(
             '${ShowcaseItem.assetDirectory}$icon',
