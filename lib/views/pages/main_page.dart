@@ -224,8 +224,12 @@ class DesktopSideRail extends StatelessWidget {
     return Container(
       width: expanded ? 204 : 72,
       decoration: const BoxDecoration(
-        color: Color(0xff101422),
-        border: Border(right: BorderSide(color: Color(0xff252a3c))),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0x57201d2c), Color(0x92080710)],
+        ),
+        border: Border(right: BorderSide(color: Color(0x30ffffff))),
       ),
       child: RepaintBoundary(
         child: Obx(() {
@@ -237,7 +241,9 @@ class DesktopSideRail extends StatelessWidget {
             String? tooltip,
           }) {
             final active = selected == index || (index == 9 && selected == 10);
-            final foreground = active ? accent : const Color(0xffc1c6dc);
+            final foreground = active
+                ? Color.lerp(accent, Colors.white, .18)!
+                : const Color(0xffd7d7e4);
             return Semantics(
               selected: active,
               button: true,
@@ -253,7 +259,12 @@ class DesktopSideRail extends StatelessWidget {
                     color: active
                         ? accent.withValues(alpha: .14)
                         : Colors.transparent,
-                    borderRadius: BorderRadius.circular(13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                      side: active
+                          ? BorderSide(color: accent.withValues(alpha: .32))
+                          : BorderSide.none,
+                    ),
                     child: InkWell(
                       onTap: () => onSelect(index),
                       borderRadius: BorderRadius.circular(13),
@@ -314,7 +325,7 @@ class DesktopSideRail extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: Color(0xff9fa8c3),
+                      color: Color(0xffc0c0d3),
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 1.5,

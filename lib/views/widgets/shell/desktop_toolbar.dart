@@ -61,11 +61,16 @@ class DesktopToolbar extends StatelessWidget {
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         return Material(
-          color: const Color(0xff101422),
+          type: MaterialType.transparency,
           child: Container(
             height: 62,
             decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: Color(0xff252a3c))),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x7021202c), Color(0x8c0a0912)],
+              ),
+              border: Border(bottom: BorderSide(color: Color(0x32ffffff))),
             ),
             child: Row(
               children: [
@@ -133,7 +138,7 @@ class DesktopToolbar extends StatelessWidget {
                                           ? 'Buscar anime, manga o novelas'
                                           : 'Search anime, manga or novels',
                                       hintStyle: const TextStyle(
-                                        color: Color(0xffa9b0ca),
+                                        color: Color(0xffc5c6d5),
                                         fontSize: 13.5,
                                       ),
                                       prefixIcon: const Icon(
@@ -166,7 +171,7 @@ class DesktopToolbar extends StatelessWidget {
                                           : null,
                                       isDense: true,
                                       filled: true,
-                                      fillColor: const Color(0xff1c2135),
+                                      fillColor: const Color(0x15ffffff),
                                       contentPadding:
                                           const EdgeInsets.symmetric(
                                             vertical: 10,
@@ -175,7 +180,7 @@ class DesktopToolbar extends StatelessWidget {
                                       enabledBorder: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(13),
                                         borderSide: const BorderSide(
-                                          color: Color(0xff30364b),
+                                          color: Color(0x38ffffff),
                                         ),
                                       ),
                                       focusedBorder: OutlineInputBorder(

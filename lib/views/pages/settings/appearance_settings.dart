@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 import 'package:jiruhub/views/widgets/settings/settings_category_layout.dart';
+import 'package:jiruhub/views/widgets/shell/neon_background.dart';
 
 class AppearanceSettings extends StatelessWidget {
   const AppearanceSettings({super.key, required this.es});
@@ -26,9 +29,11 @@ class AppearanceSettings extends StatelessWidget {
         'amber': (t('Ámbar', 'Amber'), 0xffffae67),
       };
       final columns = data['columns'] as int;
+      final pattern = style.pattern.value;
       final preview = _CatalogPreview(
         es: es,
         palette: palette,
+        pattern: pattern,
         columns: columns,
       );
       final controls = Column(
@@ -119,12 +124,24 @@ class AppearanceSettings extends StatelessWidget {
                   key: ValueKey('palette-${item.key}'),
                   avatar: CircleAvatar(backgroundColor: Color(item.value.$2)),
                   label: Text(item.value.$1),
-                  selected: data['palette'] == item.key,
+                  selected:
+                      data['palette'] == item.key &&
+                      (item.key != 'auto' || data['accent'] == null),
                   onSelected: (_) =>
                       style.update({'palette': item.key, 'accent': null}),
                 ),
             ],
           ),
+          if (!Platform.isAndroid) ...[
+            const SizedBox(height: 6),
+            Text(
+              t(
+                'Elige Automática para que el fondo siga los colores del banner.',
+                'Choose Automatic to match the background to the banner.',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
           const SizedBox(height: 16),
           Text(
             t('Color de acento', 'Accent color'),
@@ -208,7 +225,13 @@ class AppearanceSettings extends StatelessWidget {
           TextButton.icon(
             key: const ValueKey('appearance-reset'),
             icon: const Icon(Icons.restore),
-            onPressed: () => style.update(Appearance.defaults),
+            onPressed: () async {
+              await Future.wait([
+                if (!Platform.isAndroid)
+                  style.setPattern(BackgroundPattern.prism),
+                style.update(Appearance.defaults),
+              ]);
+            },
             label: Text(
               t('Restablecer valores por defecto', 'Restore defaults'),
             ),
@@ -259,17 +282,122 @@ class AppearanceSettings extends StatelessWidget {
   }
 }
 
+class _PatternPicker extends StatelessWidget {
+  const _PatternPicker({
+    required this.es,
+    required this.palette,
+    required this.pattern,
+  });
+  final bool es;
+  final SameeriPalette palette;
+  final BackgroundPattern pattern;
+
+  @override
+  Widget build(BuildContext context) {
+    String t(String a, String b) => es ? a : b;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 16),
+        Text(
+          t('Fondo de este dispositivo', 'Background on this device'),
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, box) {
+            // Keep four previews on one line or switch to pairs at larger font sizes.
+            const gap = 8.0;
+            const insets = 12.0;
+            final label = MediaQuery.textScalerOf(context).scale(13) * 4.5;
+            final columns = box.maxWidth >= 4 * (label + insets) + 3 * gap
+                ? 4
+                : 2;
+            final width = ((box.maxWidth + gap) / columns - gap - insets)
+                .floorToDouble()
+                .clamp(48.0, 120.0);
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final item in BackgroundPattern.values)
+                  _choice(item, width),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _choice(BackgroundPattern item, double width) {
+    String t(String a, String b) => es ? a : b;
+    return ChoiceChip(
+      key: ValueKey('pattern-${item.name}'),
+      selected: item == pattern,
+      showCheckmark: false,
+      side: BorderSide(
+        color: item == pattern ? palette.accentSoft : Colors.white24,
+      ),
+      selectedColor: palette.surface,
+      backgroundColor: palette.background,
+      labelPadding: EdgeInsets.zero,
+      padding: const EdgeInsets.all(5),
+      label: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: SizedBox(
+              width: width,
+              height: 42,
+              child: GlassBackground(
+                palette: palette,
+                pattern: item,
+                child: item == pattern
+                    ? Align(
+                        alignment: const Alignment(.86, -.78),
+                        child: CircleAvatar(
+                          radius: 8,
+                          backgroundColor: palette.accentSoft,
+                          child: const Icon(
+                            Icons.check,
+                            color: Colors.black,
+                            size: 12,
+                          ),
+                        ),
+                      )
+                    : null,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(switch (item) {
+            BackgroundPattern.prism => t('Prisma', 'Prism'),
+            BackgroundPattern.waves => t('Ondas', 'Waves'),
+            BackgroundPattern.orbits => t('Órbitas', 'Orbits'),
+            BackgroundPattern.plain => t('Liso', 'Plain'),
+          }, style: const TextStyle(color: Colors.white, fontSize: 13)),
+        ],
+      ),
+      onSelected: (_) => Appearance.shared.setPattern(item),
+    );
+  }
+}
+
 /// A scaled desktop sample. The built-in art works offline and never sends
 /// a user's favorites, history or artwork to a remote image service.
 class _CatalogPreview extends StatelessWidget {
   const _CatalogPreview({
     required this.columns,
     required this.palette,
+    required this.pattern,
     required this.es,
   });
   final bool es;
   final int columns;
   final SameeriPalette palette;
+  final BackgroundPattern pattern;
   static const art = [
     'a0',
     'c0',
@@ -400,23 +528,27 @@ class _CatalogPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sample = ColoredBox(
-      key: const ValueKey('catalog-preview'),
-      color: palette.background,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _header(),
-            const SizedBox(height: 16),
-            FittedBox(fit: BoxFit.scaleDown, child: _categories()),
-            const SizedBox(height: 16),
-            Expanded(child: _grid()),
-          ],
-        ),
+    final content = Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _header(),
+          const SizedBox(height: 16),
+          FittedBox(fit: BoxFit.scaleDown, child: _categories()),
+          const SizedBox(height: 16),
+          Expanded(child: _grid()),
+        ],
       ),
     );
+    final sample = Platform.isAndroid
+        ? ColoredBox(color: palette.background, child: content)
+        : GlassBackground(
+            key: const ValueKey('catalog-preview'),
+            palette: palette,
+            pattern: pattern,
+            child: content,
+          );
     final screen = MediaQuery.withNoTextScaling(
       child: SizedBox(width: 540, height: 400, child: sample),
     );
@@ -443,6 +575,8 @@ class _CatalogPreview extends StatelessWidget {
             ),
           ),
         ),
+        if (!Platform.isAndroid)
+          _PatternPicker(es: es, palette: palette, pattern: pattern),
       ],
     );
   }

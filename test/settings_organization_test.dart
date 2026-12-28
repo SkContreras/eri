@@ -19,6 +19,7 @@ import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/settings/settings_page.dart';
+import 'package:jiruhub/views/widgets/shell/neon_background.dart';
 import 'package:jiruhub/views/widgets/settings/download_storage_summary.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -135,12 +136,19 @@ void main() {
         tester.getTopLeft(find.byKey(const ValueKey('sample-cover-7'))).dy,
       );
       await choose('palette-amber');
-      expect(
-        tester
-            .widget<ColoredBox>(find.byKey(const ValueKey('catalog-preview')))
-            .color,
-        const Color(0xff19130f),
+      GlassBackground sample() => tester.widget<GlassBackground>(
+        find.byKey(const ValueKey('catalog-preview')),
       );
+      expect(sample().palette.background, const Color(0xff19130f));
+      expect(sample().pattern, BackgroundPattern.prism);
+      final pending = Appearance.shared.pending;
+      for (final pattern in [BackgroundPattern.waves, BackgroundPattern.plain,
+          BackgroundPattern.orbits]) {
+        await choose('pattern-${pattern.name}');
+        expect(sample().pattern, pattern);
+        expect((Appearance()..restore()).pattern.value, pattern);
+        expect(Appearance.shared.pending, pending);
+      }
       await tester.runAsync(() async {
         tester
             .widget<InkWell>(
@@ -158,6 +166,8 @@ void main() {
       expect(Appearance.shared.values.value['accent'], '#81EAD7');
       await choose('appearance-reset');
       expect(Appearance.shared.values.value, Appearance.defaults);
+      expect(sample().pattern, BackgroundPattern.prism);
+      expect((Appearance()..restore()).pattern.value, BackgroundPattern.prism);
       expect(tester.getSize(cover), normal);
       expect(tester.takeException(), isNull);
     },

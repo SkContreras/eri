@@ -4,6 +4,8 @@ import 'package:jiruhub/theme/sameeri_palette.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import '../profiles/vault.dart';
 
+enum BackgroundPattern { prism, waves, orbits, plain }
+
 /// The same bounded set of values is used on the web and in the native UI.
 class Appearance {
   static final shared = Appearance();
@@ -15,6 +17,15 @@ class Appearance {
   static const _key = 'eri-appearance-v1', _pending = 'eri-appearance-edits-v1';
   final values = Rx<Json>(Json.of(defaults));
   final edits = ValueNotifier(0);
+  // Local to this device. Keep the synced web appearance schema unchanged.
+  static const _patternKey = 'eri-background-pattern';
+  final pattern = BackgroundPattern.prism.obs;
+
+  Future<void> setPattern(BackgroundPattern next) async {
+    pattern.value = next;
+    await JiruHubStorage.settings.put(_patternKey, next.name);
+  }
+
   Json _dirty = {};
   Json get pending => Json.of(_dirty);
 
@@ -41,6 +52,11 @@ class Appearance {
 
   void restore() {
     final box = JiruHubStorage.settings;
+    final saved = box.get(_patternKey);
+    pattern.value = BackgroundPattern.values.firstWhere(
+      (item) => item.name == saved,
+      orElse: () => BackgroundPattern.prism,
+    );
     values.value = {...defaults, ...valid(box.get(_key))};
     _dirty = valid(box.get(_pending));
   }
