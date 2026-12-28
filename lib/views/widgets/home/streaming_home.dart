@@ -42,6 +42,7 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/views/widgets/home/featured_hero.dart';
 import 'package:jiruhub/views/widgets/home/home_recent.dart';
+import 'package:jiruhub/views/widgets/home/home_scroll_cache.dart';
 import 'package:jiruhub/views/widgets/home/continue_watching.dart';
 import 'package:jiruhub/views/widgets/home/anime_catalog_rail.dart';
 import 'package:jiruhub/views/widgets/home/announcement_list_button.dart';
@@ -961,7 +962,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
         HomeRecent(data: histories.where((h) => h.type != ExtensionType.bangumi).toList()),
       ],
     ]);
-    return _HomeViewport(child: content);
+    return HomeScrollCache(child: _HomeViewport(child: content));
   }),
   );
 }
