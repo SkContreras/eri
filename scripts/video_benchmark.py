@@ -97,7 +97,7 @@ def embedded(folder, renderer, w, h, shaders):
         args += [arg[2:] for arg in OPTIONS]
         args += ['dscale=' + ('spline36' if SECOND[0] in shaders else 'catmull_rom'),
                  'glsl-shaders=' + os.pathsep.join(str(ASSETS / (s + '.glsl')) for s in shaders)]
-    run(args, folder, env=dict(os.environ, EGL_PLATFORM='surfaceless'))
+    print(run(args, folder, env=dict(os.environ, EGL_PLATFORM='surfaceless')), flush=True)
     ffmpeg(folder, '-f', 'rawvideo', '-pixel_format', 'rgb24', '-video_size', f'{w}x{h}',
            '-i', 'frame.rgb', '-frames:v', '1', '-threads', '1', 'result.png')
     return dict(width=w, height=h)

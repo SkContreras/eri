@@ -74,7 +74,21 @@ int main(int argc, char **argv) {
     check(mpv_render_context_create(&render, mpv, init) == 0, "create renderer");
     const char *cmd[] = {"loadfile", argv[1], NULL};
     check(mpv_command_async(mpv, 1, cmd) == 0, "load input");
-    mpv_opengl_fbo fbo = {.fbo = 0, .w = w, .h = h};
+    // The default read buffer of a surfaceless pbuffer varies by EGL
+    // driver. Give mpv an explicit RGBA8 attachment, like media_kit_video.
+    GLuint texture, framebuffer;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE, "framebuffer");
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    mpv_opengl_fbo fbo = {.fbo = (int)framebuffer, .w = w, .h = h, .internal_format = GL_RGBA8};
     mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &fbo}, {0, NULL}};
     time_t deadline = time(NULL) + 45;
     int ready = 0, frame = 0;
@@ -100,7 +114,8 @@ int main(int argc, char **argv) {
     // independently. Redraw the paused frame only after observing both.
     check(mpv_render_context_render(render, params) == 0, "redraw paused frame");
     glFinish();
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
     glPixelStorei(GL_PACK_ROW_LENGTH, 0);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     const size_t bytes = (size_t)w * h * 3;
@@ -108,6 +123,9 @@ int main(int argc, char **argv) {
     check(rgb != NULL, "allocate RGB pixels");
     glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, rgb);
     check(glGetError() == GL_NO_ERROR, "read frame");
+    unsigned long long sum = 0;
+    for (size_t i = 0; i < bytes; i++) sum += rgb[i];
+    fprintf(stderr, "RGB mean: %.2f\n", (double)sum / bytes);
     FILE *out = fopen(argv[4], "wb");
     check(out && fwrite(rgb, 1, bytes, out) == bytes, "write RGB pixels");
     fclose(out);
@@ -115,6 +133,8 @@ int main(int argc, char **argv) {
     // Embedded libmpv can lack vo-passes. The caller verifies the actual
     // framebuffer against the reference and the single-CNN control instead.
     mpv_render_context_free(render);
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(1, &texture);
     mpv_terminate_destroy(mpv);
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(display, context);
