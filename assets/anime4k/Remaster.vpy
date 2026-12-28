@@ -37,3 +37,9 @@ def remaster(source, model, scale, matrix, levels):
 if 'video_in' in globals():
     name, factor, coefficients, signal = user_data.split('-')
     remaster(video_in, name, int(factor), coefficients, signal).set_output()
+elif 'local_episode' in globals():
+    # VSPipe receives the manager-validated path as data, never as Python.
+    # Disable the BestSource sidecar cache inside the managed download.
+    source = vs.core.bs.VideoSource(source=local_episode, cachemode=0,
+                                    showprogress=False, threads=2)
+    remaster(source, name, int(factor), coefficients, signal).set_output()

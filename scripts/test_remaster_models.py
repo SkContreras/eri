@@ -1,0 +1,51 @@
+"""Exercise real NCNN inference with a tiny synthetic local clip, no downloads."""
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+
+import vapoursynth as vs
+
+SCRIPT = Path(__file__).resolve().parents[1] / 'assets' / 'anime4k' / 'Remaster.vpy'
+
+
+def run(*args):
+    return subprocess.check_output(args, text=True, timeout=120)
+
+
+def main():
+    print(vs.__version__, vs.core.ncnn.Version(), flush=True)
+    with tempfile.TemporaryDirectory() as folder:
+        src = Path(folder) / 'Prueba local.mp4'
+        run('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=128x96:r=24000/1001',
+            '-frames:v', '3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(src))
+        original = vs.core.bs.VideoSource(source=str(src), cachemode=0, showprogress=False)
+        for name, scale in [('cugan', 2), ('cugan', 4), ('animeVideoV3', 2), ('animeVideoV3', 4)]:
+            # mpv injects a node, not a URL. Check metadata and actual pixel data.
+            runpy.run_path(str(SCRIPT), init_globals={
+                'video_in': original, 'user_data': f'{name}-{scale}-170m-limited'})
+            node = vs.get_output(0)
+            assert (node.width, node.height) == (128 * scale, 96 * scale)
+            with node.get_frame(0) as frame:
+                assert max(bytes(frame[0])) - min(bytes(frame[0])) > 80
+                assert frame.props['_DurationNum'] > 0 and frame.props['_DurationDen'] > 0
+            vs.clear_output(0)
+            print(name, scale, 'playback passed', flush=True)
+            if scale != 4:
+                continue
+            # Exercise the same argument and Matroska pipe format as the exporter.
+            output = Path(folder) / f'{name}.mkv'
+            run('vspipe', '-r', '1', '-c', 'mkv', '-a', f'local_episode={src}',
+                '-a', f'name={name}', '-a', 'factor=4', '-a', 'coefficients=170m',
+                '-a', 'signal=limited', str(SCRIPT), str(output))
+            probe = json.loads(run('ffprobe', '-v', 'error', '-count_frames', '-of', 'json',
+                                   '-show_streams', str(output)))['streams'][0]
+            assert (probe['width'], probe['height']) == (512, 384)
+            assert probe['nb_read_frames'] == '3'
+            assert probe['avg_frame_rate'] == '24000/1001'
+            print(name, scale, 'export passed', flush=True)
+
+
+if __name__ == '__main__':
+    main()

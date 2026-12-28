@@ -1,0 +1,62 @@
+name: Comprobar modelos de remasterización
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/anime4k-ultra-sd]
+    paths:
+      - 'assets/anime4k/Remaster.vpy'
+      - 'scripts/test_remaster_models.py'
+      - '.github/workflows/verify-remaster-models.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  inference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: AmusementClub/vs-mlrt
+          ref: 885e8bb827fc431fce8e3109e7d60b0c38aa2035
+          path: vsmlrt-src
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Instalar el entorno de prueba con Vulkan por software
+        run: |
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          if [[ ! -s "$sources" ]]; then sources=/etc/apt/sources.list; fi
+          args=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${args[@]}" update
+          sudo apt-get "${args[@]}" install -y --no-install-recommends ffmpeg p7zip-full mesa-vulkan-drivers libvulkan1
+          python -m pip install --only-binary=:all: VapourSynth==81 vapoursynth-bestsource==23 vapoursynth-mlrt-ncnn==17.1.1
+          echo "PYTHONPATH=$GITHUB_WORKSPACE/vsmlrt-src/scripts" >> "$GITHUB_ENV"
+          echo "VK_DRIVER_FILES=$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)" >> "$GITHUB_ENV"
+      - name: Reutilizar los tres pesos de prueba
+        id: models
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/weights
+          key: sameeri-mlrt-v15.16-d4eaa8c1c4459082
+      - name: Extraer solo los modelos necesarios del paquete de vs-mlrt
+        if: steps.models.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o models.7z https://github.com/AmusementClub/vs-mlrt/releases/download/v15.16/models.v15.16.7z
+          echo "d4eaa8c1c4459082185a9e1a2c54d7e2c776abeea6aef6aee0cb8f6c151dfb02  models.7z" | sha256sum -c -
+          7z e -oweights models.7z -r 'up2x-latest-conservative.onnx' 'up4x-latest-conservative.onnx' 'realesr-animevideov3.onnx'
+          ls -lh weights
+      - name: Verificar inferencia y marcas de tiempo en ambos motores
+        run: |
+          models=$(python -c 'import vsmlrt; print(vsmlrt.models_path)')
+          mkdir -p "$models/RealESRGANv2" "$models/cugan"
+          cp "$RUNNER_TEMP"/weights/up*x-latest-conservative.onnx "$models/cugan/"
+          cp "$RUNNER_TEMP"/weights/realesr-animevideov3.onnx "$models/RealESRGANv2/"
+          python scripts/test_remaster_models.py
