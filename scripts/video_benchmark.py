@@ -89,14 +89,42 @@ def scores(folder, vmaf):
     return values
 
 
+def shader_paths(folder, shaders):
+    # Fix two reproducible Ultra SD cases, with and without measured noise.
+    # Keep the identity color pass so that we also compile its hook on Mesa.
+    noisy = 'Anime4K_Upscale_Denoise_CNN_x2_M' in shaders
+    constants = {'ERI_DEBLOCK': '0.75' if noisy else '0.36',
+                 'ERI_CHROMA': '0.65' if noisy else '0.24', 'ERI_CAS': '0.25'}
+    paths = []
+    for name in shaders:
+        path = ASSETS / (name + '.glsl')
+        if 'Eri_Clean' in shaders and name in ('Eri_Clean', 'CAS'):
+            source = path.read_text(encoding='utf8')
+            for key, value in constants.items():
+                source = re.sub(r'^#define ' + key + r' .+$', f'#define {key} {value}',
+                                source, flags=re.M)
+            path = folder / path.name
+            path.write_text(source, encoding='utf8')
+        paths.append(str(path))
+    return paths
+
+
+def shader_options(shaders):
+    if 'Anime4K_Upscale_Denoise_CNN_x2_M' not in shaders:
+        return OPTIONS
+    return ['--deband-grain=12' if flag.startswith('--deband-grain=') else
+            '--deband-threshold=32' if flag.startswith('--deband-threshold=') else flag
+            for flag in OPTIONS]
+
+
 def embedded(folder, renderer, w, h, shaders):
     # The desktop application calls mpv_render_context_render without
     # creating an mpv window. Read the entire private GL surface directly.
     args = [str(renderer.resolve()), str(folder / 'test.mkv'), str(w), str(h), 'frame.rgb']
     if shaders:
-        args += [arg[2:] for arg in OPTIONS]
+        args += [arg[2:] for arg in shader_options(shaders)]
         args += ['dscale=' + ('spline36' if SECOND[0] in shaders else 'catmull_rom'),
-                 'glsl-shaders=' + os.pathsep.join(str(ASSETS / (s + '.glsl')) for s in shaders)]
+                 'glsl-shaders=' + os.pathsep.join(shader_paths(folder, shaders))]
     print(run(args, folder, env=dict(os.environ, EGL_PLATFORM='surfaceless')), flush=True)
     ffmpeg(folder, '-f', 'rawvideo', '-pixel_format', 'rgb24', '-video_size', f'{w}x{h}',
            '-i', 'frame.rgb', '-frames:v', '1', '-threads', '1', 'result.png')
@@ -113,11 +141,11 @@ def render(folder, opts, w, h, shaders):
     if os.getenv('ERI_BENCH_XVFB') == '1':
         cmd += ['--opengl-glfinish=yes']
     if shaders:
-        paths = [str(ASSETS / (name + '.glsl')) for name in shaders]
+        paths = shader_paths(folder, shaders)
         downscale = 'mitchell' if 'SSIM_Downscale' in shaders else 'catmull_rom'
         if SECOND[0] in shaders:
             downscale = 'spline36'
-        cmd += OPTIONS + ['--glsl-shaders=' + os.pathsep.join(paths),
+        cmd += shader_options(shaders) + ['--glsl-shaders=' + os.pathsep.join(paths),
                           '--dscale=' + downscale]
     log = run(cmd + ['test.mkv'], folder, opts.seconds + 60,
               dict(os.environ, ERI_BENCH_SECONDS=str(opts.seconds),

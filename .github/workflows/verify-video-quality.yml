@@ -58,46 +58,24 @@ jobs:
 
   libmpv:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    # Exercise the same EGL path and libmpv package as the Arch desktop.
+    # The Debian job above independently covers mpv gpu-next on Mesa 25.
+    container: archlinux:base
+    timeout-minutes: 15
     env:
       LIBGL_ALWAYS_SOFTWARE: '1'
-      LP_NATIVE_VECTOR_WIDTH: '128'
     steps:
+      - name: Preparar libmpv y la superficie OpenGL sin pantalla
+        run: |
+          pacman -Syu --noconfirm --needed gcc pkgconf mpv libepoxy libglvnd ffmpeg python mesa git
+          pacman -Q mpv mesa ffmpeg
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Instalar el mismo libmpv que en la compilación de escritorio
-        run: |
-          sources=/etc/apt/sources.list.d/ubuntu.sources
-          if [[ ! -s "$sources" ]]; then sources=/etc/apt/sources.list; fi
-          args=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
-          sudo apt-get "${args[@]}" update
-          sudo apt-get "${args[@]}" install -y --no-install-recommends \
-            ffmpeg mpv libmpv-dev libegl-dev libepoxy-dev libgl1-mesa-dri pkg-config mesa-vulkan-drivers
       - name: Renderizar 320p a 1080p en la API de libmpv que usa Flutter
         run: |
           cc -std=c11 -Wall -Wextra -Werror tools/video_quality/render_mpv.c -o /tmp/render_mpv $(pkg-config --cflags --libs mpv epoxy egl)
           python3 scripts/video_benchmark.py --libmpv /tmp/render_mpv --ultra-sd --width 568 --height 320 --output video-results/ultra-sd-libmpv
-      - name: Diagnosticar el contexto EGL si falla el patrón sin filtros
-        if: failure() && hashFiles('video-results/ultra-sd-libmpv/*-original.png') != ''
-        run: |
-          export EGL_PLATFORM=surfaceless
-          ffmpeg -v error -f lavfi -i 'testsrc2=size=568x320:rate=24' -t 2 -c:v libx264 -pix_fmt yuv420p /tmp/diagnostic.mkv
-          probe() {
-            echo "$@"
-            for i in 1 2 3; do
-              /tmp/render_mpv /tmp/diagnostic.mkv 1916 1080 /tmp/diagnostic.rgb "$@" 2>&1 | grep -E 'mean|Failed|OpenGL' || true
-            done
-          }
-          ERI_GL_VERBOSE=1 /tmp/render_mpv /tmp/diagnostic.mkv 1916 1080 /tmp/diagnostic.rgb
-          probe
-          probe fbo-format=rgba16f
-          probe opengl-pbo=yes
-          probe video-rotate=180
-          probe gpu-dumb-mode=yes
-          MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 probe
-          GALLIUM_DRIVER=softpipe probe
-          GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink probe
       - uses: actions/upload-artifact@v7
         if: always()
         with:
