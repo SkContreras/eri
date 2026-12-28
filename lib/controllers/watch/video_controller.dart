@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/achievements/medal_book.dart';
 import 'package:jiruhub/services/media/server_choices.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
@@ -79,6 +80,32 @@ typedef _HlsProbe = ({
 });
 
 class VideoPlayerController extends GetxController {
+  final _medals = MedalPlayback(MedalBook.shared);
+  int? _medalIndex;
+  String _medalId = '';
+
+  void _sampleMedals(Duration physical) {
+    final i = _progressEpisode;
+    final window = playbackWindow;
+    if (_closing || _recovering || _qualityChanging || i == null ||
+        i != index.value || i < 0 || i >= playList.length ||
+        !playbackLease.isActive || !player.state.playing ||
+        player.state.buffering || isGettingWatchData.value ||
+        (window != null && (!_windowReady || _segmentFinishing))) {
+      _medals.reset();
+      return;
+    }
+    if (_medalIndex != i) {
+      _medalId = episodeStamp(package:runtime.extension.package,
+        detail:detailUrl,group:episodeGroupId,locator:playList[i].url,
+        canonical:window?.key ?? canonicalKeys[i]);
+      _medalIndex = i;
+    }
+    _medals.sample(_medalId,
+      window?.segment.canonicalPosition(physical.inSeconds) ?? physical.inSeconds,
+      window?.binding.canonicalDuration ?? player.state.duration.inSeconds,
+      sharedRoom: _party?.active == true && _party?.phase == PartyPhase.synced);
+  }
   final String title;
   final String? cover;
   final DiscordEpisode Function(int)? discordEpisodeFor;
@@ -1353,8 +1380,10 @@ class VideoPlayerController extends GetxController {
     // 监听进度
     _playerSubscriptions.add(player.stream.position.listen((event) {
       if (dlnaDevice.value != null) {
+        _medals.reset();
         return;
       }
+      _sampleMedals(event);
       position.value = displayPosition(event);
       _sampleCues();
       if(_party?.active==true && (!_partySaveClock.isRunning || _partySaveClock.elapsedMilliseconds>=30000)){
@@ -2619,6 +2648,7 @@ class VideoPlayerController extends GetxController {
     final saveProgress=_recordEpisodeProgress();
     final saveQuality=_finishQuality();
     _closing = true;
+    _medals.reset();
     anime4K.dispose();
     _sourceRequest?.cancel('Player closed');
     _sourceRequest = null;

@@ -52,7 +52,7 @@ class DownloadCandidate {
 class EpisodeDownloadRequest {
   EpisodeDownloadRequest({required List<Object?> identity, required this.title,
     required this.group, required this.episode, required List<DownloadCandidate> candidates,
-    List<Object?>? seriesIdentity, Iterable<List<Object?>> aliasIdentities = const [],
+    List<Object?>? seriesIdentity, Iterable<List<Object?>> aliasIdentities = const [], this.medalId,
     this.canonical = false, this.lowData = false, this.allowPresence=false})
     : id = hashIdentity(identity),
       seriesKey = hashIdentity(seriesIdentity ?? identity),
@@ -60,10 +60,11 @@ class EpisodeDownloadRequest {
       candidates = List.unmodifiable(candidates);
   EpisodeDownloadRequest.restore({required this.id, required this.title,
     required this.group, required this.episode, required List<DownloadCandidate> candidates,
-    required this.seriesKey, Set<String> aliases = const {}, this.canonical = false,
+    required this.seriesKey, Set<String> aliases = const {}, this.canonical = false, this.medalId,
     this.lowData = false,this.allowPresence=false}) : candidates = List.unmodifiable(candidates),
     aliases = Set.unmodifiable(aliases);
   final String id, title, group, episode, seriesKey;
+  final String? medalId;
   final Set<String> aliases;
   final List<DownloadCandidate> candidates;
   final bool canonical, lowData, allowPresence;
@@ -74,12 +75,13 @@ class EpisodeDownloadRequest {
 
 class DownloadEntry {
   DownloadEntry({required this.id, required this.title, required this.group,
-    required this.episode, this.allowPresence=false, String? seriesKey, this.canonicalId,
+    required this.episode, this.allowPresence=false, String? seriesKey, this.canonicalId, this.medalId,
     Iterable<String> aliases = const []})
     : seriesKey = seriesKey ?? id, aliases = aliases.toSet();
   final String id;
   String title, group, episode, seriesKey;
   String? canonicalId;
+  String? medalId;
   // Older journals cannot establish whether a source was marked adult.
   bool allowPresence;
   final Set<String> aliases;
@@ -104,6 +106,7 @@ class DownloadEntry {
   Map<String, Object?> toJson() => {
     'version': 1, 'id': id, 'allowPresence':allowPresence, 'title': title, 'group': group, 'episode': episode,
     'seriesKey': seriesKey, 'canonicalId': canonicalId, 'aliases': aliases.toList(),
+    if (medalId != null) 'medalId': medalId,
     'state': state.name, 'received': received, 'total': total, 'error': error,
     'entry': entry, 'audio': audio, 'position': position, 'created': created.toIso8601String(),
     'files': {for (final f in files.entries) f.key:
@@ -118,6 +121,7 @@ class DownloadEntry {
       group: json['group'] as String, episode: json['episode'] as String,
       seriesKey: EpisodeDownloadRequest.validHash(key) ? key as String : id,
       canonicalId: EpisodeDownloadRequest.validHash(canonical) ? canonical as String : null,
+      medalId: EpisodeDownloadRequest.validHash(json['medalId']) ? json['medalId'] as String : null,
       aliases: aliases is List ? aliases.take(64).where(EpisodeDownloadRequest.validHash).cast<String>() : const []);
     value.state = DownloadState.values.byName(json['state'] as String);
     value.received = json['received'] as int;
@@ -249,6 +253,10 @@ class EpisodeDownloadManager extends ChangeNotifier {
 
   bool _adopt(DownloadEntry entry, EpisodeDownloadRequest request) {
     var changed = false;
+    if (request.medalId != null && entry.medalId == null) {
+      entry.medalId = request.medalId;
+      changed = true;
+    }
     if (entry.allowPresence && !request.allowPresence) {
       entry.allowPresence=false;
       changed=true;
@@ -446,7 +454,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
             if (candidates.isNotEmpty) {
               _requests[id] = EpisodeDownloadRequest.restore(id: id, title: value.title,allowPresence:value.allowPresence,
                 group: value.group, episode: value.episode, candidates: candidates,
-                seriesKey: value.seriesKey, aliases: value.aliases,
+                seriesKey: value.seriesKey, aliases: value.aliases, medalId: value.medalId,
                 canonical: value.canonicalId == id, lowData: data['lowData'] == true);
             }
           }

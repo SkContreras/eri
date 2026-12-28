@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/achievements/medal_book.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/views/dialogs/remaster_dialog.dart';
@@ -853,6 +854,8 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   Player? player;
   VideoController? video;
   StreamSubscription<String>? errors;
+  final _medals = MedalPlayback(MedalBook.shared);
+  StreamSubscription<Duration>? _medalPositions;
   Timer? saveTimer;
   final _discord = DiscordPlayback();
   final _viewport = EpisodeViewport();
@@ -908,6 +911,14 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
       }
       if (closing || failed) return;
       opened = true;
+      final medalId = widget.entry.medalId ?? widget.entry.id;
+      _medalPositions = p.stream.position.listen((position) {
+        if (closing || failed || !lease.isActive || !p.state.playing || p.state.buffering) {
+          _medals.reset();
+          return;
+        }
+        _medals.sample(medalId, position.inSeconds, p.state.duration.inSeconds, offline:true);
+      });
       if (widget.entry.position > 0) {
         final duration = p.state.duration.inSeconds;
         final resume = duration > 0 && widget.entry.position >= duration - 2 ? 0 : widget.entry.position;
@@ -936,12 +947,14 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   Future<void> _release() async {
     closing = true;
     saveTimer?.cancel();
+    _medals.reset();
     final stopDiscord = _discord.close();
     await startup;
     final p = player;
     try {
       await stopDiscord;
       await errors?.cancel();
+      await _medalPositions?.cancel();
       if (p != null) {
         if (opened && !failed) await episodeDownloads.savePosition(widget.entry.id, p.state.position);
       }
