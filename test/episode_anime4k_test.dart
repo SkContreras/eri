@@ -1693,6 +1693,45 @@ void main() {
     },
   );
 
+  test('compatibility change retires active AI without polling or restarting', () async {
+    prepareSd();
+    player.props['vf'] = '';
+    final guard = ValueNotifier(false);
+    final control = Anime4KControl(blocked: () => guard.value, blockChanges: guard);
+    addTearDown(guard.dispose);
+    addTearDown(control.dispose);
+    await apply(EpisodeAnime4K.remaster, control: control);
+    expect(player.props['vf'], contains('vapoursynth'));
+    final reset = video.changes.stream.first;
+    guard.value = true;
+    await reset.timeout(const Duration(seconds: 2));
+    await pumpEventQueue();
+    expect(player.props['vf'], isEmpty);
+    expect(player.shaders, isEmpty);
+    expect(control.reason, Anime4KNotice.vanguard);
+    expect(checks.hasListener, isFalse);
+    guard.value = false;
+    await control.toggle();
+    expect(player.commands.where((c) => c[1] == 'add'), hasLength(1));
+  });
+
+  test('a lost temporal filter is detected even when video size is unchanged', () async {
+    prepareSd();
+    player.props['vf'] = '';
+    await apply(
+      EpisodeAnime4K.custom,
+      settings: RestorationSettings.fromSetting({'temporal': true}),
+    );
+    expect(player.props['vf'], contains('atadenoise'));
+    player.props['vf'] = '@external:hflip';
+    await sample(2, 0);
+    expect(notices, isNot(contains(Anime4KNotice.temporalFallback)));
+    await sample(4, 0);
+    expect(notices, contains(Anime4KNotice.temporalFallback));
+    expect(player.props['vf'], '@external:hflip');
+    expect(player.commands, hasLength(1));
+  });
+
   test('a libmpv build without atadenoise keeps spatial cleanup', () async {
     prepareSd();
     player.props['vf'] = '';

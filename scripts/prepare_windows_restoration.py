@@ -22,6 +22,27 @@ PACKAGES = {
     'models.v15.16.7z': SHA256,
 }
 
+# Only release packaging opts into network access. Verify every archive,
+# including the extractor, before running or unpacking anything.
+SOURCES = (
+    'https://github.com/ip7z/7zip/releases/download/26.06/',
+    'https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/',
+    'https://www.python.org/ftp/python/3.13.13/',
+    'https://github.com/vapoursynth/vapoursynth/releases/download/R83/',
+    'https://files.pythonhosted.org/packages/c6/c3/d9f34b459eaa968cc6b77020e21e1262dab70c267fdeb15f83d982befd76/',
+    'https://github.com/AmusementClub/vs-mlrt/releases/download/v15.16/',
+)
+
+
+def download(cache):
+    cache.mkdir(parents=True, exist_ok=True)
+    for name, base in zip(PACKAGES, SOURCES, strict=True):
+        target = cache / name
+        if not target.exists():
+            subprocess.run(['curl.exe', '--fail', '--location', '--proto', '=https',
+                            '--retry', '3', '--silent', '--show-error', '--output',
+                            str(target), base + name], check=True, timeout=480)
+
 
 def prepare(cache, destination):
     if destination.exists() or destination.is_symlink():
@@ -56,6 +77,9 @@ def prepare(cache, destination):
             for member in members:
                 if (output / member).stat().st_size == 0:
                     raise ValueError(member)
+        notices = Path(__file__).resolve().parents[1] / 'third_party/windows_restoration'
+        for name in ('Real-CUGAN', 'Real-ESRGAN', 'NCNN', 'mpv-GPL', 'SOURCES'):
+            (runtime / (name + '.txt')).write_bytes((notices / (name + '.txt')).read_bytes())
         stage.rename(destination)
 
 
@@ -63,5 +87,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cache', type=Path)
     parser.add_argument('destination', type=Path)
+    parser.add_argument('--download', action='store_true',
+                        help='Fetch missing release archives before verifying hashes')
     args = parser.parse_args()
+    if args.download:
+        download(args.cache.resolve())
     prepare(args.cache.resolve(), args.destination.absolute())

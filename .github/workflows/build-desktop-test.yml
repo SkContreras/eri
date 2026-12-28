@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, 'codex/edicion-microsoft-store', 'perf/global-integration', 'fix/home-trailer-*', 'fix/extensiones-iconos', codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
+    branches: [main, 'release/0.1.28', 'codex/edicion-microsoft-store', 'perf/global-integration', 'fix/home-trailer-*', 'fix/extensiones-iconos', codex/performance-cleanup, codex/experiencia-streaming, 'feat/episode-downloads']
     paths:
       - '.github/workflows/build-desktop-test.yml'
       - '.github/actions/flutter-desktop/**'
@@ -248,11 +248,25 @@ jobs:
           persist-credentials: false
       - name: Preparar Flutter y la caché de escritorio
         uses: ./.github/actions/flutter-desktop
+      - name: Preparar y verificar el motor local de restauración
+        run: |
+          python -B scripts/prepare_windows_restoration.py --download "$env:RUNNER_TEMP/ai-cache" "$env:RUNNER_TEMP/ai-runtime"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/ai-runtime/restoration/python.exe" -B scripts/test_live_remaster.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compilar el paquete Windows
         run: |
           ./scripts/build-windows.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --exit-code -- pubspec.lock
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $release = 'build/windows/x64/runner/Release'
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP/ai-runtime/libmpv-2.dll" -Destination $release -Force
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP/ai-runtime/restoration" -Destination $release -Recurse
+          if ((Get-FileHash "$release/libmpv-2.dll").Hash -ne '0CDEA144D82472C0FA7B74E6184D30CBEA123D2BCAD9F4F8DEC9BDED4FCCB62A') {
+            throw 'La DLL de reproducción no corresponde al motor probado.'
+          }
+          flutter test --no-pub --reporter expanded test/restoration_test.dart test/episode_restoration_native_test.dart
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verificar preferencias y arranque del reproductor en Windows
         run: |
@@ -405,9 +419,12 @@ jobs:
   publish:
     needs: [linux-x64, windows-x64, microsoft-store]
     if: >-
-      github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && needs.linux-x64.outputs.automatic == 'true') ||
-       (github.event_name == 'workflow_dispatch' && inputs.publish_release))
+      (github.ref == 'refs/heads/main' &&
+       ((github.event_name == 'push' && needs.linux-x64.outputs.automatic == 'true') ||
+        (github.event_name == 'workflow_dispatch' && inputs.publish_release))) ||
+      (github.ref == 'refs/heads/release/0.1.28' && github.event_name == 'push' &&
+       needs.linux-x64.outputs.automatic == 'true' &&
+       startsWith(github.event.head_commit.message, 'Release Sameeri 0.1.28+28'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -423,7 +440,7 @@ jobs:
       - name: Comprobar el incremento de versión
         id: release
         env:
-          PREVIOUS_COMMIT: ${{ github.event.before }}
+          PREVIOUS_COMMIT: ${{ github.ref == 'refs/heads/release/0.1.28' && '3ccf40aabd6772212b473fa695057fa98948db54' || github.event.before }}
         run: python3 scripts/publish-desktop-release.py plan
       - name: Probar las reglas de publicación
         if: steps.release.outputs.publish == 'true'

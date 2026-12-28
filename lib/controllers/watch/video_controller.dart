@@ -519,7 +519,10 @@ class VideoPlayerController extends GetxController {
     }
   }
   final episodeViewport = EpisodeViewport();
-  final anime4K = Anime4KControl(blocked: () => VanguardGuard.shared.blockNow);
+  final anime4K = Anime4KControl(
+    blocked: () => VanguardGuard.shared.blockNow,
+    blockChanges: VanguardGuard.shared,
+  );
   late final videoController = createEpisodeVideoController(
     player,
     viewport: episodeViewport,

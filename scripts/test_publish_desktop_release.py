@@ -10,6 +10,23 @@ spec.loader.exec_module(release)
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_only_the_exact_patch_push_can_publish_outside_main(self):
+        ref = "refs/heads/release/0.1.28"
+        branch = release.release_branch(ref, "push", "0.1.28+28", None)
+        self.assertEqual(branch, "release/0.1.28")
+        for rejected in ((ref, "workflow_dispatch", "0.1.28+28", None),
+                         (ref, "push", "0.1.28+29", None),
+                         (ref, "push", "0.1.28+28", "55"),
+                         ("refs/heads/test", "push", "0.1.28+28", None)):
+            with self.assertRaises(RuntimeError):
+                release.release_branch(*rejected)
+        import json
+        raw = json.dumps(dict(application="Sameeri", source_branch=branch, source_commit="a"*40,
+                              version="0.1.28+28", platform="windows-x64")).encode()
+        release.verify_build_info(raw, "a"*40, "0.1.28+28", "windows-x64", branch)
+        with self.assertRaises(RuntimeError):
+            release.verify_build_info(raw, "a"*40, "0.1.28+28", "windows-x64")
+
     def test_windows_review_holds_all_builds_of_the_candidate(self):
         for build in ("16", "17", "99"):
             self.assertFalse(release.automatic_release("version: 0.1.18+" + build))

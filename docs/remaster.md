@@ -11,11 +11,13 @@ La edición de escritorio de GitHub incluye dos funciones adicionales. **Remaste
 | Arch Linux con mpv, VapourSynth y NCNN compatibles | Shaders, filtro temporal y modelos si el dispositivo permite el procesamiento | FFmpeg y las herramientas externas elegidas |
 | Ubuntu 24.04 con libmpv 0.37 de la distribución | Shaders y filtro temporal. Esta compilación carece de VapourSynth. | VSPipe funciona independientemente de libmpv. |
 | Windows con la DLL de media_kit incluida | Shaders y limpieza espacial. Esta DLL carece de VapourSynth y rechazó `atadenoise`. | Se comprobó la ruta de CPU con FFmpeg externo. Los modelos requieren un entorno Vulkan compatible. |
-| Windows x64 con el paquete de prueba de esta rama | Limpieza temporal y VapourSynth con Real-CUGAN o Real-ESRGAN XS y V3. La fluidez depende de la GPU y del vídeo. | Las herramientas de exportación siguen siendo independientes. |
+| Windows x64 con el instalador o ZIP de GitHub Releases 0.1.28 | Limpieza temporal y VapourSynth con Real-CUGAN o Real-ESRGAN XS y V3. La fluidez depende de la GPU y del vídeo. | Las herramientas de exportación siguen siendo independientes. |
 
 Otra compilación del mismo sistema puede tener capacidades distintas. Sameeri comprueba el motor durante la sesión. La [configuración del proveedor de la DLL](https://github.com/media-kit/libmpv-win32-video-build/blob/master/packages/ffmpeg.cmake) limita los filtros de FFmpeg incluidos en el reproductor.
 
-### Prueba de reproducción en Windows x64
+### Reproducción en Windows x64
+
+La versión 0.1.28 de GitHub Releases para Windows incluye el motor. Para la reproducción, el instalador y el ZIP ya contienen los archivos necesarios. Las instrucciones de preparación manual se destinan a quien compila su propia versión.
 
 En **Ajustes → Restauración de vídeo** activa **Renderizar hasta 4K** y abre de nuevo el episodio. El modo amplía la textura hasta 3840 × 2160 respetando la proporción del vídeo. La red mantiene su límite de 2× o 4× y mpv completa la ampliación. La pantalla puede ser de 1080p. El botón de Anime4K muestra el tamaño confirmado al pasar el puntero. El indicador de resolución del archivo conserva el tamaño original.
 

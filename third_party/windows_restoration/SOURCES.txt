@@ -1,0 +1,31 @@
+Sameeri for Windows x64 • local video restoration
+
+The release uses the upstream binaries and model weights listed below. The
+archive names, exact SHA-256 checksums, extraction steps and Python search
+path are in scripts/prepare_windows_restoration.py in the Sameeri source.
+The Windows Store build does not bundle these components.
+
+mpv afd386480c and FFmpeg a08586ab6, built by shinchiro (20261210)
+https://github.com/mpv-player/mpv/tree/afd386480c
+https://github.com/FFmpeg/FFmpeg/tree/a08586ab6
+https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210
+https://github.com/shinchiro/mpv-winbuild-cmake/tree/20261210
+
+Python embedded 3.13.13
+https://www.python.org/ftp/python/3.13.13/
+VapourSynth R83
+https://github.com/vapoursynth/vapoursynth/tree/R83
+vs-mlrt NCNN 17.1.2 and ONNX model archive v15.16
+https://pypi.org/project/vapoursynth-mlrt-ncnn/17.1.2/
+https://github.com/AmusementClub/vs-mlrt
+https://github.com/AmusementClub/vs-mlrt/releases/tag/v15.16
+https://github.com/Tencent/ncnn
+
+Real-CUGAN conservative 2x and 4x, bilibili
+https://github.com/bilibili/ailab/tree/main/Real-CUGAN
+Real-ESRGAN AnimeVideo XS 2x and V3 4x, Xintao Wang
+https://github.com/xinntao/Real-ESRGAN
+
+Python, VapourSynth and vs-mlrt include their license files inside the
+restoration folder. The notices for the models, NCNN and mpv accompany
+this file.

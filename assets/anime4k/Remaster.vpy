@@ -109,16 +109,23 @@ def remaster(source, model, scale, matrix, levels, mode=None):
     factor = 4 if model == 'animeVideoV3' else scale
     if (enlarged.width, enlarged.height) != (width * factor, height * factor):
         raise ValueError('Unexpected network output dimensions')
-    result = enlarged.resize.Spline36(
-        width=source.width * scale, height=source.height * scale,
-        format=source.format.id, matrix_s=matrix, range_s=levels,
-        range_in_s='full', dither_type='ordered')
+    out_w, out_h = source.width * scale, source.height * scale
+    conversion = dict(matrix_s=matrix, range_s=levels, range_in_s='full',
+                      dither_type='ordered')
     if reduced:
-        # Add the network's luma correction to the full-resolution source.
-        # Preserve original fine features and chroma above the proxy bandwidth.
-        base = source.resize.Spline36(result.width, result.height)
-        guide = work.resize.Spline36(result.width, result.height)
-        result = vs.core.std.Expr([base, result, guide], ['x y z - 0.7 * +', ''])
+        # Only the original contributes chroma. Avoid two full-size chroma
+        # conversions and allocations for planes the correction never reads.
+        base = source.resize.Spline36(out_w, out_h)
+        gray = vs.core.std.ShufflePlanes(work, 0, vs.GRAY)
+        guide = gray.resize.Spline36(out_w, out_h)
+        prediction = enlarged.resize.Spline36(
+            out_w, out_h, format=gray.format.id, **conversion)
+        original = vs.core.std.ShufflePlanes(base, 0, vs.GRAY)
+        corrected = vs.core.std.Expr([original, prediction, guide], 'x y z - 0.7 * +')
+        result = vs.core.std.ShufflePlanes([corrected, base], [0, 1, 2], vs.YUV)
+    else:
+        result = enlarged.resize.Spline36(
+            out_w, out_h, format=source.format.id, **conversion)
     if mode:
         result = reuse_identical(source, result)
     return result.std.CopyFrameProps(source)

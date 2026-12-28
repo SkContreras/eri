@@ -33,6 +33,19 @@ def read_version(text):
 # Match the public version regardless of the internal build number.
 MANUAL_ONLY = {"0.1.18"}
 
+# This desktop release is built off the integration line. Continue rejecting
+# all other non-main publications, including recovery and manual replays.
+PATCH_BRANCH = "release/0.1.28"
+PATCH_VERSION = "0.1.28+28"
+
+
+def release_branch(ref, event, version, recovery):
+    if ref == "refs/heads/main":
+        return "main"
+    require(ref == "refs/heads/" + PATCH_BRANCH and event == "push" and
+            version == PATCH_VERSION and not recovery, "Unexpected release source")
+    return PATCH_BRANCH
+
 
 def automatic_release(text):
     version, _ = read_version(text)
@@ -99,17 +112,17 @@ def expected_packages(root, version):
     ]
 
 
-def verify_build_info(raw, sha, version, platform):
+def verify_build_info(raw, sha, version, platform, branch="main"):
     info = json.loads(raw.decode("utf-8-sig"))
     expected = {
-        "application": "Sameeri", "source_commit": sha, "source_branch": "main",
+        "application": "Sameeri", "source_commit": sha, "source_branch": branch,
         "version": version, "platform": platform,
     }
     require(all(info.get(k) == v for k, v in expected.items()),
             f"Unexpected build provenance for {platform}: {info}")
 
 
-def local_assets(root, sha, full_version):
+def local_assets(root, sha, full_version, branch="main"):
     packages = expected_packages(root, full_version.split("+")[0])
     assets = {}
     for package in packages:
@@ -118,8 +131,8 @@ def local_assets(root, sha, full_version):
             assets[path.name] = path
     linux_info = (root / "linux/bundle/build-info.json").read_bytes()
     windows_info = (root / "windows/x64/runner/Release/build-info.json").read_bytes()
-    verify_build_info(linux_info, sha, full_version, "linux-x64")
-    verify_build_info(windows_info, sha, full_version, "windows-x64")
+    verify_build_info(linux_info, sha, full_version, "linux-x64", branch)
+    verify_build_info(windows_info, sha, full_version, "windows-x64", branch)
     for path, member in ((packages[0], "bundle/build-info.json"),
                          (packages[1], "sameeri-update/bundle/build-info.json")):
         with tarfile.open(path, "r:gz") as archive:
@@ -127,6 +140,15 @@ def local_assets(root, sha, full_version):
                 require(stream.read() == linux_info, f"Wrong embedded build info: {path}")
     with zipfile.ZipFile(packages[2]) as archive:
         require(archive.read("build-info.json") == windows_info, "Wrong Windows ZIP build info")
+        if full_version == PATCH_VERSION:
+            folder = "restoration/Lib/site-packages/vapoursynth/plugins/"
+            files = {entry.filename.replace("\\", "/"): entry for entry in archive.infolist()}
+            for name in ("restoration/python313.dll", folder + "vsncnn.dll",
+                         folder + "models/cugan/up2x-latest-conservative.onnx",
+                         folder + "models/cugan/up4x-latest-conservative.onnx",
+                         folder + "models/RealESRGANv2/RealESRGANv2-animevideo-xsx2.onnx",
+                         folder + "models/RealESRGANv2/realesr-animevideov3.onnx"):
+                require(name in files and files[name].file_size > 0, f"Missing video component: {name}")
     return assets
 
 
@@ -264,10 +286,14 @@ def recover_source(repo, run_id):
 
 def publish(recovery_run=None, recovery_draft=None):
     repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
-    require(os.environ["GITHUB_REF"] == "refs/heads/main", "Publication is restricted to main")
     require(COMMIT_PATTERN.fullmatch(sha) is not None and run("git", "rev-parse", "HEAD") == sha,
             "Checkout does not match the workflow commit")
     full_version, _ = read_version(Path("pubspec.yaml").read_text())
+    branch = release_branch(os.environ["GITHUB_REF"], os.environ.get("GITHUB_EVENT_NAME"),
+                            full_version, recovery_run)
+    if branch == PATCH_BRANCH:
+        require(api(repo, "git/ref/heads/" + branch)["object"]["sha"] == sha,
+                "Release branch advanced during verification")
     if recovery_run:
         require(recovery_draft is not None and recovery_draft.isdigit(), "Recovery requires a draft ID")
         sha, full_version = recover_source(repo, recovery_run)
@@ -275,7 +301,7 @@ def publish(recovery_run=None, recovery_draft=None):
     require(version not in MANUAL_ONLY or os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
             "This version can only be released by an explicit manual run")
     tag = "v" + version
-    assets = local_assets(Path("."), sha, full_version)
+    assets = local_assets(Path("."), sha, full_version, branch)
     check_tag(repo, tag, sha)
     all_releases = releases(repo)
     ensure_not_superseded(all_releases, tag)

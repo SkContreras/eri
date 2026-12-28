@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show PlatformDispatcher, Size;
 
-import 'package:flutter/foundation.dart' show ChangeNotifier, compute;
+import 'package:flutter/foundation.dart' show ChangeNotifier, Listenable, compute;
 import 'package:flutter/services.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
@@ -67,9 +67,10 @@ enum Anime4KState { off, preparing, waiting, restore, upscale, unavailable }
 
 /// One comparison per player. Never writes the saved preset or opens media.
 class Anime4KControl extends ChangeNotifier {
-  Anime4KControl({this.blocked});
+  Anime4KControl({this.blocked, this.blockChanges});
 
   final bool Function()? blocked;
+  final Listenable? blockChanges;
   Anime4KState _state = Anime4KState.preparing;
   Anime4KState get state => _state;
   VideoSize? _rendered;
@@ -333,6 +334,7 @@ class _Session {
   final Stopwatch _textureWait;
   final Anime4KControl? control;
   bool _enabled = true;
+  bool _blockedDuringPlayback = false;
   bool _closed = false;
   bool get _stopped => _closed || native.disposed;
   Future<void> _pending = Future.value();
@@ -342,6 +344,7 @@ class _Session {
   Future<void> start(Stream<void> checks) {
     if (control != null) {
       control!._switch = () => _schedule(enable: !_enabled);
+      control!.blockChanges?.addListener(_guardChanged);
       video.rect.addListener(_syncControl);
     }
     viewport?.onChanged = _viewportChanged;
@@ -357,6 +360,16 @@ class _Session {
     if (!_stopped) unawaited(_schedule());
   }
 
+  void _guardChanged() {
+    // The existing background service poll notifies us. Never query Windows
+    // for every frame, resize event or playback sample.
+    if (_stopped || _blockedDuringPlayback || control?.blocked?.call() != true) {
+      return;
+    }
+    _blockedDuringPlayback = true;
+    unawaited(_schedule());
+  }
+
   void _viewportChanged() {
     // Avoid reallocating native surfaces on every frame of a window drag.
     _resize?.cancel();
@@ -368,6 +381,7 @@ class _Session {
 
   void _detachViewport() {
     if (control != null) {
+      control!.blockChanges?.removeListener(_guardChanged);
       video.rect.removeListener(_syncControl);
       control!._switch = null;
     }
@@ -423,6 +437,9 @@ class _Session {
     return _pending = _pending.then((_) async {
       if (_stopped) return;
       try {
+        if (_blockedDuringPlayback) {
+          return _disable('compatibility mode activated', Anime4KNotice.vanguard);
+        }
         if (enable != null) {
           _enabled = enable;
           if (!enable) {
@@ -858,6 +875,10 @@ class _Session {
     if (!_matchesShaders(current, _installed ?? '')) {
       return _disable('existing shader chain');
     }
+    // An asynchronous filter write can finish after the stream changed.
+    // Reconcile it even if the new source returns to the previous plan.
+    final interrupted = _reconcile;
+    _reconcile = true;
     if (!await _filters.apply(
       plan,
       params,
@@ -871,14 +892,13 @@ class _Session {
     }
     if (_stale(params)) return;
     final refreshOptions =
-        _reconcile ||
+        interrupted ||
         previous?.twice != plan.twice ||
         previous?.level != plan.level ||
         previous?.restoration?.mode != plan.restoration?.mode ||
         previous?.content != plan.content ||
         previous?.deband != plan.deband ||
         previous?.finish != plan.finish;
-    _reconcile = true;
     if (chain != _installed) {
       try {
         await native.setProperty(_key, chain, waitForInitialization: false);

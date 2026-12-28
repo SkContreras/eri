@@ -129,7 +129,10 @@ class EpisodeRestorationFilters {
       } else if (pass?.temporal == true) {
         filter = temporalFilter;
       }
-      if (filter == _installed) return true;
+      if (filter == _installed &&
+          (filter == null || (await _current()).startsWith('$_label:'))) {
+        return true;
+      }
       await clear();
       // Avoid sampling or processing a graph owned by somebody else.
       if (filter == null) return true;
@@ -149,8 +152,17 @@ class EpisodeRestorationFilters {
   /// A missing VS runtime, plugin or model can fail *after* a successful
   /// vf add. mpv keeps the label on a failed filter. Check its real output.
   Future<bool> producingFrames(Anime4KPlan plan) async {
-    if (_installed == null || plan.restoration?.model == null) return true;
+    final pass = plan.restoration;
+    if (pass?.model == null && pass?.temporal != true) return true;
+    if (_installed == null) return false;
     try {
+      // mpv can remove a filter independently of its video dimensions.
+      // A temporal filter has the same width and height as the original.
+      if (!(await _current()).startsWith('$_label:')) return ++_misses < 2;
+      if (pass?.model == null) {
+        _misses = 0;
+        return true;
+      }
       Future<int?> dimension(String axis) async => int.tryParse(
         await native.getProperty(
           'video-out-params/$axis',

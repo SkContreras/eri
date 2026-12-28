@@ -858,7 +858,10 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   final _viewport = EpisodeViewport();
   final _notices = OfflineEpisodeNotices();
   final _anime4K = Platform.isWindows || Platform.isLinux
-      ? Anime4KControl(blocked: () => VanguardGuard.shared.blockNow)
+      ? Anime4KControl(
+          blocked: () => VanguardGuard.shared.blockNow,
+          blockChanges: VanguardGuard.shared,
+        )
       : null;
   bool loading = true, failed = false, closing = false, opened = false;
 
