@@ -1,5 +1,6 @@
 import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
 import 'package:jiruhub/views/widgets/home/first_source.dart';
+import 'package:jiruhub/models/extension.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/controllers/search_controller.dart';
 import 'package:jiruhub/views/widgets/search/search_all_tile.dart';
@@ -11,8 +12,10 @@ class SearchAllExtSearch extends StatefulWidget {
     required this.kw,
     required this.runtimeList,
     required this.onClickMore,
+    this.type,
   });
   final String kw;
+  final ExtensionType? type;
   final List<SearchResult> runtimeList;
   final ValueChanged<int> onClickMore;
 
@@ -59,7 +62,11 @@ class _SearchAllExtSearchState extends State<SearchAllExtSearch> {
               children: [
                 FilledButton.icon(
                   icon: const Icon(Icons.add_rounded),
-                  onPressed: () => chooseFirstSource(context),
+                  onPressed: () => chooseFirstSource(
+                    context,
+                    type: widget.type,
+                    query: widget.kw,
+                  ),
                   label: Text('extension.add-source.title'.i18n),
                 ),
                 OutlinedButton.icon(

@@ -1,5 +1,4 @@
 import 'package:jiruhub/views/pages/detail_page.dart';
-import 'package:jiruhub/views/dialogs/add_url_source_dialog.dart';
 import 'package:jiruhub/services/app_resources.dart';
 import 'dart:async';
 
@@ -295,7 +294,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
             if (current()) _searchTitle(item.title, animeOnly: true, animeId: item.anilistId);
           },
           addSource: !announced && _recommendationSources().isEmpty
-              ? (context) => showAddUrlSourceDialog(context: context) : null));
+              ? (context) => chooseFirstSource(context, forTitle: true) : null));
     } finally {
       _openDialog = false;
     }
@@ -841,8 +840,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
             if (hasSources) {
               _searchTitle('');
             } else {
-              Get.find<MainController>().changeTab(2);
-              router.go('/extension');
+              chooseFirstSource(context);
             }
           },
         ),

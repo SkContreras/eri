@@ -153,10 +153,11 @@ void main() {
         Builder(
           builder: (context) => TextButton(
             onPressed: () async {
-              choice = await showDialog<SourceChoice>(
+              final result = await showDialog<SourceResult>(
                 context: context,
                 builder: (_) => const FirstSourceDialog(),
               );
+              choice = result?.choice;
             },
             child: const Text('Start'),
           ),

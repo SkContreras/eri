@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:jiruhub/edition.dart';
+import 'package:jiruhub/views/widgets/home/first_source.dart';
 import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
 
 /// Local artwork and shortcuts only. Nothing is fetched to render this page.
@@ -141,29 +143,47 @@ class EriStart extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.auto_awesome_rounded,
-                                  color: rose,
-                                  size: 17,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    hasSources
-                                        ? t('FUENTE LISTA', 'SOURCE READY')
-                                        : t('PRIMEROS PASOS', 'GET STARTED'),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 11.5,
-                                      letterSpacing: 1.65,
-                                      color: rose,
-                                    ),
+                            if (hasSources && !isStoreEdition)
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  backgroundColor: const Color(0xff362741),
+                                  foregroundColor: rose,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 9,
                                   ),
                                 ),
-                              ],
-                            ),
+                                onPressed: () => chooseFirstSource(context),
+                                icon: const Icon(
+                                  Icons.layers_outlined,
+                                  size: 18,
+                                ),
+                                label: Text(t('Ver fuentes', 'View sources')),
+                              )
+                            else
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.auto_awesome_rounded,
+                                    color: rose,
+                                    size: 17,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      hasSources
+                                          ? t('FUENTE LISTA', 'SOURCE READY')
+                                          : t('PRIMEROS PASOS', 'GET STARTED'),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 11.5,
+                                        letterSpacing: 1.65,
+                                        color: rose,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             const SizedBox(height: 13),
                             Semantics(
                               header: true,

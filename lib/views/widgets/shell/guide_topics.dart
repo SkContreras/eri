@@ -92,8 +92,8 @@ List<GuideEntry> guideEntries({
         ),
         if (!store)
           t(
-            'Elige una extensión de confianza del repositorio o pega la dirección de un catálogo autorizado. Revisa los datos antes de confirmar.',
-            'Choose a trusted extension from the repository or paste an authorized catalog address. Check the details before confirming.',
+            'Pulsa Agregar junto a un catálogo. Si ya está instalado, elige Activar o Abrir. También puedes usar tu propio enlace.',
+            'Select Add next to a catalog. If it is already installed, select Enable or Open. You can also use your own link.',
           )
         else
           t(
