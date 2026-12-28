@@ -98,6 +98,7 @@ flutter:
     - assets/anime4k/
     - assets/i18n/
     - assets/community/
+    - assets/community/showcase/
     - assets/icon/logo.png
     - assets/icon/sameeri.png
     - assets/icon/anilist.jpg

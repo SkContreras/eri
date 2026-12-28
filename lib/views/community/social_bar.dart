@@ -5,12 +5,14 @@ import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/services/community/desktop_links.dart';
 import 'package:jiruhub/services/repository_link.dart';
 import 'package:jiruhub/views/dialogs/extension_repositories.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/services/profiles/profile_showcase.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -123,11 +125,16 @@ class SocialBarState extends State<SocialBar> {
     final result = await showDialog<EriLink>(
       context: context,
       builder: (dialog) {
+        final performance = HomePerformanceProfile.parse(
+          JiruHubStorage.settings.get(SettingKey.homePerformanceProfile),
+        );
         final panel = SocialPanel(
           community: c,
           es: es,
           initial: page,
           target: target,
+          profileBlur: performance != HomePerformanceProfile.economy,
+          showcaseStore: ShowcaseStore.onDevice(JiruHubStorage.settings),
         );
         if (!Get.isRegistered<PaletteController>()) return panel;
         final palette = Get.find<PaletteController>();

@@ -7,8 +7,10 @@ import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/community/anime_share.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/profile_book.dart';
+import 'package:jiruhub/services/profiles/profile_showcase.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'profile_art.dart';
+import 'profile_identity.dart';
 import 'text_limit.dart';
 
 class ProfileEditor extends StatefulWidget {
@@ -17,12 +19,14 @@ class ProfileEditor extends StatefulWidget {
     required this.es,
     required this.onSaved,
     this.suggestedAnime,
+    this.appearance,
     required this.community,
   });
   final bool es;
   final Community community;
   final VoidCallback onSaved;
   final EriLink? suggestedAnime;
+  final ({ProfileShowcase collection, ProfileLook look})? appearance;
   @override
   State<ProfileEditor> createState() => _ProfileEditorState();
 }
@@ -288,11 +292,33 @@ class _ProfileEditorState extends State<ProfileEditor> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           children: [
-            ProfileHeader(
-              {...c.card, ...presets},
-              avatar: photos['avatar'],
-              cover: photos['cover'],
-            ),
+            if (widget.appearance case final appearance?)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: ValueListenableBuilder(
+                  valueListenable: name,
+                  builder: (context, value, _) => ProfileIdentity(
+                    es: widget.es,
+                    card: {
+                      ...c.card,
+                      ...presets,
+                      'name': value.text.trim(),
+                      'alias': slug.isEmpty ? null : slug,
+                    },
+                    collection: appearance.collection,
+                    look: appearance.look,
+                    preview: true,
+                    avatarPreview: photos['avatar'],
+                    coverPreview: photos['cover'],
+                  ),
+                ),
+              )
+            else
+              ProfileHeader(
+                {...c.card, ...presets},
+                avatar: photos['avatar'],
+                cover: photos['cover'],
+              ),
             _choices('avatar'),
             _choices('cover'),
             if (reading) const LinearProgressIndicator(),

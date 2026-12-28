@@ -9,6 +9,7 @@ En la bienvenida de escritorio pulsa **Continuar con Google** para entrar o regi
 3. Escribe tu biografía de hasta 200 caracteres. Destaca hasta ocho animes escritos a mano o seleccionados entre las sugerencias de tu biblioteca. Solo los títulos que guardes aquí se incorporan a tu perfil social.
 4. En **Alias para compartir** elige de 3 a 24 letras latinas sin acentos, números o guiones bajos. Empieza con una letra o número. Eri usa minúsculas y reserva los códigos de 12 dígitos hexadecimales. Guarda los cambios y pulsa **Copiar enlace**. Si cambias tu alias, comparte el enlace nuevo.
 5. Al activar **Mostrar mi red de amigos**, otras personas pueden descubrir las amistades que también hayan activado esa opción. Puedes desactivarla cuando quieras. Tu propia lista de contactos sigue accesible en **Amigos**.
+6. En **Mi perfil → Vitrina → Personalizar** elige el color del perfil. Cuando tu cuenta tenga una colección, podrás destacar hasta cinco logros o medallas y elegir un marco, un estandarte, una decoración y un título. La apariencia se guarda en este dispositivo. Consulta la [guía de integración y arte](perfil-vitrina.md) para probar la colección de muestra.
 
 ## Contactos, mensajes e invitaciones
 
