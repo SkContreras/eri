@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/adapters.dart';
 import 'package:jiruhub/services/media/episode_anime4k.dart';
@@ -33,6 +34,8 @@ Future<void> main(List<String> args) async {
     flush: true,
   );
   final legacy = args.contains('--compatibility');
+  final software = args.contains('--software');
+  final checkColors = args.contains('--check-colors');
   final uhd = args.contains('--uhd');
   final guard = VanguardGuard.shared;
   int errors = 0;
@@ -42,7 +45,8 @@ Future<void> main(List<String> args) async {
       '$label vgk=${s.vgk.name} vgc=${s.vgc.name} '
       'restricted=${guard.protected} embedded=$embeddedYouTubeAvailable',
     );
-    if (s.vgk != ServiceState.running || s.vgc != ServiceState.running) {
+    if ((!software || legacy) &&
+        (s.vgk != ServiceState.running || s.vgc != ServiceState.running)) {
       throw StateError('Vanguard not confirmed at $label');
     }
     if (guard.blockNow != legacy || embeddedYouTubeAvailable == legacy) {
@@ -69,12 +73,20 @@ Future<void> main(List<String> args) async {
   var passed = false;
   try {
     final preset = EpisodeAnime4K.values.byName(args.first);
+    if (software &&
+        (legacy ||
+            args.contains('--hardware') ||
+            preset != EpisodeAnime4K.off)) {
+      throw ArgumentError('Use off --software for the standalone CPU test');
+    }
     final clip = File('${base.path}/test.mp4');
     if (!clip.existsSync()) throw StateError('Missing silent clip');
     Hive.init(work.path);
     final settings = JiruHubStorage.settings = await Hive.openBox('probe');
     await settings.putAll({
-      SettingKey.episodeRenderMode: args.contains('--hardware')
+      SettingKey.episodeRenderMode: software
+          ? 'software'
+          : args.contains('--hardware')
           ? 'hardware'
           : 'auto',
       SettingKey.episodeAnime4K: preset.name,
@@ -121,23 +133,23 @@ Future<void> main(List<String> args) async {
           anime4K: control,
           onAnime4KNotice: (n) => record('notice=${n.name}'),
         );
-        runApp(
-          MaterialApp(
-            home: Scaffold(
-              body: CompatibleVideo(
-                child: EpisodeVideoSurface(
-                  viewport: viewport,
-                  child: Video(
-                    controller: video,
-                    controls: null,
-                    wakelock: false,
-                    pauseUponEnteringBackgroundMode: false,
-                  ),
+        final screen = GlobalKey();
+        final app = MaterialApp(
+          home: Scaffold(
+            body: CompatibleVideo(
+              child: EpisodeVideoSurface(
+                viewport: viewport,
+                child: Video(
+                  controller: video,
+                  controls: null,
+                  wakelock: false,
+                  pauseUponEnteringBackgroundMode: false,
                 ),
               ),
             ),
           ),
         );
+        runApp(checkColors ? RepaintBoundary(key: screen, child: app) : app);
         await windowManager.ensureInitialized();
         await windowManager.setTitle('Sameeri · Prueba local · ${preset.name}');
         await windowManager.setSize(const Size(960, 540));
@@ -180,7 +192,7 @@ Future<void> main(List<String> args) async {
           final rect = video.rect.value;
           if (rect != null) sizes.add(rect.width.round());
           final hardware = decoder.isNotEmpty && decoder != 'no';
-          final correct = legacy
+          final correct = legacy || software
               ? !hardware && shaders.isEmpty && vf.isEmpty
               : hardware &&
                     (preset == EpisodeAnime4K.off
@@ -211,6 +223,11 @@ Future<void> main(List<String> args) async {
         }
         if (args.contains('--textures') && !sizes.containsAll([1280, 1920])) {
           throw StateError('Missing texture transition');
+        }
+        if (checkColors) {
+          await binding.endOfFrame;
+          await _verifyQuadrants(screen);
+          record('colors=red,green,blue,white');
         }
         if (!legacy && preset != EpisodeAnime4K.off) {
           await player.pause();
@@ -280,6 +297,12 @@ Future<void> main(List<String> args) async {
         await MediaKit.waitForPendingDisposals();
         await Future<void>.delayed(const Duration(milliseconds: 500));
         measure('released');
+        if (args.contains('--observe-rest') && cycle == cycles) {
+          for (var seconds = 10; seconds <= 60; seconds += 10) {
+            await Future<void>.delayed(const Duration(seconds: 10));
+            measure('rest${seconds}s');
+          }
+        }
       }
     }
     checkpoint('end');
@@ -303,5 +326,30 @@ Future<void> main(List<String> args) async {
           : 'FAIL',
     );
     await ServicesBinding.instance.exitApplication(ui.AppExitType.required);
+  }
+}
+
+// A moving playback clock alone cannot detect an empty, flipped or
+// red/blue-swapped external texture. Check the composited Flutter frame.
+Future<void> _verifyQuadrants(GlobalKey key) async {
+  final boundary =
+      key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final image = await boundary.toImage();
+  try {
+    final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    for (var i = 0; i < 4; i++) {
+      final x = image.width * (i.isEven ? 1 : 3) ~/ 4;
+      final y = image.height * (i < 2 ? 1 : 3) ~/ 4;
+      final offset = 4 * (y * image.width + x);
+      for (var channel = 0; channel < 4; channel++) {
+        final high = channel == 3 || channel == i || i == 3;
+        final value = data.getUint8(offset + channel);
+        if (high ? value < 200 : value > 55) {
+          throw StateError('Quadrant $i channel $channel was $value');
+        }
+      }
+    }
+  } finally {
+    image.dispose();
   }
 }

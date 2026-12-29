@@ -196,15 +196,33 @@ index 1b9d13a..3d8908f 100644
 
    void Draw(std::function<void()> callback);
 
+diff --git a/media_kit_video_plugin.cc b/media_kit_video_plugin.cc
+index baaa896..9c70dfa 100644
+--- a/media_kit_video_plugin.cc
++++ b/media_kit_video_plugin.cc
+@@ -129,6 +129,12 @@ void MediaKitVideoPlugin::HandleMethodCall(
+     }
+     configuration_value.enable_hardware_acceleration =
+         configuration_enable_hardware_acceleration;
++    // Get the compositor's actual adapter on the platform thread. The view
++    // API is also available on our minimum supported Flutter (3.35).
++    if (!configuration_enable_hardware_acceleration && registrar_->GetView()) {
++      configuration_value.compositor_adapter.Attach(
++          registrar_->GetView()->GetGraphicsAdapter());
++    }
+
+     video_output_manager_->Create(
+         handle_value, configuration_value,
 diff --git a/video_output.cc b/video_output.cc
-index f8f8fef..4feacee 100644
+index f8f8fef..23d22b8 100644
 --- a/video_output.cc
 +++ b/video_output.cc
-@@ -9,14 +9,36 @@
+@@ -9,14 +9,37 @@
  #include "video_output.h"
 
  #include <algorithm>
 +#include "sameeri_video_memory.h"
++#include "sameeri_software_upload.h"
 +#include <unordered_set>
  #include <stdexcept>
 
@@ -239,7 +257,7 @@ index f8f8fef..4feacee 100644
 
  namespace {
  // Apply the existing CPU buffer limit once to both dimensions. Integer
-@@ -54,13 +76,20 @@ VideoOutput::VideoOutput(int64_t handle,
+@@ -54,13 +77,20 @@ VideoOutput::VideoOutput(int64_t handle,
      if (configuration.enable_hardware_acceleration) {
        try {
          // OpenGL context needs to be set before |mpv_render_context_create|.
@@ -261,7 +279,7 @@ index f8f8fef..4feacee 100644
          mpv_opengl_init_params gl_init_params{
              [](auto, auto name) {
                return reinterpret_cast<void*>(eglGetProcAddress(name));
-@@ -68,7 +97,7 @@ VideoOutput::VideoOutput(int64_t handle,
+@@ -68,7 +98,7 @@ VideoOutput::VideoOutput(int64_t handle,
              nullptr,
          };
          mpv_render_param params[] = {
@@ -270,12 +288,14 @@ index f8f8fef..4feacee 100644
              {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params},
              {MPV_RENDER_PARAM_INVALID, nullptr},
          };
-@@ -102,13 +131,11 @@ VideoOutput::VideoOutput(int64_t handle,
+@@ -101,14 +131,12 @@ VideoOutput::VideoOutput(int64_t handle,
+       // A failed GL initialization can still own a registered GPU texture.
        RetireTexture();
        surface_manager_.reset();
-       // Allocate a "large enough" buffer ahead of time.
+-      // Allocate a "large enough" buffer ahead of time.
 -      pixel_buffer_ =
 -          std::make_unique<uint8_t[]>(SW_RENDERING_PIXEL_BUFFER_SIZE);
++      // Prepare the initial output without allocating a full-size frame.
        auto width = width_.value_or(1), height = height_.value_or(1);
        FitSoftwareBuffer(width, height);
 -      Resize(width, height);
@@ -286,7 +306,16 @@ index f8f8fef..4feacee 100644
            {MPV_RENDER_PARAM_INVALID, nullptr},
        };
        if (mpv_render_context_create(&render_context_, handle_, params) == 0) {
-@@ -160,6 +187,7 @@ void VideoOutput::RetirePrevious() {
+@@ -149,6 +177,8 @@ VideoOutput::~VideoOutput() {
+       if (surface_manager_) surface_manager_->MakeCurrent(false);
+     }
+     surface_manager_.reset();
++    upload_.reset();
++    frames_.reset();
+   }).wait();
+ }
+
+@@ -160,6 +190,7 @@ void VideoOutput::RetirePrevious() {
  }
 
  void VideoOutput::RetireTexture() {
@@ -294,7 +323,7 @@ index f8f8fef..4feacee 100644
    RetirePrevious();
    if (!texture_) return;
    // Flutter may import a previous frame after Resize or after this player
-@@ -170,11 +198,11 @@ void VideoOutput::RetireTexture() {
+@@ -170,11 +201,11 @@ void VideoOutput::RetireTexture() {
  }
 
  void VideoOutput::NotifyRender() {
@@ -310,7 +339,7 @@ index f8f8fef..4feacee 100644
      if (destroyed_ || !render_context_) return;
      CheckAndResize();
      Render();
-@@ -205,21 +233,21 @@ void VideoOutput::Render() {
+@@ -205,21 +236,28 @@ void VideoOutput::Render() {
        surface_manager_->Read();
      }
      // S/W
@@ -335,11 +364,18 @@ index f8f8fef..4feacee 100644
            {MPV_RENDER_PARAM_INVALID, nullptr},
        };
        status = mpv_render_context_render(render_context_, params);
-+      if (status >= 0) frames_->Publish(std::move(frame));
++      if (status < 0 || destroyed_) return;
++      if (upload_ && !upload_->Write(frame.get())) {
++        // If the device is lost, present this very frame using the CPU
++        // callback. Keep the current texture alive until replacement.
++        configuration_.compositor_adapter.Reset();
++        if (!Resize(sw_width_, sw_height_)) return;
++      }
++      if (!upload_) frames_->Publish(std::move(frame));
      }
      if (status < 0 || destroyed_) return;
      if (previous_ && imported_ && imported_->load()) RetirePrevious();
-@@ -265,7 +293,10 @@ void VideoOutput::CheckAndResize() {
+@@ -265,7 +303,10 @@ void VideoOutput::CheckAndResize() {
    auto required_width = width_.value_or(source_width_);
    auto required_height = height_.value_or(source_height_);
    if (required_width < 1 || required_height < 1) {
@@ -351,7 +387,7 @@ index f8f8fef..4feacee 100644
      return;
    }
    int64_t current_width = -1, current_height = -1;
-@@ -273,72 +304,100 @@ void VideoOutput::CheckAndResize() {
+@@ -273,72 +314,118 @@ void VideoOutput::CheckAndResize() {
      current_width = surface_manager_->width();
      current_height = surface_manager_->height();
    }
@@ -449,35 +485,52 @@ index f8f8fef..4feacee 100644
 +  const auto publish = [&]() {
 +    std::shared_ptr<flutter::TextureVariant> next;
 +    std::shared_ptr<SoftwareFrames> frames;
++    std::unique_ptr<SoftwareUpload> upload;
 +    auto imported = std::make_shared<std::atomic<bool>>(false);
-+    if (surface_manager_) {
++    if (!surface_manager_) {
++      if (frames_ && w == sw_width_ && h == sw_height_) {
++        // A failed upload still owns a complete frame at this size.
++        frames = frames_;
++      } else {
++        frames = std::make_shared<SoftwareFrames>(static_cast<size_t>(w),
++                                                  static_cast<size_t>(h));
++        if (!frames->Begin()) return false;
++      }
++      if (configuration_.compositor_adapter && w > 1 && h > 1) {
++        upload = SoftwareUpload::Create(
++            configuration_.compositor_adapter.Get(), static_cast<UINT>(w),
++            static_cast<UINT>(h), upload_.get());
++      }
++    }
++    int64_t id = 0;
++    if (surface_manager_ || upload) {
 +      FlutterDesktopGpuSurfaceDescriptor descriptor{};
 +      descriptor.struct_size = sizeof(descriptor);
-+      descriptor.handle = surface_manager_->handle();
++      descriptor.handle = upload ? upload->handle() : surface_manager_->handle();
 +      descriptor.width = descriptor.visible_width = static_cast<size_t>(w);
 +      descriptor.height = descriptor.visible_height = static_cast<size_t>(h);
 +      descriptor.release_callback = [](void*) {};
 +      descriptor.format = kFlutterDesktopPixelFormatBGRA8888;
 +      next = std::make_shared<flutter::TextureVariant>(
 +          flutter::GpuSurfaceTexture(kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle,
-+              [descriptor, owner = surface_manager_->shared_texture(),
++              [descriptor, owner = upload ? upload->shared_texture()
++                                          : surface_manager_->shared_texture(),
 +               imported](auto, auto) {
 +                imported->store(true);
 +                return &descriptor;
 +              }));
-+    } else {
-+      frames = std::make_shared<SoftwareFrames>(static_cast<size_t>(w),
-+                                                static_cast<size_t>(h));
-+      // Ensure the first frame fits before retiring a working texture.
-+      if (!frames->Begin()) return false;
++      id = registrar_->texture_registrar()->RegisterTexture(next.get());
++    }
++    if (id <= 0 && frames) {
++      upload.reset();
 +      next = std::make_shared<flutter::TextureVariant>(
 +          flutter::PixelBufferTexture([frames, imported](auto, auto) {
 +            const auto* lease = frames->Acquire();
 +            if (lease) imported->store(true);
 +            return lease;
 +          }));
++      id = registrar_->texture_registrar()->RegisterTexture(next.get());
 +    }
-+    auto id = registrar_->texture_registrar()->RegisterTexture(next.get());
 +    if (id <= 0) return false;
 +    SetDeferred(texture_id_, false);
 +    if (texture_ && frame_ready_) {
@@ -492,6 +545,7 @@ index f8f8fef..4feacee 100644
 +    texture_id_ = id;
 +    imported_ = std::move(imported);
 +    frames_ = std::move(frames);
++    upload_ = std::move(upload);
 +    sw_width_ = static_cast<int32_t>(w);
 +    sw_height_ = static_cast<int32_t>(h);
 +    frame_ready_ = false;
@@ -508,7 +562,7 @@ index f8f8fef..4feacee 100644
  }
 
 diff --git a/video_output.h b/video_output.h
-index 2f7a134..40e22d5 100644
+index 2f7a134..0d0b35a 100644
 --- a/video_output.h
 +++ b/video_output.h
 @@ -10,6 +10,7 @@
@@ -519,16 +573,25 @@ index 2f7a134..40e22d5 100644
  #include <optional>
 
  #include <client.h>
-@@ -39,6 +40,8 @@ typedef struct _VideoOutputConfiguration {
+@@ -30,6 +31,7 @@ typedef struct _VideoOutputConfiguration {
+   std::optional<int64_t> width;
+   std::optional<int64_t> height;
+   bool enable_hardware_acceleration;
++  Microsoft::WRL::ComPtr<IDXGIAdapter> compositor_adapter;
+
+   _VideoOutputConfiguration(std::optional<int64_t> width = std::nullopt,
+                             std::optional<int64_t> height = std::nullopt,
+@@ -39,6 +41,9 @@ typedef struct _VideoOutputConfiguration {
          enable_hardware_acceleration(enable_hardware_acceleration) {}
  } VideoOutputConfiguration;
 
 +class SoftwareFrames;
++class SoftwareUpload;
 +
  class VideoOutput {
   public:
    int64_t texture_id() const { return texture_id_; }
-@@ -48,8 +51,8 @@ class VideoOutput {
+@@ -48,8 +53,8 @@ class VideoOutput {
        return surface_manager_->width();
      }
      // S/W
@@ -539,7 +602,7 @@ index 2f7a134..40e22d5 100644
      }
      return width_.value_or(1);
    }
-@@ -59,8 +62,8 @@ class VideoOutput {
+@@ -59,8 +64,8 @@ class VideoOutput {
        return surface_manager_->height();
      }
      // S/W
@@ -550,7 +613,7 @@ index 2f7a134..40e22d5 100644
      }
      return height_.value_or(1);
    }
-@@ -84,7 +87,7 @@ class VideoOutput {
+@@ -84,7 +89,7 @@ class VideoOutput {
 
    void CheckAndResize();
 
@@ -559,13 +622,14 @@ index 2f7a134..40e22d5 100644
 
    void RequestVideoSize();
 
-@@ -113,8 +116,11 @@ class VideoOutput {
+@@ -113,8 +118,12 @@ class VideoOutput {
    bool frame_ready_ = false;
    std::shared_ptr<flutter::TextureVariant> texture_;
    std::unique_ptr<ANGLESurfaceManager> surface_manager_;
 -  std::shared_ptr<uint8_t[]> pixel_buffer_;
 -  std::shared_ptr<FlutterDesktopPixelBuffer> pixel_buffer_texture_;
 +  std::shared_ptr<SoftwareFrames> frames_;
++  std::unique_ptr<SoftwareUpload> upload_;
 +  int32_t sw_width_ = 0, sw_height_ = 0;
 +  std::atomic<bool> render_queued_{false};
 +  std::chrono::steady_clock::time_point retry_after_{};

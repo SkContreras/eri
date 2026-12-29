@@ -15,6 +15,8 @@ function(sameeri_video_textures)
                  "${copy}/memory.patch" @ONLY NEWLINE_STYLE UNIX)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/sameeri_video_memory.h"
                  "${copy}/sameeri_video_memory.h" COPYONLY)
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/sameeri_software_upload.h"
+                 "${copy}/sameeri_software_upload.h" COPYONLY)
   # Do not let git discover the outer repository and silently skip paths
   # outside the working directory when building under the checkout.
   execute_process(
