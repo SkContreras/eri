@@ -72,14 +72,14 @@ class EpisodeDownloadRequest {
   final bool canonical, lowData, allowPresence;
   static String hashIdentity(List<Object?> identity) =>
     sha256.convert(utf8.encode(jsonEncode(identity))).toString();
-  static bool validHash(Object? value) => value is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(value);
 }
 
 class DownloadEntry {
   DownloadEntry({required this.id, required this.title, required this.group,
     required this.episode, this.allowPresence=false, String? seriesKey, this.canonicalId, this.medalId, this.finishedRelease,
-    Iterable<String> aliases = const []})
-    : seriesKey = seriesKey ?? id, aliases = aliases.toSet();
+    Iterable<String> aliases = const [], DateTime? created})
+    : seriesKey = seriesKey ?? id, aliases = aliases.toSet(),
+      created = created ?? DateTime.now();
   final String id;
   String title, group, episode, seriesKey;
   String? canonicalId;
@@ -95,7 +95,7 @@ class DownloadEntry {
   Map<String, ({int size, String digest})> files = {};
   Map<String, String> subtitles = {};
   int position = 0;
-  DateTime created = DateTime.now();
+  final DateTime created;
 
   bool get hasManifest => entry != null && files.containsKey(entry);
   bool get canOpen => state == DownloadState.completed ||
@@ -122,12 +122,13 @@ class DownloadEntry {
     if (json['version'] != 1 || json['id'] != id) throw const FormatException();
     final key = json['seriesKey'], canonical = json['canonicalId'], aliases = json['aliases'];
     final value = DownloadEntry(id: id, allowPresence:json['allowPresence']==true, title: json['title'] as String,
+      created: DateTime.parse(json['created'] as String),
       group: json['group'] as String, episode: json['episode'] as String,
-      seriesKey: EpisodeDownloadRequest.validHash(key) ? key as String : id,
-      canonicalId: EpisodeDownloadRequest.validHash(canonical) ? canonical as String : null,
-      medalId: EpisodeDownloadRequest.validHash(json['medalId']) ? json['medalId'] as String : null,
+      seriesKey: validDownloadHash(key) ? key as String : id,
+      canonicalId: validDownloadHash(canonical) ? canonical as String : null,
+      medalId: validDownloadHash(json['medalId']) ? json['medalId'] as String : null,
       finishedRelease: FinishedRelease.fromJournal(json['finishedRelease']),
-      aliases: aliases is List ? aliases.take(64).where(EpisodeDownloadRequest.validHash).cast<String>() : const []);
+      aliases: aliases is List ? aliases.take(64).where(validDownloadHash).cast<String>() : const []);
     value.state = DownloadState.values.byName(json['state'] as String);
     value.received = json['received'] as int;
     value.total = json['total'] as int?;
@@ -135,14 +136,13 @@ class DownloadEntry {
     value.entry = json['entry'] as String?;
     value.audio = json['audio'] as String?;
     value.position = (json['position'] as int? ?? 0).clamp(0, 1 << 31).toInt();
-    value.created = DateTime.parse(json['created'] as String);
     final data = json['files'] as Map<String, dynamic>;
     if (data.length > 12020) throw const FormatException();
     for (final f in data.entries) {
       if (!safeFileName(f.key) || f.value is! Map) throw const FormatException();
       final size = f.value['size'], digest = f.value['digest'];
       if (size is! int || size <= 0 || digest is! String ||
-          !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest)) {
+          !validDownloadHash(digest)) {
         throw const FormatException();
       }
       value.files[f.key] = (size: size, digest: digest);
@@ -212,8 +212,13 @@ class EpisodeDownloadManager extends ChangeNotifier {
   String? storageError;
   final _changed = Stopwatch()..start();
 
-  List<DownloadEntry> get entries => List.unmodifiable(
-    _entries.values.toList()..sort((a,b) => b.created.compareTo(a.created)));
+  // Progress updates change the entries, never their creation order.
+  // Reuse the immutable list until membership changes.
+  List<DownloadEntry>? _ordered;
+  List<DownloadEntry> get entries => _ordered ??= UnmodifiableListView(
+    _entries.values.toList(growable: false)
+      ..sort((a, b) => b.created.compareTo(a.created)),
+  );
   DownloadEntry? entryFor(String id) => _entries[id];
 
   void _indexEntry(DownloadEntry entry) {
@@ -236,24 +241,45 @@ class EpisodeDownloadManager extends ChangeNotifier {
     final exact = _entries[request.id];
     if (exact != null && (!request.canonical || exact.canonicalId == null ||
         exact.canonicalId == request.id)) return exact;
-    final ids = <String>{};
-    for (final alias in [request.id, ...request.aliases]) {
-      ids.addAll(_aliases[alias] ?? const <String>{});
+    if (_aliases.isEmpty) return null;
+    final direct = _aliases[request.id];
+    if (direct == null && request.aliases.isEmpty) return null;
+
+    // This lookup runs for every visible download button on progress events.
+    // Keep a single candidate instead of collecting and sorting all matches.
+    DownloadEntry? best;
+    int priority(DownloadEntry entry) =>
+        entry.state == DownloadState.completed ? 0 : entry.running ? 1 : 2;
+
+    bool consider(Set<String>? ids) {
+      if (ids == null) return true;
+      for (final id in ids) {
+        final entry = _entries[id];
+        if (entry == null ||
+            (request.canonical && entry.canonicalId != null &&
+                entry.canonicalId != request.id)) {
+          continue;
+        }
+        final previous = best;
+        if (previous == null) {
+          best = entry;
+          continue;
+        }
+        if (identical(previous, entry)) continue;
+        if (!request.canonical) return false;
+        final order = priority(entry).compareTo(priority(previous));
+        if (order < 0 || (order == 0 && entry.created.isBefore(previous.created))) {
+          best = entry;
+        }
+      }
+      return true;
     }
-    final matches = ids.map((id) => _entries[id]).whereType<DownloadEntry>()
-      .where((e) => !request.canonical || e.canonicalId == null ||
-        e.canonicalId == request.id).toList();
-    if (matches.isEmpty) return null;
-    if (matches.length == 1) return matches.single;
-    // For a verified canonical request, distinct historical copies may already
-    // exist. Reuse a ready copy but never silently delete another file.
-    if (!request.canonical) return null;
-    matches.sort((a,b) {
-      int priority(DownloadEntry e) => e.state == DownloadState.completed ? 0 : e.running ? 1 : 2;
-      final d = priority(a).compareTo(priority(b));
-      return d != 0 ? d : a.created.compareTo(b.created);
-    });
-    return matches.first;
+
+    if (!consider(direct)) return null;
+    for (final alias in request.aliases) {
+      if (!consider(_aliases[alias])) return null;
+    }
+    return best;
   }
 
   bool _adopt(DownloadEntry entry, EpisodeDownloadRequest request) {
@@ -303,12 +329,11 @@ class EpisodeDownloadManager extends ChangeNotifier {
       notifyListeners();
     });
   }
-  static bool _safeId(String id) => RegExp(r'^[a-f0-9]{64}$').hasMatch(id);
   static FileSystemEntityType _type(String path) =>
     FileSystemEntity.typeSync(path, followLinks: false);
 
   Directory _job(String id) {
-    if (!_safeId(id)) throw const DownloadFailure('storageError');
+    if (!validDownloadHash(id)) throw const DownloadFailure('storageError');
     final dir = Directory(p.join(_root.path, id));
     final type = _type(dir.path);
     if (type != FileSystemEntityType.notFound && type != FileSystemEntityType.directory) {
@@ -452,7 +477,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
       await _root.create(recursive: true);
       await for (final child in _root.list(followLinks: false)) {
         final id = p.basename(child.path);
-        if (child is! Directory || !_safeId(id)) continue;
+        if (child is! Directory || !validDownloadHash(id)) continue;
         try {
           final journal = await _readJournal(child,id);
           if (journal == null) continue;
@@ -513,6 +538,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
             value.total = _resume[id]?.total;
           }
           _entries[id] = value;
+          _ordered = null;
           _indexEntry(value);
           if (initialState != value.state || initialError != value.error) _persist(value);
         } catch (_) { /* A corrupt record must not block the library. */ }
@@ -521,6 +547,7 @@ class EpisodeDownloadManager extends ChangeNotifier {
       storageError = null;
     } catch (_) {
       // A partial directory enumeration cannot be used as a library.
+      _ordered = null;
       _entries.clear(); _aliases.clear(); _resume.clear(); _hls.clear(); _requests.clear(); _verified.clear();
       storageError = 'storageError';
     }
@@ -562,7 +589,10 @@ class EpisodeDownloadManager extends ChangeNotifier {
       group: request.group, episode: request.episode, seriesKey: request.seriesKey,
       canonicalId: request.canonical ? request.id : null, aliases: request.aliases);
     _adopt(e, request);
-    _entries[e.id] = e;
+    if (prior == null) {
+      _entries[e.id] = e;
+      _ordered = null;
+    }
     _indexEntry(e);
     _requests[e.id] = request;
     e.state = DownloadState.queued;
@@ -869,7 +899,10 @@ class EpisodeDownloadManager extends ChangeNotifier {
       final dir = _job(id);
       if (await dir.exists()) await dir.delete(recursive: true);
       final entry = _entries.remove(id);
-      if (entry != null) _unindexEntry(entry);
+      if (entry != null) {
+        _unindexEntry(entry);
+        _ordered = null;
+      }
       _requests.remove(id); _resume.remove(id); _hls.remove(id); _verified.remove(id);
     } finally { _deleting.remove(id); notifyListeners(); }
   }

@@ -98,6 +98,23 @@ class PlaybackSamplingTimers {
   Timer? _tasteTimer;
   bool _playing = false;
   bool _disposed = false;
+  bool _tasteEnabled = true;
+
+  /// Recommendation collection is independent of playback health checks.
+  void setTasteEnabled(bool enabled) {
+    if (_disposed || _tasteEnabled == enabled) return;
+    _tasteEnabled = enabled;
+    if (!enabled) {
+      _tasteTimer?.cancel();
+      _tasteTimer = null;
+    } else if (_playing) {
+      _startTaste();
+    }
+  }
+
+  void _startTaste() {
+    _tasteTimer ??= Timer.periodic(const Duration(seconds: 2), (_) => onTaste());
+  }
 
   /// Returns true for a real transition, so callers can reset their baselines.
   bool setPlaying(bool playing) {
@@ -105,7 +122,7 @@ class PlaybackSamplingTimers {
     _playing = playing;
     if (playing) {
       _qualityTimer = Timer.periodic(const Duration(seconds: 1), (_) => onQuality());
-      _tasteTimer = Timer.periodic(const Duration(seconds: 2), (_) => onTaste());
+      if (_tasteEnabled) _startTaste();
     } else {
       _cancel();
     }

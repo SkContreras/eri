@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:jiruhub/utils/serial_task_queue.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/history.dart';
@@ -61,12 +62,8 @@ class EpisodeProgressStore {
       ?progress.position:null;
   }
 
-  static Future<void> _tail=Future<void>.value();
-  static Future<void> _serial(Future<void> Function() operation){
-    final next=_tail.then((_)=>operation());
-    _tail=next.catchError((Object _){});
-    return next;
-  }
+  static final _writes = SerialTaskQueue();
+
   static void _putCanonical(Map<Object?,Object?> all,CanonicalEpisodeKey key,EpisodeProgress progress){
     final title=_canonicalTitle(key.releaseId);
     final previous=all.remove(title);
@@ -87,7 +84,7 @@ class EpisodeProgressStore {
     return parts.fold<int>(0,(sum,p)=>sum*60+p!);
   }
   static Future<void> migrate(UnifiedEpisodeCatalog catalog,{Iterable<History> histories=const [],
-      bool Function()? current})=>_serial(()async{
+      bool Function()? current})=>_writes.run(()async{
     if(current?.call()==false)return;
     final snapshot=_snapshot();
     final pending=<int,Map<Object?,Object?>>{};
@@ -143,7 +140,7 @@ class EpisodeProgressStore {
     required String episodeName, required String episodeUrl, required bool watched,
     int? duration, CanonicalEpisodeKey? canonicalKey,
     EpisodeEdition? edition, String? scope, bool canonicalOnly = false,
-  }) => _serial(() async {
+  }) => _writes.run(() async {
     if (package.isEmpty || url.isEmpty || group < 0 || episodeUrl.isEmpty ||
         (canonicalOnly && canonicalKey == null) ||
         (canonicalKey != null && canonicalKey.releaseId <= 0)) {
@@ -178,7 +175,7 @@ class EpisodeProgressStore {
   static Future<void> record({required String package,required String url,
     required int group,required String episodeName,required String episodeUrl,
     required int position,required int duration,bool completed=false,CanonicalEpisodeKey? canonicalKey,
-    EpisodeEdition? edition,String? scope}) => _serial(()async{
+    EpisodeEdition? edition,String? scope}) => _writes.run(()async{
     if(duration<=0||position<0||episodeUrl.trim().isEmpty)return;
     final all=_read();
     final key=titleKey(package,url);
@@ -199,7 +196,7 @@ class EpisodeProgressStore {
     while(all.length>400){all.remove(all.keys.first);}
     await JiruHubStorage.setSetting(SettingKey.episodeProgress,all);
   });
-  static Future<void> recordWindow(EpisodePlaybackWindow window,int physicalPosition,{bool completed=false})=>_serial(()async{
+  static Future<void> recordWindow(EpisodePlaybackWindow window,int physicalPosition,{bool completed=false})=>_writes.run(()async{
     final segment=window.segment,total=window.binding.canonicalDuration;
     if(physicalPosition<segment.start)return;
     final position=completed?segment.canonicalEnd:segment.canonicalPosition(physicalPosition);
@@ -272,7 +269,7 @@ class EpisodeProgressStore {
     required String? episodeUrl,
     required EpisodeTimelineBinding? timeline,
     required int savedAt,
-  }) => _serial(() async {
+  }) => _writes.run(() async {
     final all = _read();
     final package = history.package, url = history.url;
     final at = history.date.millisecondsSinceEpoch;
@@ -331,18 +328,18 @@ class EpisodeProgressStore {
     await JiruHubStorage.setSetting(SettingKey.episodeProgress, all);
   });
 
-  static Future<void> remove(String package, String url) => _serial(() async {
+  static Future<void> remove(String package, String url) => _writes.run(() async {
     final all = _read()..remove(titleKey(package, url));
     _editCanonical(all, package, url, (_) => null);
     await JiruHubStorage.setSetting(SettingKey.episodeProgress, all);
   });
   /// Sync shares the same writer queue as live player progress.
-  static Future<void> applySynced(bool Function(Map<Object?,Object?>) update)=>_serial(()async{
+  static Future<void> applySynced(bool Function(Map<Object?,Object?>) update)=>_writes.run(()async{
     final current=JiruHubStorage.progress.read();
     if(current!=null && current is! Map<Object?,Object?>)throw const FormatException('Invalid progress');
     final all=Map<Object?,Object?>.of((current as Map<Object?,Object?>?)??const {});
     if(update(all))await JiruHubStorage.setSetting(SettingKey.episodeProgress,all);
   });
 
-  static Future<void> clear()=>_serial(()=>JiruHubStorage.progress.clear());
+  static Future<void> clear()=>_writes.run(()=>JiruHubStorage.progress.clear());
 }

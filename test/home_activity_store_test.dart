@@ -6,6 +6,25 @@ import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
+class _CountingBox extends Fake implements LazyBox<dynamic> {
+  _CountingBox(this.inner);
+  final LazyBox<dynamic> inner;
+  int reads = 0;
+  @override
+  int get length => inner.length;
+  @override
+  Iterable<dynamic> get keys => inner.keys;
+  @override
+  Future<dynamic> get(dynamic key, {dynamic defaultValue}) {
+    reads++;
+    return inner.get(key, defaultValue: defaultValue);
+  }
+  @override
+  Future<void> put(dynamic key, dynamic value) => inner.put(key, value);
+  @override
+  Future<void> deleteAll(Iterable<dynamic> keys) => inner.deleteAll(keys);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory directory;
@@ -39,6 +58,33 @@ void main() {
   tearDownAll(() async {
     await Hive.close();
     await directory.delete(recursive: true);
+  });
+
+  test('at capacity only the changed group is decoded, and the oldest still leaves first', () async {
+    final counted = _CountingBox(box);
+    final active = HomeActivityStore(counted);
+    addTearDown(active.playbackChanges.dispose);
+    addTearDown(active.feedbackChanges.dispose);
+    Future<void> put(int n, int at) =>
+        active.updatePlayback('group$n', (_) => {'at': at}, allowed: () => true);
+    for (var i = 0; i < 200; i++) {
+      await put(i, i);
+    }
+    await put(0, 300);
+    await put(200, 200);
+    counted.reads = 0;
+    await put(201, 201);
+    expect(counted.reads, 1);
+    final stored = await active.readPlayback();
+    expect(stored, hasLength(200));
+    expect(stored, isNot(contains('group1')));
+    expect(stored, isNot(contains('group2')));
+    expect(stored.keys.first, 'group3');
+    expect(stored.keys.last, 'group0');
+    await active.deletePlayback((key) => key == 'group0');
+    await put(0, 0);
+    await put(202, 202);
+    expect(await active.readPlayback(), isNot(contains('group0')));
   });
 
   test('legacy maps migrate durably without double-counting or keeping settings blobs', () async {

@@ -1048,6 +1048,15 @@ class VideoPlayerController extends GetxController {
     _sampleQuality(playing: false);
   }
 
+  void _syncTastePermission() {
+    _resetTaste();
+    _tasteResetGeneration = PlaybackTasteStore.resetGeneration;
+    _tasteLastTick = _tasteClock.elapsedMilliseconds;
+    _samplingTimers.setTasteEnabled(
+      PlaybackTasteStore.enabled && runtime.extension.type == ExtensionType.bangumi,
+    );
+  }
+
   void _resetTaste() {
     _tasteEpisode = null;
     _tasteLastPosition = null;
@@ -1082,8 +1091,9 @@ class VideoPlayerController extends GetxController {
       _resetTaste();
       _tasteResetGeneration = PlaybackTasteStore.resetGeneration;
     }
-    final elapsed = (_tasteClock.elapsedMilliseconds - _tasteLastTick) / 1000;
-    _tasteLastTick = _tasteClock.elapsedMilliseconds;
+    final tick = _tasteClock.elapsedMilliseconds;
+    final elapsed = (tick - _tasteLastTick) / 1000;
+    _tasteLastTick = tick;
     if (!PlaybackTasteStore.enabled || runtime.extension.type != ExtensionType.bangumi) {
       _resetTaste();
       return;
@@ -1109,8 +1119,7 @@ class VideoPlayerController extends GetxController {
     if (last == null) return;
     final delta = pos - last;
     if (delta <= 0 || delta > elapsed * currentSpeed.value + 2) return;
-    _tasteRanges = TasteSignalService.mergeRanges([..._tasteRanges, [last,pos]])
-        .take(256).toList();
+    TasteSignalService.recordRange(_tasteRanges, last, pos);
     _tasteSeconds += delta;
     // Persist at pause, episode change or close, not every 30 seconds.
   }
@@ -1134,11 +1143,11 @@ class VideoPlayerController extends GetxController {
     }
     if(DesktopRoom.shared.enabled&&!segmented)_party??=_makeParty();
     _tasteClock.start();
+    _syncTastePermission();
     _initPlayer();
-    _tastePermission = JiruHubStorage.settings.watch(key: SettingKey.homeOnlineDiscovery).listen((_) {
-      _resetTaste();
-      _tasteResetGeneration = PlaybackTasteStore.resetGeneration;
-    });
+    _tastePermission = JiruHubStorage.settings
+        .watch(key: SettingKey.homeOnlineDiscovery)
+        .listen((_) => _syncTastePermission());
     if (_nativePlayer != null) await _ensureNative();
     if (!_closing) play();
     super.onInit();

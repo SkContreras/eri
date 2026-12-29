@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:jiruhub/utils/serial_task_queue.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
@@ -18,36 +19,52 @@ class HomeActivityStore {
   // Hive string keys are length-limited; source URLs are not.
   static String _storageKey(String key) =>
       '$playbackPrefix${sha256.convert(utf8.encode(key))}';
-  static Map _entry(String key, Map row) => {'key': key, 'row': row};
+  static Map<String, Object> _entry(String key, Map<Object?, Object?> row) => {
+    'key': key,
+    'row': row,
+  };
+
+  // Only timestamps and opaque keys are retained. No episode data or URLs.
+  static const _playbackLimit = 200;
+  Map<String, int>? _playbackTimes;
+  static int _time(Object? row) {
+    final at = row is Map<Object?, Object?> ? row['at'] : null;
+    return at is int ? at : 0;
+  }
 
   final playbackChanges = ValueNotifier<int>(0);
   final feedbackChanges = ValueNotifier<int>(0);
-  Future<void> _tail = Future<void>.value();
+  final _writes = SerialTaskQueue();
 
-  Future<T> serialized<T>(Future<T> Function() operation) {
-    final result = _tail.then((_) => operation());
-    _tail = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
-    return result;
-  }
+  Future<T> serialized<T>(Future<T> Function() operation) =>
+      _writes.run(operation);
 
-  Iterable<String> get playbackKeys => box.keys.whereType<String>()
-      .where((key) => key.startsWith(playbackPrefix));
+  Iterable<String> get playbackKeys => box.keys.whereType<String>().where(
+    (key) => key.startsWith(playbackPrefix),
+  );
 
   /// Copy before deleting legacy values. Repeating after an interrupted
   /// migration is safe and never adds the activity seconds a second time.
   Future<void> migrate(Box<dynamic> settings) => serialized(() async {
-    final legacy = [SettingKey.homePlaybackTaste, SettingKey.homeFeedback,
-      SettingKey.homeRecommendationHistory].where(settings.containsKey).toList();
+    final legacy = [
+      SettingKey.homePlaybackTaste,
+      SettingKey.homeFeedback,
+      SettingKey.homeRecommendationHistory,
+    ].where(settings.containsKey).toList();
     if (legacy.isEmpty) return;
     final oldPlayback = settings.get(SettingKey.homePlaybackTaste);
     if (oldPlayback is Map) {
-      final rows = <String, dynamic>{
-        for (final entry in oldPlayback.entries)
-          if (entry.key is String && entry.value is Map &&
-              !box.containsKey(_storageKey(entry.key as String)))
-            _storageKey(entry.key as String): _entry(entry.key as String, entry.value as Map),
-      };
-      if (rows.isNotEmpty) await box.putAll(rows);
+      final rows = <String, dynamic>{};
+      for (final entry in oldPlayback.entries) {
+        final key = entry.key, row = entry.value;
+        if (key is! String || row is! Map<Object?, Object?>) continue;
+        final storageKey = _storageKey(key);
+        if (!box.containsKey(storageKey)) rows[storageKey] = _entry(key, row);
+      }
+      if (rows.isNotEmpty) {
+        _playbackTimes = null;
+        await box.putAll(rows);
+      }
     }
     for (final pair in [
       (SettingKey.homeFeedback, feedbackKey),
@@ -62,13 +79,16 @@ class HomeActivityStore {
     await settings.deleteAll(legacy);
   });
 
-  Future<Map> readMap(String key) => serialized(() async {
+  Future<Map<dynamic, dynamic>> readMap(String key) => serialized(() async {
     final value = await box.get(key);
     return value is Map ? Map.of(value) : {};
   });
 
-  Future<void> updateMap(String key, void Function(Map) update,
-      {bool Function()? allowed}) => serialized(() async {
+  Future<void> updateMap(
+    String key,
+    void Function(Map<dynamic, dynamic>) update, {
+    bool Function()? allowed,
+  }) => serialized(() async {
     if (allowed?.call() == false) return;
     final raw = await box.get(key);
     if (allowed?.call() == false) return;
@@ -83,58 +103,94 @@ class HomeActivityStore {
     if (key == feedbackKey) feedbackChanges.value++;
   });
 
-  Future<Map> readPlayback() => serialized(() async {
-    final rows = <String, Map>{};
-    for (final key in playbackKeys.toList()) {
-      final entry = await box.get(key);
-      if (entry is Map && entry['key'] is String && entry['row'] is Map) {
-        rows[entry['key'] as String] = entry['row'] as Map;
-      }
-    }
-    // Preserve the former oldest-first insertion order for consumers.
-    final ordered = rows.entries.toList()..sort((a, b) {
-      final at = a.value['at'], bt = b.value['at'];
-      return (at is int ? at : 0).compareTo(bt is int ? bt : 0);
-    });
-    return Map.fromEntries(ordered);
-  });
+  Future<Map<String, Map<dynamic, dynamic>>> readPlayback() =>
+      serialized(() async {
+        final rows = <String, Map<dynamic, dynamic>>{};
+        final times = <String, int>{};
+        for (final key in playbackKeys.toList()) {
+          final entry = await box.get(key);
+          final row = entry is Map ? entry['row'] : null;
+          times[key] = _time(row);
+          if (entry is Map &&
+              entry['key'] is String &&
+              row is Map<dynamic, dynamic>) {
+            rows[entry['key'] as String] = row;
+          }
+        }
+        _playbackTimes = times;
+        // Preserve the former oldest-first insertion order for consumers.
+        final ordered = rows.entries.toList()
+          ..sort((a, b) => _time(a.value).compareTo(_time(b.value)));
+        return Map.fromEntries(ordered);
+      });
 
-  Future<void> updatePlayback(String key, Map Function(Object?) update,
-      {required bool Function() allowed}) => serialized(() async {
+  Future<void> updatePlayback(
+    String key,
+    Map<Object?, Object?> Function(Object?) update, {
+    required bool Function() allowed,
+  }) => serialized(() async {
     if (!allowed()) return;
     final storageKey = _storageKey(key);
     final old = await box.get(storageKey);
     if (!allowed()) return;
-    await box.put(storageKey, _entry(key, update(old is Map ? old['row'] : null)));
-    // Only a new group over the cap needs to read other rows for eviction.
-    final keys = playbackKeys.toList();
-    if (keys.length > 200) {
-      final ages = <({String key, int at})>[];
-      for (final candidate in keys) {
-        final entry = await box.get(candidate);
-        final row = entry is Map ? entry['row'] : null;
-        final at = row is Map ? row['at'] : null;
-        ages.add((key: candidate, at: at is int ? at : 0));
-      }
-      ages.sort((a, b) => a.at.compareTo(b.at));
-      await box.deleteAll(ages.take(keys.length - 200).map((e) => e.key));
+    final row = update(old is Map ? old['row'] : null);
+    await box.put(storageKey, _entry(key, row));
+    if (_playbackTimes != null || box.length > _playbackLimit) {
+      await _trackPlayback(storageKey, _time(row));
     }
     playbackChanges.value++;
   });
 
+  Future<void> _trackPlayback(String key, int at) async {
+    // On a cold store only the first possible eviction needs to read ages.
+    // Serialized updates and deletions keep the in-memory index current.
+    var times = _playbackTimes;
+    if (times == null) {
+      times = <String, int>{};
+      for (final other in playbackKeys.toList()) {
+        if (other == key) continue;
+        final entry = await box.get(other);
+        times[other] = _time(entry is Map ? entry['row'] : null);
+      }
+      _playbackTimes = times;
+    }
+    times[key] = at;
+    if (times.length <= _playbackLimit) return;
+    final ordered = times.entries.toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+    final excess = ordered
+        .take(times.length - _playbackLimit)
+        .map((e) => e.key);
+    await _deleteKeys(excess.toList(growable: false));
+  }
+
+  Future<void> _deleteKeys(List<String> keys) async {
+    if (keys.isEmpty) return;
+    try {
+      await box.deleteAll(keys);
+      for (final key in keys) {
+        _playbackTimes?.remove(key);
+      }
+    } catch (_) {
+      // A partial deletion must not leave stale candidates for eviction.
+      _playbackTimes = null;
+      rethrow;
+    }
+  }
+
   Future<void> deletePlayback([bool Function(String)? matches]) =>
       serialized(() async {
-    final keys = <String>[];
-    for (final storageKey in playbackKeys.toList()) {
-      if (matches == null) {
-        keys.add(storageKey);
-      } else {
-        final entry = await box.get(storageKey);
-        final key = entry is Map ? entry['key'] : null;
-        if (key is String && matches(key)) keys.add(storageKey);
-      }
-    }
-    if (keys.isNotEmpty) await box.deleteAll(keys);
-    playbackChanges.value++;
-  });
+        final keys = <String>[];
+        for (final storageKey in playbackKeys.toList()) {
+          if (matches == null) {
+            keys.add(storageKey);
+          } else {
+            final entry = await box.get(storageKey);
+            final key = entry is Map ? entry['key'] : null;
+            if (key is String && matches(key)) keys.add(storageKey);
+          }
+        }
+        await _deleteKeys(keys);
+        playbackChanges.value++;
+      });
 }

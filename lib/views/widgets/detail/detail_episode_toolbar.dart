@@ -8,6 +8,11 @@ class DetailEpisodeToolbar extends StatelessWidget {
     required this.count,
     required this.summary,
     required this.controls,
+    required this.descending,
+    required this.onToggleOrder,
+    required this.listMode,
+    required this.onListMode,
+    required this.onToggleOptions,
     this.loading = false,
     this.onRetry,
     this.options,
@@ -16,7 +21,9 @@ class DetailEpisodeToolbar extends StatelessWidget {
   final int count;
   final String summary;
   final List<Widget> controls;
-  final bool loading;
+  final bool loading, descending, listMode;
+  final VoidCallback onToggleOrder, onToggleOptions;
+  final ValueChanged<bool>? onListMode;
   final VoidCallback? onRetry;
   final Widget? options;
 
@@ -71,6 +78,28 @@ class DetailEpisodeToolbar extends StatelessWidget {
         ],
       ],
     );
+    final buttons = [
+      ...controls,
+      IconButton(
+        tooltip: (descending ? 'detail.descending' : 'detail.ascending').i18n,
+        onPressed: onToggleOrder,
+        icon: Icon(descending ? Icons.south : Icons.north),
+      ),
+      if (onListMode case final change?)
+        IconButton(
+          tooltip: 'detail.toggle-layout'.i18n,
+          onPressed: () => change(!listMode),
+          icon: Icon(
+            listMode ? Icons.grid_view_rounded : Icons.view_list_rounded,
+          ),
+        ),
+      OutlinedButton.icon(
+        key: const ValueKey('detail-episode-options'),
+        onPressed: onToggleOptions,
+        icon: Icon(options == null ? Icons.tune : Icons.expand_less, size: 18),
+        label: Text('detail.episode-options'.i18n),
+      ),
+    ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 2, 4, 18),
       child: LayoutBuilder(
@@ -83,7 +112,7 @@ class DetailEpisodeToolbar extends StatelessWidget {
             spacing: 10,
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
-            children: controls,
+            children: buttons,
           );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,

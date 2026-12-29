@@ -1657,6 +1657,11 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
               }
             }
           : null,
+      descending: _descending,
+      onToggleOrder: () => setState(() => _descending = !_descending),
+      listMode: widget.listMode,
+      onListMode: widget.onListMode,
+      onToggleOptions: () => setState(() => _episodeOptions = !_episodeOptions),
       controls: [
         if (_slices.isNotEmpty)
           _selector(
@@ -1686,31 +1691,6 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
               ),
             ),
           ),
-        IconButton(
-          tooltip:
-              (_descending ? 'detail.descending' : 'detail.ascending').i18n,
-          onPressed: () => setState(() => _descending = !_descending),
-          icon: Icon(_descending ? Icons.south : Icons.north),
-        ),
-        if (widget.onListMode != null)
-          IconButton(
-            tooltip: 'detail.toggle-layout'.i18n,
-            onPressed: () => widget.onListMode!(!widget.listMode),
-            icon: Icon(
-              widget.listMode
-                  ? Icons.grid_view_rounded
-                  : Icons.view_list_rounded,
-            ),
-          ),
-        OutlinedButton.icon(
-          key: const ValueKey('detail-episode-options'),
-          onPressed: () => setState(() => _episodeOptions = !_episodeOptions),
-          icon: Icon(
-            _episodeOptions ? Icons.expand_less : Icons.tune,
-            size: 18,
-          ),
-          label: Text('detail.episode-options'.i18n),
-        ),
       ],
       options: !_episodeOptions
           ? null
@@ -3700,6 +3680,11 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
                     if (_artFailed) unawaited(_loadArtwork());
                   }
                 : null,
+            descending: _descending,
+            onToggleOrder: () => setState(() => _descending = !_descending),
+            listMode: widget.listMode,
+            onListMode: widget.onListMode,
+            onToggleOptions: () => setState(() => _optionsExpanded = !_optionsExpanded),
             controls: [
               seasonMenu,
               if (canFindSources && !widget.loading)
@@ -3711,33 +3696,6 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
                   icon: const Icon(Icons.refresh, size: 18),
                   label: Text('detail.catalog-find-sources'.i18n),
                 ),
-              IconButton(
-                tooltip:
-                    (_descending ? 'detail.descending' : 'detail.ascending')
-                        .i18n,
-                onPressed: () => setState(() => _descending = !_descending),
-                icon: Icon(_descending ? Icons.south : Icons.north),
-              ),
-              if (widget.onListMode != null)
-                IconButton(
-                  tooltip: 'detail.toggle-layout'.i18n,
-                  onPressed: () => widget.onListMode!(!widget.listMode),
-                  icon: Icon(
-                    widget.listMode
-                        ? Icons.grid_view_rounded
-                        : Icons.view_list_rounded,
-                  ),
-                ),
-              OutlinedButton.icon(
-                key: const ValueKey('detail-episode-options'),
-                onPressed: () =>
-                    setState(() => _optionsExpanded = !_optionsExpanded),
-                icon: Icon(
-                  _optionsExpanded ? Icons.expand_less : Icons.tune,
-                  size: 18,
-                ),
-                label: Text('detail.episode-options'.i18n),
-              ),
             ],
             options: !_optionsExpanded
                 ? null

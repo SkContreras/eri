@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'package:jiruhub/utils/serial_task_queue.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:webview_core/webview_core.dart';
@@ -107,7 +108,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
 
   @override
   bool get supportsReuse => !_disposed && _trustedDocument && _handshakeConfirmed && !_reuseFailed;
-  Future<void> _queue = Future.value();
+  final _commands = SerialTaskQueue();
   Future<void>? _disposeWork;
   static const _channel = 'SameeriPreview';
 
@@ -427,12 +428,6 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     }
   }
 
-  Future<void> _enqueue(Future<void> Function() action) {
-    final work = _queue.then((_) => action());
-    _queue = work.then<void>((_) {}, onError: (Object _, StackTrace __) {});
-    return work;
-  }
-
   Future<void> _send(YouTubeBridgeCommand command) async {
     if (_disposed || !_trustedDocument || !_handshakeConfirmed) return;
     PreviewDiagnostics.trace(PreviewTraceStage.commandStart, generation: _active);
@@ -461,7 +456,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
       await _connectBridge();
       _waitingFor = null;
       PreviewDiagnostics.trace(PreviewTraceStage.bridgeConnected, generation: generation, ready: _bridgeReady);
-      await _enqueue(() async {
+      await _commands.run(() async {
         if (_active != generation || _disposed) return;
         await _send(command);
         if (_active == generation && !_disposed) {
@@ -497,7 +492,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     // running. Remember it, but do not send commands before load is accepted.
     if (generation == null || !_handshakeConfirmed ||
         _loadedGeneration != generation) return Future.value();
-    return _enqueue(() async {
+    return _commands.run(() async {
       if (_active == generation && _loadedGeneration == generation && !_disposed) {
         await _send(YouTubeBridgeCommand.visibility(generation, _visible));
       }
@@ -510,7 +505,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     if (generation == null) return Future.value();
     PreviewDiagnostics.trace(PreviewTraceStage.hostPlay, generation: generation, visible: _visible, ready: _ready);
     _playRequested = true;
-    return _enqueue(() async {
+    return _commands.run(() async {
       if (_active == generation && _playRequested) {
         await _send(YouTubeBridgeCommand.play(generation));
       }
@@ -521,7 +516,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   Future<void> pause() {
     _playRequested = false;
     final generation = _active;
-    return _enqueue(() async {
+    return _commands.run(() async {
       if (generation != null && _active == generation) {
         await _send(YouTubeBridgeCommand.pause(generation));
       }
@@ -531,7 +526,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   @override
   Future<void> setMuted(bool muted) {
     final generation = _active;
-    return _enqueue(() async {
+    return _commands.run(() async {
       if (generation != null && _active == generation) {
         await _send(YouTubeBridgeCommand.mute(generation, muted));
       }
@@ -541,7 +536,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
   @override
   Future<void> seek(Duration position) {
     final generation = _active;
-    return _enqueue(() async {
+    return _commands.run(() async {
       if (_music && generation != null && _active == generation && _ready) {
         await _send(YouTubeBridgeCommand.seek(generation, position));
       }
@@ -563,7 +558,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     _started = false;
     _waitingForInteraction = false;
     _playRequested = false;
-    return _enqueue(() async {
+    return _commands.run(() async {
       if (!supportsReuse || generation != _generation) {
         throw const TrailerError(TrailerErrorKind.unavailable);
       }
@@ -595,7 +590,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     _active = null; // Synchronous invalidation before asynchronous teardown.
     _visible = false;
     _playRequested = false;
-    return _enqueue(() async {
+    return _commands.run(() async {
       if (generation == null || !_handshakeConfirmed || _disposed || !_trustedDocument) return;
       // The HTML publishes its last audio sample before the stopped event.
       // Give that authenticated acknowledgement time to reach storage before
@@ -631,7 +626,7 @@ class WebViewCoreYouTubeHost implements ReusableYouTubePreviewHost, VisibilityAw
     if (!_bridge.isCompleted) _bridge.complete();
     final ack = _resetAck;
     if (ack != null && !ack.isCompleted) ack.complete();
-    return _disposeWork = _enqueue(() async {
+    return _disposeWork = _commands.run(() async {
       try {
         if (_bridgeReady && _trustedDocument && _generation > 0) {
           await _controller.runJavaScript(YouTubeBridgeCommand.dispose(_generation).javascript)

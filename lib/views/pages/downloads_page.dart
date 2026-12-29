@@ -61,6 +61,29 @@ String downloadErrorLabel(BuildContext c, String? code) => switch (code) {
   _ => downloadsText(c, 'No se pudo completar la transferencia.', 'Transfer could not be completed.'),
 };
 
+Future<void> showDownloadStorageError(
+  BuildContext context, {
+  bool choosingFolder = false,
+}) => showDialog<void>(
+  context: context,
+  builder: (dialog) => AlertDialog(
+    title: Text(downloadErrorLabel(dialog, 'storageError')),
+    content: choosingFolder
+        ? Text(downloadsText(
+            dialog,
+            'Elige una carpeta vacía. Solo puedes cambiarla si la biblioteca está vacía.',
+            'Choose an empty folder. You can only change it when the library is empty.',
+          ))
+        : null,
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(dialog).pop(),
+        child: Text(downloadsText(dialog, 'Cerrar', 'Close')),
+      ),
+    ],
+  ),
+);
+
 String downloadSize(int bytes) {
   if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toStringAsFixed(2) + ' GB';
   if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toStringAsFixed(1) + ' MB';
@@ -145,14 +168,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
       await manager.chooseFolder(Directory(paths.join(parent, 'SameeriDownloads')),
         (path) => JiruHubStorage.settings.put(episodeDownloadFolderKey, path));
     } catch (_) {
-      if (mounted) {
-        await showDialog<void>(context: context, builder: (c) => AlertDialog(
-          title: Text(downloadErrorLabel(c, 'storageError')),
-          content: Text(downloadsText(c, 'Elige una carpeta vacía; cambia la ubicación solo con la biblioteca vacía.',
-            'Choose an empty folder; change location only with an empty library.')),
-          actions: [TextButton(onPressed: () => Navigator.of(c).pop(),
-            child: Text(downloadsText(c, 'Cerrar', 'Close')))]));
-      }
+      if (mounted) await showDownloadStorageError(context, choosingFolder: true);
     }
   }
 
@@ -169,12 +185,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     if (ok != true || !mounted) return;
     try { await manager.delete(entry.id); }
     catch (_) {
-      if (mounted) {
-        await showDialog<void>(context: context, builder: (c) => AlertDialog(
-          title: Text(downloadErrorLabel(c, 'storageError')),
-          actions: [TextButton(onPressed: () => Navigator.of(c).pop(),
-            child: Text(downloadsText(c, 'Cerrar', 'Close')))]));
-      }
+      if (mounted) await showDownloadStorageError(context);
     }
   }
 
