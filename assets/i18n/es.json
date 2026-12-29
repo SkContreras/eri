@@ -603,6 +603,11 @@
   },
   "anilist": {
     "connect": "Conectar AniList",
+    "browser-wait": "Autoriza Sameeri Desktop en AniList. Esta ventana se cerrará al vincular tu cuenta.",
+    "verifying": "Verificando tu cuenta de AniList…",
+    "return-error": "No se completó la autorización. Vuelve a intentarlo o elige la vinculación manual.",
+    "link-manually": "Vincular manualmente",
+    "retry-browser": "Reintentar en el navegador",
     "browser-instructions": "Autoriza la conexión en el navegador. Después, pega aquí el enlace final o el código de acceso que te muestra AniList.",
     "authorization-link": "Enlace o código de autorización",
     "invalid-link": "Pega el enlace final o el código que te dio AniList.",

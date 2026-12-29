@@ -488,13 +488,12 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     final target = _releases.destination(item);
     final card = ExtensionItemCard(
       key: ValueKey(('local', item.id)),
-      title: item.title,
+      title: group.title,
       url: target.url,
       package: target.package,
       onOpen: () => openFavorite(context, item, _releases),
-      cover: item.cover,
-      update: entry == null ? null : group.linked
-          ? _aniListStatus(entry) : 'anilist.verify-favorite'.i18n,
+      cover: group.cover,
+      update: entry == null ? null : _aniListStatus(entry),
     );
     final unlinked = group.sources.where((f) => _aniListId(f) == null).toList();
     if (group.sources.length == 1 && (entry == null || unlinked.isEmpty)) return card;

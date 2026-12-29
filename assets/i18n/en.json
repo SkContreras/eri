@@ -653,6 +653,11 @@
   },
   "anilist": {
     "connect": "Connect AniList",
+    "browser-wait": "Authorize Sameeri Desktop on AniList. This window will close when your account is linked.",
+    "verifying": "Verifying your AniList account…",
+    "return-error": "Authorization did not finish. Try again or link your account manually.",
+    "link-manually": "Link manually",
+    "retry-browser": "Retry in browser",
     "browser-instructions": "Authorize the connection in your browser. Then paste the final link or access code from AniList here.",
     "authorization-link": "Authorization link or access code",
     "invalid-link": "Paste the final link or code from AniList.",

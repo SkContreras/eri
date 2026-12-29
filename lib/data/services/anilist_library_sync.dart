@@ -10,6 +10,7 @@ class AniListLibraryEntry {
     required this.progress,
     required this.adult,
     this.cover,
+    this.aliases = const [],
   });
 
   final int id;
@@ -17,6 +18,7 @@ class AniListLibraryEntry {
   final int progress;
   final bool adult;
   final String? cover;
+  final List<String> aliases;
 
   static AniListLibraryEntry? fromRecord(Object? raw) {
     if (raw is! Map) return null;
@@ -29,7 +31,15 @@ class AniListLibraryEntry {
       return null;
     return AniListLibraryEntry(
       id: id,
-      title: title,
+      title: title.trim(),
+      aliases: raw['aliases'] is List
+          ? (raw['aliases'] as List)
+              .whereType<String>()
+              .map((name) => name.trim())
+              .where((name) => name.isNotEmpty && name != title.trim())
+              .toSet()
+              .toList(growable: false)
+          : const [],
       status: status,
       progress: raw['progress'] is int ? raw['progress'] as int : 0,
       adult: raw['adult'] == true,
@@ -40,9 +50,18 @@ class AniListLibraryEntry {
   static AniListLibraryEntry? fromCollection(Object? item, String status) {
     if (item is! Map || item['media'] is! Map) return null;
     final media = item['media'] as Map;
+    final titles = media['title'];
+    if (titles is! Map) return null;
+    final names = [
+      for (final key in const ['userPreferred', 'romaji', 'english', 'native'])
+        if (titles[key] is String && (titles[key] as String).trim().isNotEmpty)
+          titles[key] as String,
+    ];
+    if (names.isEmpty) return null;
     return fromRecord({
       'id': media['id'],
-      'title': (media['title'] as Map?)?['userPreferred'],
+      'title': names.first,
+      'aliases': names.skip(1).toList(),
       'status': item['status'] ?? status,
       'progress': item['progress'],
       'cover': (media['coverImage'] as Map?)?['large'],
@@ -53,6 +72,7 @@ class AniListLibraryEntry {
   Map<String, Object?> toRecord() => {
     'id': id,
     'title': title,
+    if (aliases.isNotEmpty) 'aliases': aliases,
     'status': status,
     'progress': progress,
     'cover': cover,
