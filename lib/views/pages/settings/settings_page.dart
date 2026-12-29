@@ -2,6 +2,7 @@ import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/edition.dart';
 import 'appearance_settings.dart';
+import 'desktop_player_picker.dart';
 import 'restoration_dialog.dart';
 import 'package:jiruhub/services/media/restoration_settings.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
@@ -594,14 +595,19 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _videoSection() => SettingsSection(
     icon: Icons.play_circle_outline_rounded,
     title: 'settings.video-player'.i18n,
-    content: SettingsRadiosTile<String>(
+    content: Platform.isWindows || Platform.isLinux
+        ? DesktopPlayerPicker(
+            es: _spanish,
+            selected: () => _setting(SettingKey.videoPlayer, 'built-in'),
+            save: (value) => JiruHubStorage.setSetting(SettingKey.videoPlayer, value),
+          )
+        : SettingsRadiosTile<String>(
       title: 'settings.external-player'.i18n,
       itemNameValue: {
         'settings.external-player-builtin'.i18n: 'built-in',
         'VLC': 'vlc',
         if (Platform.isAndroid) _t('Otro', 'Other'): 'other',
-        if (Platform.isWindows || Platform.isLinux) 'mpv': 'mpv',
-        if (!Platform.isAndroid && !Platform.isLinux) 'PotPlayer': 'potplayer',
+        if (!Platform.isAndroid) 'PotPlayer': 'potplayer',
       },
       applyValue: (value) => JiruHubStorage.setSetting(SettingKey.videoPlayer, value),
       buildGroupValue: () {

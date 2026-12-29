@@ -59,6 +59,7 @@ import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/data/services/episode_playback_options.dart';
 import 'package:jiruhub/utils/external_player.dart';
+import 'package:jiruhub/services/media/desktop_players.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
@@ -1439,8 +1440,16 @@ class DetailPageController extends GetxController {
     if (!targetAvailable()) return null;
     if (type == ExtensionType.bangumi) {
       final player = isTvEdition ? 'built-in' : JiruHubStorage.getSetting(SettingKey.videoPlayer).toString();
-
-      if (player != 'built-in'&&playbackWindow==null&&!DesktopRoom.shared.session.active) {
+      final external = player != 'built-in' && playbackWindow == null &&
+          !DesktopRoom.shared.session.active;
+      // Resolve before asking the extension for a stream or showing “Launching”.
+      // A missing external player must not change the stored preference.
+      final executable = external && DesktopPlayers.supported
+          ? await DesktopPlayers.executable(player)
+          : null;
+      if (!targetAvailable() || !current()) return null;
+      if (external && !DesktopRoom.shared.session.active &&
+          (!DesktopPlayers.supported || executable != null)) {
         showPlatformSnackbar(
           context: currentContext,
           content: FlutterI18n.translate(
@@ -1488,14 +1497,17 @@ class DetailPageController extends GetxController {
             return null;
           }
           await launchDesktopExternalPlayer(watchData.url, player,
-              watchData.headers ?? {}, watchData.subtitles ?? []);
+              watchData.headers ?? {}, watchData.subtitles ?? [],
+              executable: executable);
           return null;
-        } catch (e) {
+        } catch (_) {
           if (!current() || !targetAvailable()) return null;
+          prepared ??= watchData;
           showPlatformSnackbar(
             context: currentContext,
-            content: e.toString().split('\n')[0],
-            severity: fluent.InfoBarSeverity.error,
+            content: Localizations.localeOf(context).languageCode == 'es'
+                ? 'No se pudo abrir el reproductor externo. Se usará el incorporado.'
+                : 'Could not open the external player. Using the built-in player.',
           );
         }
       }

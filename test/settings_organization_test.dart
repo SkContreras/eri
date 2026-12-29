@@ -21,6 +21,7 @@ import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/settings/settings_page.dart';
+import 'package:jiruhub/views/pages/settings/desktop_player_picker.dart';
 import 'package:jiruhub/views/widgets/shell/neon_background.dart';
 import 'package:jiruhub/views/widgets/settings/download_storage_summary.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -225,6 +226,43 @@ void main() {
     final restored = Appearance()..restore();
     expect(restored.palette, isNull);
     expect(restored.pending, containsPair('accent', null));
+  });
+
+  testWidgets('missing players remain visible but disabled until redetected', (
+    tester,
+  ) async {
+    var selected = 'mpv';
+    var installed = {'vlc': 'vlc.exe'};
+    await _show(tester, body: DesktopPlayerPicker(
+      es: true,
+      selected: () => selected,
+      save: (value) async { selected = value; },
+      scan: () async => installed,
+    ));
+    fluent.ComboBox<String> menu() => tester.widget<fluent.ComboBox<String>>(
+      find.byType(fluent.ComboBox<String>),
+    );
+    bool enabled(String id) => menu().items!.firstWhere((i) => i.value == id).enabled;
+    expect(menu().value, 'mpv');
+    expect(enabled('mpv'), isFalse);
+    expect(enabled('vlc'), isTrue);
+    if (Platform.isWindows) expect(enabled('potplayer'), isFalse);
+    expect(find.textContaining('Se usará el reproductor incorporado'), findsOneWidget);
+    await tester.tap(find.byTooltip('Volver a buscar reproductores'));
+    await tester.pumpAndSettle();
+    expect(selected, 'mpv');
+    installed = {'mpv': 'mpv.exe'};
+    await tester.tap(find.byTooltip('Volver a buscar reproductores'));
+    await tester.pumpAndSettle();
+    expect(enabled('mpv'), isTrue);
+    expect(enabled('vlc'), isFalse);
+    expect(find.textContaining('Se usará el reproductor incorporado'), findsNothing);
+    menu().onChanged!('vlc');
+    await tester.pumpAndSettle();
+    expect(selected, 'mpv');
+    menu().onChanged!('built-in');
+    await tester.pumpAndSettle();
+    expect(selected, 'built-in');
   });
 
   testWidgets('Windows compatibility is optional and preserves video settings',
