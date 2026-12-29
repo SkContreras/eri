@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' show PlatformDispatcher, Size;
+import 'dart:ui' show AppLifecycleState, PlatformDispatcher, Size;
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, Listenable, compute;
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
@@ -18,6 +18,7 @@ import 'episode_restoration_filters.dart';
 import 'episode_video_viewport.dart';
 import 'frame_assessment.dart';
 import 'restoration_settings.dart';
+import 'video_output_status.dart';
 
 export 'episode_anime4k_policy.dart' show EpisodeAnime4K, EpisodeVideoDetail;
 
@@ -188,30 +189,6 @@ void _deliverNotice(void Function(Anime4KNotice)? callback, Anime4KNotice notice
   }
 }
 
-// Only the community Windows plugin exports this optional status.
-// Query by texture ID so that a preview cannot affect the episode player.
-final _resizeStatus = _loadResizeStatus();
-
-int Function(int)? _loadResizeStatus() {
-  if (!Platform.isWindows) return null;
-  try {
-    final directory = File(Platform.resolvedExecutable).parent;
-    return ffi.DynamicLibrary.open('${directory.path}/media_kit_video_plugin.dll')
-        .lookupFunction<ffi.Int32 Function(ffi.Int64), int Function(int)>(
-          'SameeriResizeDeferred',
-        );
-  } on ArgumentError {
-    return null;
-  }
-}
-
-bool _deferred(VideoController video) {
-  final status = _resizeStatus;
-  if (status == null) return false;
-  final id = video.id.value;
-  return id != null && id > 0 && status(id) != 0;
-}
-
 /// Leave the user's decoder, stream, subtitles and existing shaders alone.
 Future<void> attachEpisodeAnime4K(
   NativePlayer native,
@@ -222,7 +199,7 @@ Future<void> attachEpisodeAnime4K(
   AssetBundle? assets,
   Stream<void>? checks,
   Duration textureTimeout = const Duration(seconds: 8),
-  bool Function(VideoController) resizeDeferred = _deferred,
+  VideoOutputStatus? Function(VideoController) readOutput = VideoOutputStatus.read,
   Stopwatch? textureClock,
   Anime4KControl? control,
   Size? Function() displaySize = _displaySize,
@@ -242,7 +219,7 @@ Future<void> attachEpisodeAnime4K(
       assets: assets,
       checks: checks,
       textureTimeout: textureTimeout,
-      resizeDeferred: resizeDeferred,
+      readOutput: readOutput,
       textureClock: textureClock,
       control: control,
       displaySize: displaySize,
@@ -283,7 +260,7 @@ Future<void> attachEpisodeAnime4K(
       onNotice,
       textureTimeout,
       textureClock ?? Stopwatch(),
-      resizeDeferred,
+      readOutput,
       control,
     );
     native.release.add(session.dispose);
@@ -314,7 +291,7 @@ class _Session {
     this.onNotice,
     this.textureTimeout,
     this._textureWait,
-    this.resizeDeferred,
+    this.readOutput,
     this.control,
   );
 
@@ -361,8 +338,8 @@ class _Session {
   bool _reconcile = false;
   final Duration textureTimeout;
   final Stopwatch _textureWait;
-  final bool Function(VideoController) resizeDeferred;
-  bool _reportedDeferral = false;
+  final VideoOutputStatus? Function(VideoController) readOutput;
+  Timer? _textureDeadline;
   final Anime4KControl? control;
   bool _enabled = true;
   bool _blockedDuringPlayback = false;
@@ -376,8 +353,8 @@ class _Session {
     if (control != null) {
       control!._switch = () => _schedule(enable: !_enabled);
       control!.blockChanges?.addListener(_guardChanged);
-      video.rect.addListener(_syncControl);
     }
+    video.rect.addListener(_syncControl);
     viewport?.onChanged = _viewportChanged;
     viewport?.onCompare = _compare;
     // Both buttons share the player's busy state, guard and texture lifetime.
@@ -413,9 +390,10 @@ class _Session {
   }
 
   void _detachViewport() {
+    _stopTextureWait();
+    video.rect.removeListener(_syncControl);
     if (control != null) {
       control!.blockChanges?.removeListener(_guardChanged);
-      video.rect.removeListener(_syncControl);
       control!._switch = null;
     }
     if (viewport?.onCompare == _compare) {
@@ -445,23 +423,24 @@ class _Session {
 
   void _textureReady(VideoSize output) {
     if (!_textureWait.isRunning) return;
-    _textureWait.stop();
+    _stopTextureWait();
     logger.info('${_textureReport(output)} state=ready');
   }
 
   void _syncControl() {
     final plan = _active;
-    if (_stopped || !_enabled || control == null || plan == null) return;
+    if (_stopped || !_enabled || plan == null) return;
     final output = plan.output;
     final rect = video.rect.value;
     if (output == null) {
-      control!._show(Anime4KState.restore);
+      control?._show(Anime4KState.restore);
     } else if (rect?.width == output.width && rect?.height == output.height) {
       // A quick comparison can finish before the next periodic check.
       _textureReady(output);
-      control!._show(Anime4KState.upscale, null, output);
+      control?._show(Anime4KState.upscale, null, output);
     } else {
-      control!._show(Anime4KState.waiting);
+      if (!_textureWait.isRunning) _startTextureWait();
+      control?._show(Anime4KState.waiting);
     }
   }
 
@@ -678,6 +657,7 @@ class _Session {
     // while the preceding Windows texture is retiring.
     if ((params.dw ?? 0) <= 0 || (params.dh ?? 0) <= 0) {
       control?._show(Anime4KState.preparing);
+      _stopTextureWait();
       _sampledInput = null;
       _analyzedInput = null;
       _playback.reset();
@@ -707,6 +687,12 @@ class _Session {
       return;
     }
     if (viewport?.ready == false) return;
+    // An accelerated decoder can still feed a software renderer after
+    // ANGLE or EGL initialization failed. No shaders on an unverified output.
+    final renderer = readOutput(video);
+    if (renderer == null) {
+      return _disable('GPU renderer unavailable', Anime4KNotice.noGpu);
+    }
     final decoder = await _read('hwdec-current');
     if (_stale(params)) return;
     if (decoder.isEmpty || decoder == 'no' || decoder == 'none') {
@@ -782,6 +768,9 @@ class _Session {
     _syncControl();
     if (!check) return;
 
+    if (_playback.framesStalled(native.state, renderer)) {
+      return _disable('video frames stalled', Anime4KNotice.performance);
+    }
     if (native.state.playing &&
         !native.state.buffering &&
         !await _filters.producingFrames(plan)) {
@@ -793,21 +782,15 @@ class _Session {
       if (!matches) {
         // A surface may also be replaced after an earlier successful check.
         if (!_textureWait.isRunning) _startTextureWait();
-        if (_textureWait.elapsed < textureTimeout) {
-          logger.info('${_textureReport(output)} state=waiting');
-          return;
-        }
-        if (rect == null || rect.width <= 1 || rect.height <= 1 ||
-            !resizeDeferred(video)) {
+        if (_textureWait.elapsed >= textureTimeout) {
           logger.warning('${_textureReport(output)} state=timeout');
           return _disable('requested texture unavailable');
         }
-        // The old texture is still published. Do not claim the requested
-        // resolution or stop monitoring stalls while native retries.
-        if (!_reportedDeferral) {
-          _reportedDeferral = true;
-          logger.info('${_textureReport(output)} state=deferred');
-        }
+        // A DXGI budget refusal can keep a smaller output alive, but it
+        // must never renew the deadline or hide a frozen video stream.
+        final state = renderer.budgetLimited ? 'deferred' : 'waiting';
+        logger.info('${_textureReport(output)} state=$state');
+        return;
       } else {
         _textureReady(output);
       }
@@ -890,11 +873,22 @@ class _Session {
     if (!_stopped) _notify(Anime4KNotice.reduced);
   }
 
+  void _stopTextureWait() {
+    _textureDeadline?.cancel();
+    _textureDeadline = null;
+    _textureWait.stop();
+  }
+
   void _startTextureWait() {
-    _reportedDeferral = false;
+    _stopTextureWait();
     _textureWait
       ..reset()
       ..start();
+    // A periodic sample can miss the deadline, especially on a paused
+    // stream. Queue this check on the same chain as size and source changes.
+    _textureDeadline = Timer(textureTimeout, () {
+      if (!_stopped && _textureWait.isRunning) unawaited(_schedule(check: true));
+    });
   }
 
   Future<void> _apply(Anime4KPlan plan, VideoParams params) async {
@@ -973,7 +967,7 @@ class _Session {
     _playback.reset();
     _inferenceClock.reset();
     if (output != surface?.output || plan.input != surface?.input) {
-      _textureWait.stop();
+      _stopTextureWait();
       if (output != null) {
         // media_kit_video caches our explicit size even when a source
         // change sends the plugin new dimensions. Invalidate on collision.
@@ -1026,7 +1020,7 @@ class _Session {
     final previous = _active ?? _comparisonSurface;
     _comparisonSurface = null;
     _active = null;
-    _textureWait.stop();
+    _stopTextureWait();
     _missingPasses = 0;
     _reconcile = false;
     _sampledInput = null;
@@ -1103,11 +1097,41 @@ class _Session {
 class _PlaybackMonitor {
   static const drops = 'sustained frame drops';
   static const budget = 'render budget exceeded';
+  VideoOutputStatus? _lastOutput;
+  Duration? _framePosition;
+  int _frozenFrames = 0;
   int? _previous;
   Duration? _position;
   int _drops = 0, _stalls = 0, _drift = 0, _overBudget = 0;
 
+  bool framesStalled(PlayerState state, VideoOutputStatus output) {
+    final lifecycle = SchedulerBinding.instance.lifecycleState;
+    if (!state.playing || state.buffering || state.completed ||
+        state.rate <= 0 || state.position <= Duration.zero ||
+        lifecycle == AppLifecycleState.hidden || lifecycle == AppLifecycleState.paused) {
+      _lastOutput = null;
+      _framePosition = null;
+      _frozenFrames = 0;
+      return false;
+    }
+    final previous = _lastOutput;
+    final last = _framePosition;
+    _lastOutput = output;
+    _framePosition = state.position;
+    final elapsed = last == null ? 0 : (state.position - last).inMilliseconds;
+    // Require two normal playback intervals. Redraws, seeks, a new texture
+    // and checks already queued behind a slow operation do not qualify.
+    final frozen = previous?.id == output.id &&
+        previous?.delivered == output.delivered &&
+        elapsed >= 1000 * state.rate && elapsed <= 3000 * state.rate;
+    _frozenFrames = frozen ? _frozenFrames + 1 : 0;
+    return _frozenFrames >= 2;
+  }
+
   void reset() {
+    _lastOutput = null;
+    _framePosition = null;
+    _frozenFrames = 0;
     _previous = null;
     _position = null;
     _drops = _stalls = _drift = _overBudget = 0;

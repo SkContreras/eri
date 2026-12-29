@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:jiruhub/data/services/episode_progress.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
@@ -9,6 +10,29 @@ import 'package:jiruhub/store/dialogs.dart';
 import 'package:jiruhub/store/library.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+
+/// Store uses its own plugin and a stock runner. Ask that plugin for the
+/// adapter Flutter selected, without probing a second device on another GPU.
+Future<({bool hardware, String? hwdec})> storeRenderConfiguration({
+  required bool isWindows,
+  required bool isLinux,
+}) async {
+  bool? hardware;
+  if (isWindows) {
+    const channel = MethodChannel('com.alexmercerind/media_kit_video');
+    try {
+      hardware = await channel.invokeMethod<bool>('Sameeri.HasHardwareAdapter');
+    } on MissingPluginException {
+      hardware = false;
+    } on PlatformException {
+      hardware = false;
+    }
+  }
+  return EpisodeRenderMode.auto.desktopConfiguration(
+    isLinux: isLinux,
+    windowsHasHardware: hardware,
+  );
+}
 
 const localConfiguration = PlayerConfiguration(
   title: 'Eri',
@@ -83,9 +107,11 @@ class _LocalPlayerState extends State<LocalPlayer> {
         if (!_interrupted.isCompleted) _interrupted.complete();
         if (mounted) setState(() => _failed = true);
       });
-      final render = EpisodeRenderMode.auto.desktopConfiguration(
+      final render = await storeRenderConfiguration(
+        isWindows: Platform.isWindows,
         isLinux: Platform.isLinux,
       );
+      if (_closing || _failed) return;
       final video = _video = VideoController(
         player,
         configuration: VideoControllerConfiguration(

@@ -48,6 +48,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
+import 'package:jiruhub/services/media/windows_texture_probe.dart';
 import 'package:jiruhub/services/app_resources.dart';
 import 'package:jiruhub/services/windows_memory.dart';
 
@@ -165,6 +166,7 @@ void main(List<String> args) async {
     stderr.writeln('サメeri: initializing network');
     await MiruRequest.ensureInitialized();
     stderr.writeln('サメeri: initializing media');
+    if (Platform.isWindows) installWindowsTextureProbe();
     MediaKit.ensureInitialized();
 
     if (Platform.isWindows) {

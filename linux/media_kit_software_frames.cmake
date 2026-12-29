@@ -17,6 +17,7 @@ function(sameeri_patch_media_kit_linux)
   set(patches
     "${CMAKE_CURRENT_SOURCE_DIR}/media_kit_software_frames.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/media_kit_isolated_egl.patch"
+    "${CMAKE_CURRENT_SOURCE_DIR}/media_kit_output_status.patch"
   )
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${patches})
 
@@ -37,7 +38,7 @@ function(sameeri_patch_media_kit_linux)
     execute_process(
       COMMAND "${CMAKE_COMMAND}" -E env --unset=GIT_DIR --unset=GIT_WORK_TREE
         "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_BINARY_DIR}"
-        "${GIT_EXECUTABLE}" apply --no-index "${patch}"
+        "${GIT_EXECUTABLE}" apply --whitespace=fix --no-index "${patch}"
       WORKING_DIRECTORY "${overlay}"
       RESULT_VARIABLE patch_result
       ERROR_VARIABLE patch_error
@@ -50,12 +51,14 @@ function(sameeri_patch_media_kit_linux)
   list(REMOVE_ITEM plugin_sources "texture_gl.cc" "texture_sw.cc" "video_output.cc")
   set_property(TARGET media_kit_video_plugin PROPERTY SOURCES "${plugin_sources}")
   target_sources(media_kit_video_plugin PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../desktop/video_output_status.cc"
     "${overlay}/isolated_egl.cc"
     "${overlay}/texture_gl.cc"
     "${overlay}/texture_sw.cc"
     "${overlay}/video_output.cc"
   )
-  target_include_directories(media_kit_video_plugin PRIVATE "${plugin_dir}")
+  target_include_directories(media_kit_video_plugin PRIVATE
+    "${plugin_dir}" "${CMAKE_CURRENT_SOURCE_DIR}/../desktop")
 endfunction()
 
 sameeri_patch_media_kit_linux()

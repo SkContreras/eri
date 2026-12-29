@@ -9,6 +9,7 @@ import zipfile
 
 import local_msix as desktop
 import package
+import stage_store
 
 
 class DesktopPackageTest(unittest.TestCase):
@@ -28,6 +29,22 @@ class DesktopPackageTest(unittest.TestCase):
                 b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' + size.to_bytes(4, 'big') * 2)
         self.body['data/app.so'] = b'jiruhub-store'
         self.body['sameeri.exe'] = b'MZ' + bytes(58) + b'\x40\x00\x00\x00PE\x00\x00\x64\x86'
+
+    def test_store_stages_the_same_native_renderer_and_only_generic_rules(self):
+        destination = self.root / 'generic'
+        stage_store.stage(destination)
+        for path in ('desktop/video_output_status.cc', 'desktop/video_output_status.h',
+                     'windows/media_kit_video.patch', 'windows/media_kit_memory.patch',
+                     'windows/video_texture_transition.h', 'windows/video_texture_marker.h',
+                     'windows/sameeri_video_memory.h', 'windows/sameeri_software_upload.h',
+                     'lib/services/media/windows_texture_probe.dart',
+                     'lib/services/media/video_output_status.dart'):
+            self.assertEqual((destination / path).read_bytes(),
+                             (stage_store.ROOT / path).read_bytes(), path)
+        self.assertEqual((destination / 'desktop/episode_web_policy.h').read_bytes(),
+                         (stage_store.ROOT / 'store/episode_web_policy.h').read_bytes())
+        self.assertFalse((destination / 'third_party/media_kit_video_windows').exists())
+        self.assertFalse((destination / 'assets/desktop').exists())
 
     def write(self):
         with zipfile.ZipFile(self.zip, 'w') as bundle:

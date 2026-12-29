@@ -1,0 +1,239 @@
+diff --git a/texture_gl.cc b/texture_gl.cc
+index bbc31ce..4cb9795 100644
+--- a/texture_gl.cc
++++ b/texture_gl.cc
+@@ -7,6 +7,7 @@
+ // LICENSE file.
+
+ #include "include/media_kit_video/texture_gl.h"
++#include "video_output_status.h"
+ #include "include/media_kit_video/isolated_egl.h"
+
+ #include <epoxy/gl.h>
+@@ -187,8 +188,8 @@ gboolean texture_gl_populate_texture(FlTextureGL* texture,
+
+   if (required_width > 0 && required_height > 0) {
+     gboolean first_frame = self->name == 0 || self->fbo == 0 || self->mpv_texture == 0;
+-    gboolean resize = self->current_width != required_width ||
+-                      self->current_height != required_height;
++    gboolean resize = self->current_width != static_cast<guint32>(required_width) ||
++                      self->current_height != static_cast<guint32>(required_height);
+
+     if (first_frame || resize) {
+       // Save Flutter's current EGL context
+@@ -201,7 +202,9 @@ gboolean texture_gl_populate_texture(FlTextureGL* texture,
+       EGLContext egl_context = video_output_get_egl_context(video_output);
+
+       // Switch to mpv's isolated context to create/resize mpv's texture and FBO
+-      eglMakeCurrent(egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, egl_context);
++      if (!eglMakeCurrent(egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, egl_context)) {
++        return FALSE;
++      }
+
+       // Free previous resources in mpv's context
+       if (!first_frame) {
+@@ -245,7 +248,10 @@ gboolean texture_gl_populate_texture(FlTextureGL* texture,
+       glFlush();
+
+       // Switch back to Flutter's context to create/update Flutter's texture
+-      eglMakeCurrent(flutter_display, flutter_draw, flutter_read, flutter_context);
++      if (!eglMakeCurrent(flutter_display, flutter_draw, flutter_read, flutter_context) ||
++          self->egl_image == EGL_NO_IMAGE_KHR) {
++        return FALSE;
++      }
+
+       // Free previous Flutter texture (the 1x1 one made before the first
+       // frame too)
+@@ -284,7 +290,9 @@ gboolean texture_gl_populate_texture(FlTextureGL* texture,
+     mpv_render_context* render_context = video_output_get_render_context(video_output);
+
+     // Switch to mpv's isolated context for rendering
+-    eglMakeCurrent(egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, egl_context);
++    if (!eglMakeCurrent(egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, egl_context)) {
++      return FALSE;
++    }
+
+     // Bind mpv's FBO
+     glBindFramebuffer(GL_FRAMEBUFFER, self->fbo);
+@@ -297,7 +305,7 @@ gboolean texture_gl_populate_texture(FlTextureGL* texture,
+         {MPV_RENDER_PARAM_FLIP_Y, &flip_y},
+         {MPV_RENDER_PARAM_INVALID, NULL},
+     };
+-    mpv_render_context_render(render_context, params);
++    const auto rendered = mpv_render_context_render(render_context, params);
+
+     // Unbind FBO
+     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+@@ -306,7 +314,12 @@ gboolean texture_gl_populate_texture(FlTextureGL* texture,
+     glFlush();
+
+     // Restore Flutter's context
+-    eglMakeCurrent(flutter_display, flutter_draw, flutter_read, flutter_context);
++    if (!eglMakeCurrent(flutter_display, flutter_draw, flutter_read, flutter_context) ||
++        rendered < 0 || !self->name) {
++      return FALSE;
++    }
++    const auto output = sameeri::FindOutput(video_output_get_texture_id(video_output));
++    if (output) ++output->delivered;
+   }
+
+   *target = GL_TEXTURE_2D;
+diff --git a/video_output.cc b/video_output.cc
+index a4a6bf8..bafaa6f 100644
+--- a/video_output.cc
++++ b/video_output.cc
+@@ -7,6 +7,7 @@
+ // LICENSE file.
+
+ #include "include/media_kit_video/video_output.h"
++#include "video_output_status.h"
+ #include "include/media_kit_video/isolated_egl.h"
+ #include "include/media_kit_video/texture_gl.h"
+ #include "include/media_kit_video/texture_sw.h"
+@@ -24,7 +25,7 @@ struct _VideoOutput {
+   EGLContext egl_context; /* Isolated EGL context (non-shared). */
+   EGLSurface egl_surface; /* Place holder surface for activating egl context */
+   TextureSW* texture_sw;
+-  GMutex mutex; /* Only used in S/W rendering. */
++  gint software_pending;
+   mpv_handle* handle;
+   mpv_render_context* render_context;
+   gint64 width;
+@@ -40,7 +41,10 @@ G_DEFINE_TYPE(VideoOutput, video_output, G_TYPE_OBJECT)
+
+ static void video_output_dispose(GObject* object) {
+   VideoOutput* self = VIDEO_OUTPUT(object);
+-  self->destroyed = TRUE;
++  g_atomic_int_set(&self->destroyed, TRUE);
++  if (self->texture_gl || self->texture_sw) {
++    sameeri::ForgetOutput(video_output_get_texture_id(self));
++  }
+
+   // Make sure that no more callbacks are invoked from mpv.
+   if (self->render_context) {
+@@ -92,7 +96,6 @@ static void video_output_dispose(GObject* object) {
+     g_clear_object(&self->texture_sw);
+   }
+
+-  g_mutex_clear(&self->mutex);
+   G_OBJECT_CLASS(video_output_parent_class)->dispose(object);
+ }
+
+@@ -115,7 +118,7 @@ static void video_output_init(VideoOutput* self) {
+   self->texture_update_callback_context = NULL;
+   self->texture_registrar = NULL;
+   self->destroyed = FALSE;
+-  g_mutex_init(&self->mutex);
++  self->software_pending = 0;
+ }
+
+ // Since Flutter 3.38 the engine's EGL context is current on the raster thread
+@@ -130,6 +133,47 @@ static void video_output_init(VideoOutput* self) {
+ // while the isolated context is current, and is never taken for Flutter's
+ // (isolated_egl.cc).
+
++#ifdef MPV_RENDER_API_TYPE_SW
++// mpv can signal hundreds of updates while GTK is busy. One idle task
++// renders the newest frame. Any update during rendering schedules the next
++// task. A weak reference cannot keep the player alive during shutdown.
++static void queue_software_frame(void* data) {
++  auto* output = static_cast<VideoOutput*>(data);
++  if (g_atomic_int_get(&output->destroyed) ||
++      !g_atomic_int_compare_and_exchange(&output->software_pending, 0, 1)) {
++    return;
++  }
++  auto* weak = g_new0(GWeakRef, 1);
++  g_weak_ref_init(weak, output);
++  gdk_threads_add_idle_full(
++      G_PRIORITY_DEFAULT_IDLE,
++      [](gpointer data) -> gboolean {
++        g_autoptr(VideoOutput) self = static_cast<VideoOutput*>(
++            g_weak_ref_get(static_cast<GWeakRef*>(data)));
++        if (!self || g_atomic_int_get(&self->destroyed)) return G_SOURCE_REMOVE;
++        g_atomic_int_set(&self->software_pending, 0);
++        const gint64 width = video_output_get_width(self);
++        const gint64 height = video_output_get_height(self);
++        gboolean changed = FALSE;
++        if (texture_sw_render(self->texture_sw, self->render_context,
++                              width, height, &changed)) {
++          if (changed && self->texture_update_callback) {
++            self->texture_update_callback(video_output_get_texture_id(self),
++                                          width, height,
++                                          self->texture_update_callback_context);
++          }
++          fl_texture_registrar_mark_texture_frame_available(
++              self->texture_registrar, FL_TEXTURE(self->texture_sw));
++        }
++        return G_SOURCE_REMOVE;
++      },
++      weak, [](gpointer data) {
++        g_weak_ref_clear(static_cast<GWeakRef*>(data));
++        g_free(data);
++      });
++}
++#endif
++
+ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
+                               FlView* view,
+                               gint64 handle,
+@@ -252,7 +296,7 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
+                     self->render_context,
+                     [](void* data) {
+                       VideoOutput* self = (VideoOutput*)data;
+-                      if (self->destroyed) {
++                      if (g_atomic_int_get(&self->destroyed)) {
+                         return;
+                       }
+                       fl_texture_registrar_mark_texture_frame_available(
+@@ -260,6 +304,11 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
+                     },
+                     self);
+                 hardware_acceleration_supported = TRUE;
++                // Creating an EGL context is possible with Mesa on the CPU.
++                sameeri::RegisterOutput(
++                    video_output_get_texture_id(self),
++                    std::make_shared<sameeri::VideoOutputStatus>(
++                        sameeri::IsHardwareRenderer(renderer)));
+                 // The path, the windowing system and the OpenGL renderer
+                 // (llvmpipe is Mesa's software renderer)
+                 g_print(
+@@ -316,35 +365,11 @@ VideoOutput* video_output_new(FlTextureRegistrar* texture_registrar,
+       };
+       if (mpv_render_context_create(&self->render_context, self->handle,
+                                     params) == 0) {
++        sameeri::RegisterOutput(
++            video_output_get_texture_id(self),
++            std::make_shared<sameeri::VideoOutputStatus>(false));
+         mpv_render_context_set_update_callback(
+-            self->render_context,
+-            [](void* data) {
+-              gdk_threads_add_idle(
+-                  [](gpointer data) -> gboolean {
+-                    VideoOutput* self = (VideoOutput*)data;
+-                    if (self->destroyed) {
+-                      return FALSE;
+-                    }
+-                    g_mutex_lock(&self->mutex);
+-                    gint64 width = video_output_get_width(self);
+-                    gint64 height = video_output_get_height(self);
+-                    gboolean dimensions_changed = FALSE;
+-                    if (texture_sw_render(self->texture_sw, self->render_context,
+-                                          width, height, &dimensions_changed)) {
+-                      if (dimensions_changed && self->texture_update_callback) {
+-                        self->texture_update_callback(
+-                            video_output_get_texture_id(self), width, height,
+-                            self->texture_update_callback_context);
+-                      }
+-                      fl_texture_registrar_mark_texture_frame_available(
+-                          self->texture_registrar, FL_TEXTURE(self->texture_sw));
+-                    }
+-                    g_mutex_unlock(&self->mutex);
+-                    return FALSE;
+-                  },
+-                  data);
+-            },
+-            self);
++            self->render_context, queue_software_frame, self);
+       }
+     }
+   }

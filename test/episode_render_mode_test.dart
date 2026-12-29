@@ -9,7 +9,10 @@ void main() {
     for (final value in [null, '', 'unknown', 1, 'auto']) {
       final mode = resolveEpisodeRenderMode(saved: value);
       expect(mode, EpisodeRenderMode.auto);
-      expect(mode.desktopConfiguration(isLinux: true), copyBack);
+      expect(
+        mode.desktopConfiguration(isLinux: true, windowsHasHardware: null),
+        copyBack,
+      );
       expect(
         mode.desktopConfiguration(isLinux: false, windowsHasHardware: true),
         copyBack,
@@ -18,17 +21,23 @@ void main() {
         mode.desktopConfiguration(isLinux: false, windowsHasHardware: false),
         cpu,
       );
-      expect(mode.desktopConfiguration(isLinux: false), cpu);
+      expect(
+        mode.desktopConfiguration(isLinux: false, windowsHasHardware: null),
+        cpu,
+      );
     }
   });
 
   test('explicit hardware preserves the Windows platform decoder', () {
     final mode = resolveEpisodeRenderMode(saved: 'hardware');
-    expect(mode.desktopConfiguration(isLinux: true), copyBack);
-    expect(mode.desktopConfiguration(isLinux: false), (
-      hardware: true,
-      hwdec: null,
-    ));
+    expect(
+      mode.desktopConfiguration(isLinux: true, windowsHasHardware: null),
+      copyBack,
+    );
+    expect(
+      mode.desktopConfiguration(isLinux: false, windowsHasHardware: null),
+      (hardware: true, hwdec: null),
+    );
   });
 
   test('software disables both GPU paths even with Linux acceleration on', () {
@@ -43,8 +52,14 @@ void main() {
         environment: const {'SAMEERI_EPISODE_SOFTWARE_RENDER': '1'},
       ),
     ]) {
-      expect(mode.desktopConfiguration(isLinux: true), cpu);
-      expect(mode.desktopConfiguration(isLinux: false), cpu);
+      expect(
+        mode.desktopConfiguration(isLinux: true, windowsHasHardware: null),
+        cpu,
+      );
+      expect(
+        mode.desktopConfiguration(isLinux: false, windowsHasHardware: null),
+        cpu,
+      );
     }
   });
 

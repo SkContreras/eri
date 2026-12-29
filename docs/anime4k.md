@@ -78,9 +78,11 @@ Cada dos segundos se comprueba el reloj, el desfase de audio y los cuadros desca
 
 Tras dos intervalos seguidos por encima del presupuesto o con cuatro o más cuadros perdidos por intervalo, el reproductor reduce el perfil. Puede pasar de Ultra a Alta calidad, Equilibrado, Ligero y finalmente vídeo original. Los recortes por sobrecarga duran hasta cerrar el reproductor para evitar cambios repetitivos. Las pausas, las esperas de carga y los saltos grandes interrumpen el conteo.
 
-La pérdida de aceleración, una textura rechazada, dos intervalos con el reloj detenido o un desfase sostenido de al menos 0,5 segundos devuelven la reproducción al vídeo original. Un aviso informa del cambio. La preferencia guardada se conserva.
+Para activar Anime4K se comprueban el decodificador de mpv (`hwdec-current`) y el [renderizador de la textura actual](windows-video-memory.md#estado-de-la-salida). Una salida por CPU, un identificador desconocido o la pérdida de aceleración dejan el vídeo original. El guardado de la preferencia se mantiene independiente de esta decisión.
 
-El margen para recibir la textura es de ocho segundos desde que termina `setSize`. Cada cambio de tamaño inicia su propio cronómetro. Si la primera comprobación a partir de ese plazo todavía detecta un tamaño distinto o ausente, Eri vuelve al vídeo original sin reintentar el cambio automáticamente. Con el registro habilitado, las líneas `[Anime4K] texture` indican el tamaño solicitado (`expected`), el observado en `video.rect` (`actual` o `null`), los milisegundos transcurridos y el estado (`waiting`, `ready` o `timeout`). El tiempo corresponde a la observación, que puede ser posterior a la llegada del cuadro.
+Dos intervalos normales seguidos con el audio avanzando y sin nuevas entregas de vídeo también desactivan el filtro. Una pausa, el almacenamiento en búfer, un salto, una ventana oculta o un cambio de textura interrumpen ese recuento. Se mantienen las comprobaciones del reloj detenido y del desfase sostenido de al menos 0,5 segundos.
+
+Cada cambio de tamaño inicia un plazo de ocho segundos desde que termina `setSize`. Un temporizador independiente de los sondeos solicita la comprobación al vencer el plazo. Si el tamaño sigue ausente o es distinto, Eri restaura el original y cancela las comprobaciones. La falta de presupuesto de DXGI permite seguir mostrando el tamaño anterior durante la espera y nunca renueva el plazo. Las entradas `[Anime4K] texture` registran el tamaño solicitado (`expected`), el observado (`actual`), el tiempo y el estado (`waiting`, `deferred`, `ready` o `timeout`).
 
 ## Verificación
 

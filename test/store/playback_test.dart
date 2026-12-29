@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/store/library.dart';
 import 'package:jiruhub/store/media_files.dart';
@@ -8,6 +9,39 @@ import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('Store asks its own engine before requesting Windows D3D11', () async {
+    const channel = MethodChannel('com.alexmercerind/media_kit_video');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    var probes = 0;
+    Future<({bool hardware, String? hwdec})> windows() =>
+        storeRenderConfiguration(isWindows: true, isLinux: false);
+    const software = (hardware: false, hwdec: 'no');
+    const gpu = (hardware: true, hwdec: 'auto-copy');
+    for (final available in [true, false, null]) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'Sameeri.HasHardwareAdapter');
+        probes++;
+        return available;
+      });
+      expect(await windows(), available == true ? gpu : software);
+    }
+    expect(
+      await storeRenderConfiguration(isWindows: false, isLinux: true),
+      gpu,
+    );
+    expect(probes, 3);
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) async => throw PlatformException(code: 'DXGI'),
+    );
+    expect(await windows(), software);
+    messenger.setMockMethodCallHandler(channel, null);
+    expect(await windows(), software);
+  });
+
   test('Un intento fallido de audio no descarta un vídeo válido', () {
     expect(localFileFailure('Failed to open audio device'), isFalse);
     expect(
