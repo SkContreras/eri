@@ -23,7 +23,7 @@ abstract final class DiscoverArtworkColors {
 
   /// Quantize the small RGBA sample, weighting frequent saturated colors.
   /// Dark/white/transparent pixels never create a neon tint by themselves.
-  static DiscoverLight? fromPixels(Uint8List bytes, {int minPixels = 1}) {
+  static DiscoverLight? fromPixels(Uint8List bytes, {int minPixels = 1, bool featured = false}) {
     var accepted = 0;
     final bins = <int, ({double weight, double r, double g, double b})>{};
     for (var i = 0; i + 3 < bytes.length; i += 4) {
@@ -31,9 +31,19 @@ abstract final class DiscoverArtworkColors {
       final r = bytes[i], g = bytes[i+1], b = bytes[i+2];
       final hsl = HSLColor.fromColor(Color.fromARGB(255, r, g, b));
       if (hsl.saturation < .22 || hsl.lightness < .12 || hsl.lightness > .88) continue;
-      final key = (r >> 5) * 64 + (g >> 5) * 8 + (b >> 5);
+      // Group shadows and highlights of the same paint on the banner.
+      // Chroma keeps a broad off-white wall from outweighing the artwork.
+      final int key;
+      final double weight;
+      if (featured) {
+        weight = (1 - (2 * hsl.lightness - 1).abs()) * hsl.saturation;
+        if (weight < .08) continue;
+        key = (hsl.hue / 22.5).round() % 16;
+      } else {
+        weight = .35 + hsl.saturation;
+        key = (r >> 5) * 64 + (g >> 5) * 8 + (b >> 5);
+      }
       accepted++;
-      final weight = .35 + hsl.saturation;
       final old = bins[key];
       bins[key] = (weight: (old?.weight ?? 0.0) + weight,
         r: (old?.r ?? 0.0) + r * weight, g: (old?.g ?? 0.0) + g * weight,
@@ -58,15 +68,27 @@ abstract final class DiscoverArtworkColors {
         break;
       }
     }
-    secondary ??= main.withHue((main.hue + 140) % 360);
+    // A single-color banner should not introduce an unrelated hue in
+    // the title, highlights and shell.
+    secondary ??= featured ? main.withLightness(.69) : main.withHue((main.hue + 140) % 360);
     return (accent: _accent(main), alternate: _accent(secondary));
   }
 
-  static Future<DiscoverLight?> extract(ui.Image image, {bool Function()? cancelled}) async {
+  /// The home banner is right-aligned and vertically centered. Many original
+  /// banners are over twice as wide as the part the user can actually see.
+  static Rect bannerRegion(int width, int height, double aspect) {
+    final w = width.toDouble(), h = height.toDouble();
+    if (!aspect.isFinite || aspect <= 0) return Rect.fromLTWH(0, 0, w, h);
+    if (w > h * aspect) return Rect.fromLTWH(w - h * aspect, 0, h * aspect, h);
+    return Rect.fromLTWH(0, (h - w / aspect) / 2, w, w / aspect);
+  }
+
+  static Future<DiscoverLight?> extract(ui.Image image, {bool Function()? cancelled, double? bannerAspect}) async {
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     canvas.drawImageRect(image,
-      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      bannerAspect == null ? Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble())
+          : bannerRegion(image.width, image.height, bannerAspect),
       const Rect.fromLTWH(0, 0, 32, 48),
       Paint()..filterQuality = FilterQuality.low);
     final picture = recorder.endRecording();
@@ -76,7 +98,9 @@ abstract final class DiscoverArtworkColors {
       // Picture creation may finish after the policy or selection changes.
       if (cancelled?.call() ?? false) return null;
       final data = await sample.toByteData(format: ui.ImageByteFormat.rawRgba);
-      return data == null ? null : fromPixels(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      return data == null ? null : fromPixels(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        featured: bannerAspect != null, minPixels: bannerAspect == null ? 1 : 12);
     } finally {
       sample?.dispose();
       picture.dispose();
@@ -147,6 +171,13 @@ class DiscoverPaletteCache {
     final hit = _colors.remove(key);
     _colors[key] = hit;
     return hit;
+  }
+
+  void remember(String key, DiscoverLight light) {
+    if (_closed || capacity == 0) return;
+    _colors.remove(key);
+    _colors[key] = light;
+    while (_colors.length > capacity) { _colors.remove(_colors.keys.first); }
   }
 
   Future<DiscoverLight?> request(String key, ui.Image image) {

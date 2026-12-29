@@ -68,6 +68,7 @@ dependencies:
   path_drawing: ^1.0.1
   cryptography: 2.9.0
   extended_image: ^8.2.0
+  image: ^4.8.0
   image_gallery_saver: ^2.0.3
   flutter_socks_proxy: ^0.0.3
   logging: ^1.2.0

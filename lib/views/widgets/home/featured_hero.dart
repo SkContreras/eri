@@ -533,7 +533,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
 
   String? _previewUnavailable(Featured item) {
     if (VanguardGuard.shared.protected) {
-      return 'Avances integrados pausados por compatibilidad con Vanguard.';
+      return VanguardGuard.shared.state == VanguardState.unknown
+          ? 'Avances en pausa. No se pudo consultar el estado de Vanguard.'
+          : 'Avances en pausa. Se detectó el servicio o el controlador de Vanguard.';
     }
     if (!widget.profile.autoplay) return 'El perfil de rendimiento desactiva los avances.';
     if (PlaybackIsolation.shared.episodeReserved) return 'Hay otra reproducción activa.';
@@ -625,7 +627,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   Widget build(BuildContext context) {
     final it = widget.item;
     return KeyedSubtree(key: _heroBounds, child: Obx(() {
-      final c = _pc.palette.value;
+      final c = _pc.current;
       return LayoutBuilder(builder: (context, constraints) {
         final compact = constraints.maxWidth < 650;
         final scale = (MediaQuery.textScalerOf(context).scale(16) / 16).clamp(1.0, 3.0).toDouble();
@@ -716,13 +718,15 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     final image = current == null ? const SizedBox.expand() : HeroArtwork(
       key: ValueKey(identity), gapless: true,
       provider: _provider(current.source),
-      onDecoded: !_visible || VanguardGuard.shared.protected ||
-          widget.profile == HomePerformanceProfile.economy ? null : (frame) {
+      onDecoded: !_visible ? null : (frame) {
         if (!mounted || !_visible || identity != widget.item.identity ||
             imageIndex != _imageIndex || imageIndex >= _images.length ||
             _images[imageIndex].source != current.source) return;
         _updatePalette();
-        unawaited(_pc.sampleFeatured(identity, _imageKey(current.source), frame));
+        final cacheOnly = VanguardGuard.shared.protected ||
+            widget.profile == HomePerformanceProfile.economy;
+        unawaited(_pc.sampleFeatured(identity, _imageKey(current.source),
+            cacheOnly ? null : frame, aspect: _visibilityLayoutSize?.aspectRatio ?? 2));
       },
       alignment: current.poster ? Alignment.center : Alignment.centerRight,
       onFailure: () {
