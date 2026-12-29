@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
+import 'package:jiruhub/theme/sameeri_palette.dart';
 import 'package:jiruhub/utils/i18n.dart';
+import 'package:jiruhub/views/widgets/sameeri_overlay_theme.dart';
 
 class AnimeThemesLoginDialog extends StatefulWidget {
-  const AnimeThemesLoginDialog({super.key, required this.sync});
+  const AnimeThemesLoginDialog({super.key, required this.sync, this.artwork});
 
   final AnimeThemesSync sync;
+  final SameeriPalette? artwork;
 
   @override
   State<AnimeThemesLoginDialog> createState() => _AnimeThemesLoginDialogState();
@@ -26,7 +29,9 @@ class _AnimeThemesLoginDialogState extends State<AnimeThemesLoginDialog> {
       _failed = false;
     });
     try {
-      await widget.sync.connect(_email.text, _password.text);
+      final connection = widget.sync.connect(_email.text, _password.text);
+      _password.clear();
+      await connection;
       if (mounted && widget.sync.account != null) Navigator.pop(context);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
@@ -46,7 +51,12 @@ class _AnimeThemesLoginDialogState extends State<AnimeThemesLoginDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
+  Widget build(BuildContext context) => SameeriOverlayTheme(
+    artwork: widget.artwork,
+    child: Builder(builder: _form),
+  );
+
+  Widget _form(BuildContext context) => PopScope(
     canPop: !_connecting,
     child: AlertDialog(
       title: Text('music.connect'.i18n),
@@ -58,6 +68,37 @@ class _AnimeThemesLoginDialogState extends State<AnimeThemesLoginDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('music.connect-description'.i18n),
+              const SizedBox(height: 12),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.primary.withValues(alpha: .07),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.lock_outline_rounded,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'music.connect-privacy'.i18n,
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodySmall?.copyWith(height: 1.4),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               const SizedBox(height: 16),
               TextField(
                 controller: _email,

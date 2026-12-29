@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
+import 'package:jiruhub/views/widgets/sameeri_overlay_theme.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// Accept a Discord DM or a message copied from that DM. Rebuild the
@@ -48,7 +49,9 @@ Future<String?> shareViaDiscord(
 
   final choice = await showDialog<_Choice>(
     context: context,
-    builder: (_) => _DiscordDialog(es: es, animeTitle: animeTitle),
+    builder: (_) => SameeriOverlayTheme(
+      child: _DiscordDialog(es: es, animeTitle: animeTitle),
+    ),
   );
   if (!context.mounted || choice == null) return null;
   final expired = t(

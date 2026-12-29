@@ -10,6 +10,27 @@ Abre **Ajustes → Cuentas vinculadas**. Para consultar las fichas básicas bast
 | TMDB mediante Eri | Cuando el servicio está disponible, **Usar Eri** comprueba la conexión y la activa. Eri y TMDB reciben los títulos buscados, los identificadores, el idioma y los filtros. | Desactivar. Los permisos de catálogo e imágenes se mantienen independientes. |
 | TMDB personal | En **Ajustes → Avanzado → Integraciones**, guarda una clave v3 o un token de lectura v4 para conectar directamente con TMDB. | Desactivar antes de cambiar al servicio compartido. |
 
+## Qué permisos recibe Sameeri
+
+| Servicio o función | Cómo se autoriza |
+| --- | --- |
+| Iniciar sesión con Google o Discord | OAuth 2.0 mediante Supabase Auth. Sameeri abre el navegador y usa un código con PKCE para terminar el inicio de sesión. La web también usa PKCE. |
+| Vincular AniList | OAuth 2.0 con respuesta de token. En escritorio hay un retorno local cuando está configurado y una alternativa manual. AniList recibe la contraseña en su propia página. |
+| Favoritos de AnimeThemes | Inicio de sesión directo con correo y contraseña en la API GraphQL de AnimeThemes. La biblioteca local y las búsquedas públicas de música no requieren esta cuenta. |
+| TMDB | Servicio de Eri o una clave v3 o token de lectura v4 personal. No requiere que cedas el acceso a tu cuenta de usuario de TMDB. |
+| SauceNAO y Yandex Visual Search | Claves de API. Yandex también requiere el identificador de carpeta. |
+| Jikan (MyAnimeList), Kitsu, AniSkip, trace.moe e IQDB | Consultas sin vincular tu cuenta. Los servicios de identificación reciben la imagen enviada al buscar. |
+| Spotify y YouTube | Enlaces de búsqueda o reproducción. El reproductor integrado de YouTube también puede conectar con YouTube. Sameeri no solicita tus credenciales para esas funciones. |
+| Salas y Discord | La sala usa una invitación privada. Compartir en Discord abre un chat y deja el envío en tus manos. La presencia de Discord se configura aparte y se comunica con el cliente de escritorio. Iniciar sesión con Discord no concede permiso para enviar mensajes. |
+
+### Cómo funciona la conexión con AnimeThemes
+
+Para sincronizar favoritos, el [cliente de Sameeri](../lib/data/providers/anime_themes_account.dart) envía el correo y la contraseña por HTTPS a `rs.animethemes.moe/graphql`. El formulario limpia el campo de contraseña al enviar. [La sincronización](../lib/data/services/anime_themes_sync.dart) guarda la sesión en el almacenamiento seguro del dispositivo. Si usas una cuenta de Sameeri, el acceso puede sincronizarse mediante Supabase Vault. El servidor puede recuperar ese acceso para restaurarlo en otro equipo. La contraseña de AnimeThemes queda fuera del almacenamiento y la sincronización.
+
+La [implementación GraphQL de AnimeThemes](https://github.com/AnimeThemes/animethemes-server-rust/blob/main/src/graphql/mutations/auth.rs) define el inicio de sesión directo. La [documentación de su API JSON](https://github.com/AnimeThemes/animethemes-api-docs/blob/main/docs/jsonapi/intro/authentication/index.md) describe tokens de API de tipo Bearer. Estas fuentes no documentan un flujo OAuth 2.0 para que clientes externos soliciten permisos de lectura y escritura sobre los favoritos de GraphQL.
+
+[Ver el formulario con la paleta de Música](screenshots/salas/animethemes.png) · [Ver el cambio de paleta de las salas](salas-paleta.md)
+
 ## Guardado automático de la cuenta
 
 1. Entra con la misma cuenta de Google o Discord en cada equipo. La app combina tus favoritos, historial y progreso con la biblioteca de la cuenta. Si otra persona usa el equipo, crea un perfil separado para su cuenta.

@@ -821,7 +821,10 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                       ? null
                       : () => showDialog<void>(
                           context: context,
-                          builder: (_) => AnimeThemesLoginDialog(sync: _sync),
+                          builder: (_) => AnimeThemesLoginDialog(
+                            sync: _sync,
+                            artwork: colors,
+                          ),
                         ),
                   child: Text('music.connect'.i18n),
                 )

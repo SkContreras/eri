@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:jiruhub/controllers/palette_controller.dart';
+import 'package:jiruhub/services/accounts/appearance.dart';
+import 'package:jiruhub/theme/sameeri_palette.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
@@ -57,6 +61,118 @@ class _Holding extends _Hosting {
 }
 
 void main() {
+  testWidgets(
+    'room and nested Discord dialog follow palette and user override',
+    (tester) async {
+      final controller = Get.put(PaletteController());
+      final appearance = Appearance.shared.values;
+      final previous = appearance.value;
+      addTearDown(() {
+        appearance.value = previous;
+        Get.reset();
+      });
+      final blue = SameeriPalette.fromArtwork(
+        Colors.lightBlueAccent,
+        Colors.cyanAccent,
+      );
+      controller.palette.value = blue;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WatchPartyDialog(
+            session: _Hosting(online: true, people: 2, realtimeConnected: true),
+            es: true,
+          ),
+        ),
+      );
+      Color? header() =>
+          tester.widget<Icon>(find.byIcon(Icons.groups_rounded)).color;
+      Color? live() =>
+          tester.widget<Text>(find.text('Tiempo real')).style?.color;
+      expect(header(), blue.accent);
+      expect(live(), blue.accent);
+      final owner = Object();
+      final gold = SameeriPalette.fromArtwork(
+        Colors.amberAccent,
+        Colors.orangeAccent,
+      );
+      controller.showArtwork(owner, gold);
+      await tester.pumpAndSettle();
+      expect(header(), gold.accent);
+      expect(live(), gold.accent);
+      await tester.ensureVisible(find.text('Invitar por Discord'));
+      await tester.tap(find.text('Invitar por Discord'));
+      await tester.pumpAndSettle();
+      Color? discord() => tester
+          .widget<Icon>(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byIcon(Icons.discord),
+            ),
+          )
+          .color;
+      expect(discord(), gold.accent);
+      appearance.value = {
+        ...previous,
+        'palette': 'neutral',
+        'accent': '#96FFB0',
+      };
+      await tester.pumpAndSettle();
+      expect(discord(), const Color(0xff96ffb0));
+      await tester.tap(find.byTooltip('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(header(), const Color(0xff96ffb0));
+      expect(live(), const Color(0xff96ffb0));
+      expect(find.text('2 / 11'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'changing the artwork preserves the join field and recolors focus',
+    (tester) async {
+      final controller = Get.put(PaletteController());
+      addTearDown(() {
+        Get.reset();
+      });
+      final session = PartySession(
+        PartyPlayer(
+          read: () => null,
+          select: (_) => false,
+          play: () async {},
+          pause: () async {},
+          seek: (_) async {},
+          rate: (_) async {},
+        ),
+      );
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WatchPartyDialog(
+            session: session,
+            es: true,
+            startJoining: true,
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'unfinished');
+      final next = SameeriPalette.fromArtwork(
+        Colors.limeAccent,
+        Colors.tealAccent,
+      );
+      controller.palette.value = next;
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      expect(tester.widget<TextField>(field).controller!.text, 'unfinished');
+      final theme = Theme.of(tester.element(field));
+      expect(
+        theme.inputDecorationTheme.focusedBorder?.borderSide.color,
+        next.accent,
+      );
+      expect(theme.colorScheme.primary, next.accent);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'a desktop invitation offers confirmation without displaying or copying a secret',
     (tester) async {
