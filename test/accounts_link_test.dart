@@ -148,9 +148,11 @@ void main() {
     final states = <String>{};
     for (var i = 0; i < 2; i++) {
       Uri? request;
+      Uri? callback;
       final flow = AniListLoopback();
       final token = await flow.authorize((uri) async {
         request = uri;
+        callback = flow.callbackUri;
         flow.cancel();
         return true;
       }, port: 0);
@@ -160,9 +162,10 @@ void main() {
       final params = request!.queryParameters;
       expect(params['client_id'], AniListLoopback.clientId);
       expect(params['response_type'], 'token');
-      expect(params.containsKey('client_secret'), isFalse);
-      final callback = Uri.parse(params['redirect_uri']!);
-      expect(callback.replace(port: 49328).toString(), AniListLoopback.redirect);
+      expect(params.keys, unorderedEquals(['client_id', 'response_type', 'state']),
+          reason: 'AniList rejects redirect_uri in the implicit grant');
+      expect(callback!.replace(port: 49328).toString(), AniListLoopback.redirect);
+      expect(flow.callbackUri, isNull);
       expect(params['state'], isNotEmpty);
       states.add(params['state']!);
     }
@@ -187,7 +190,7 @@ void main() {
     addTearDown(() => client.close(force: true));
     final flow = AniListLoopback();
     final denied = flow.authorize((uri) async {
-      final callback = Uri.parse(uri.queryParameters['redirect_uri']!);
+      final callback = flow.callbackUri!;
       final state = uri.queryParameters['state']!;
       final request = await client.postUrl(callback.resolve('/eri/result'));
       request.headers.set('origin', callback.origin);
@@ -206,8 +209,9 @@ void main() {
     final client=HttpClient()..findProxy=(_)=>'DIRECT';
     addTearDown(()=>client.close(force:true));
     final statuses=<int>[];
-    final token=await AniListLoopback().authorize((uri) async {
-      final cb=Uri.parse(uri.queryParameters['redirect_uri']!);
+    final flow = AniListLoopback();
+    final token=await flow.authorize((uri) async {
+      final cb=flow.callbackUri!;
       final state=uri.queryParameters['state']!;
       final page=await (await client.getUrl(cb)).close();
       statuses.add(page.statusCode);
@@ -227,10 +231,12 @@ void main() {
       }
       await send('https://example.org',state);
       await send(cb.origin,'wrong');
+      await send(cb.origin,'');
+      await send(cb.origin,'$state&state=$state');
       await send(cb.origin,state);
       return true;
     },id:'1',port:0,timeout:const Duration(seconds:3));
-    expect(statuses,[200,400,400,204]);
+    expect(statuses,[200,400,400,400,400,204]);
     expect(token,'a.b.c');
   });
 }

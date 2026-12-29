@@ -19,6 +19,14 @@ class AniListLoopback {
   final _done = Completer<String?>();
   bool _started = false;
   HttpServer? _server;
+
+  Uri? get callbackUri {
+    final server = _server;
+    return server == null
+        ? null
+        : Uri.parse(redirect).replace(port: server.port);
+  }
+
   static String _random() {
     final rng = Random.secure();
     return base64Url.encode(List.generate(24, (_) => rng.nextInt(256)));
@@ -45,17 +53,18 @@ class AniListLoopback {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
       _server = server;
       if (_done.isCompleted) return null;
-      final callback = Uri.parse(redirect).replace(port: server.port);
+      final callback = callbackUri!;
       server.idleTimeout = const Duration(seconds: 5);
       server.listen(
         (request) => unawaited(_handle(request, callback)),
         onError: (Object _) => cancel(),
       );
+      // AniList uses the callback registered for this client. Passing
+      // redirect_uri here causes unsupported_grant_type after sign-in.
       final url = Uri.https('anilist.co', '/api/v2/oauth/authorize', {
         'client_id': id,
         'response_type': 'token',
         'state': _state,
-        'redirect_uri': callback.toString(),
       });
       final opened = await Future.any([
         open(url),
@@ -69,6 +78,7 @@ class AniListLoopback {
       deadline.cancel();
       cancel();
       await _server?.close(force: true);
+      _server = null;
     }
   }
 
