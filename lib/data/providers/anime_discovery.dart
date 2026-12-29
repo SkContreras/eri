@@ -8,8 +8,7 @@ import 'package:crypto/crypto.dart';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
-import 'package:jiruhub/services/media/preview_diagnostics.dart';
+import 'package:jiruhub/data/providers/anilist_requests.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
@@ -290,15 +289,12 @@ class AnimeDiscovery {
       {String stage = 'metadata'}) async {
     if (token.isCancelled) return null;
     try {
-      final response = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.anilist,
+      final response = await AniListRequests.shared.request(
         () => _dio.post<dynamic>('https://graphql.anilist.co',
-          cancelToken: token, data: {'query': query, 'variables': variables}));
+          cancelToken: token, data: {'query': query, 'variables': variables}),
+        metadata: true, allowPartial: stage == 'discover');
       final body = response.data;
       final errors = body is Map ? body['errors'] : null;
-      if (errors is List && errors.isNotEmpty && graphQLErrorCategory(errors) == 'rate-limit') {
-        TrailerProviderBackoff.shared.note429(
-          PreviewDiagnosticProvider.anilist, response.headers.value('retry-after'));
-      }
       // A sibling Page may fail while other aliases contain usable results.
       if (stage == 'discover' && body is Map && body['data'] is Map &&
           (body['data'] as Map).values.any((page) => page is Map && page['media'] is List)) {

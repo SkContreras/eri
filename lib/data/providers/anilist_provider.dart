@@ -1,3 +1,4 @@
+import 'package:jiruhub/data/providers/anilist_requests.dart';
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/tracking_page_controller.dart';
@@ -124,7 +125,7 @@ class AniListProvider {
     _throwIfCancelled(cancelToken);
     final sessionToken = accessToken ?? anilistToken;
     try {
-      final response = await dio.post<dynamic>(
+      final response = await AniListRequests.shared.request(() => dio.post<dynamic>(
         apiUrl,
         options: Options(headers: {
           if (sessionToken.isNotEmpty) "Authorization": "Bearer $sessionToken",
@@ -133,7 +134,7 @@ class AniListProvider {
         }, followRedirects: false, receiveTimeout: const Duration(seconds: 15)),
         data: {"query": queryString, if (varibale != null) "variables": varibale},
         cancelToken: cancelToken,
-      );
+      ));
       return response.data;
     } on DioException catch (e) {
       _throwIfCancelled(cancelToken);

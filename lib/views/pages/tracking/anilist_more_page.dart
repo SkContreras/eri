@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/anilist_retry.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -143,7 +144,7 @@ class _AnilistMorePageState extends State<AnilistMorePage> {
           builder: (context, snapshot) {
             final data = snapshot.data;
             if (snapshot.hasError) {
-              return Center(child: Text(snapshot.error.toString()));
+              return Center(child: AniListRetry(onRetry: _refreshData));
             }
             if (!snapshot.hasData) {
               return const Center(child: ProgressRing());
@@ -194,7 +195,7 @@ class _AnilistMorePageState extends State<AnilistMorePage> {
       builder: (context, snapshot) {
         final data = snapshot.data;
         if (snapshot.hasError) {
-          return Center(child: Text(snapshot.error.toString()));
+          return Center(child: AniListRetry(onRetry: _refreshData));
         }
         if (!snapshot.hasData) {
           return const Center(child: ProgressRing());

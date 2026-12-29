@@ -1,3 +1,5 @@
+import 'package:jiruhub/views/widgets/anilist_retry.dart';
+import 'package:jiruhub/data/services/anilist_library_sync.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -177,13 +179,34 @@ class _AniListTrackingPageState extends State<AniListTrackingPage> {
         builder: (context, snapshot) {
           final data = snapshot.data;
           if (snapshot.hasError) {
+            final cached = AniListLibrarySync.shared.entries
+                .where((entry) => entry.status == 'CURRENT').toList();
             return Column(
               children: [
-                Text(snapshot.error.toString()),
-                PlatformButton(
-                  child: Text("common.retry".i18n),
-                  onPressed: _refreshData,
-                ),
+                AniListRetry(onRetry: _refreshData),
+                if (cached.isNotEmpty) ...[
+                  Text('anilist.cached'.i18n),
+                  AnilistHorizontalList(
+                    anilistType: AnilistType.anime,
+                    data: {
+                      'CURRENT': [
+                        for (final item in cached)
+                          <String, Object?>{
+                            'media': {
+                              'id': item.id,
+                              'title': {'userPreferred': item.title},
+                              'coverImage': {'large': item.cover},
+                            },
+                          },
+                      ],
+                    },
+                  ),
+                ],
+                if (!Platform.isAndroid)
+                  PlatformButton(
+                    onPressed: c.logoutAniList,
+                    child: Text('common.logout'.i18n),
+                  ),
               ],
             );
           }

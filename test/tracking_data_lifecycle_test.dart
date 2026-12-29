@@ -1,3 +1,6 @@
+import 'package:jiruhub/services/media/preview_diagnostics.dart';
+import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
+import 'package:jiruhub/data/providers/anilist_requests.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
@@ -358,12 +361,16 @@ void main() {
 
   test('a rate limit stops the batch and leaves the queue intact', () async {
     final sync = AniListLibrarySync();
+    addTearDown(() => TrailerProviderBackoff.shared.clearForTesting(
+      PreviewDiagnosticProvider.anilist,
+    ));
     final edits = {'42': {7: false, 8: true}};
     await settings.put(AniListLibrarySync.pendingKey, edits);
     final result = expectLater(sync.refresh(), throwsStateError);
     await _flushRequestEvents();
     adapter.requests.single.answer({'errors': [{'status': 429}]});
     await result;
+    await expectLater(sync.refresh(), throwsA(isA<AniListRateLimited>()));
     expect(adapter.requests, hasLength(1));
     expect(settings.get(AniListLibrarySync.pendingKey), edits);
   });

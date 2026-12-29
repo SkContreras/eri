@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/anilist_retry.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/views/pages/extension/extension_web_page.dart';
 import 'package:jiruhub/services/media/episode_engines.dart';
@@ -516,11 +517,13 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       ] else ...[
         const Icon(Icons.info_outline, color: _muted, size: 16), const SizedBox(width: 8),
       ],
-      Expanded(child: Text((widget.metadataLoading
-        ? 'search.metadata-loading' : 'search.metadata-unavailable').i18n,
-        style: const TextStyle(color: _muted, fontSize: 12))),
-      if (widget.metadataFailed && !widget.metadataLoading)
-        TextButton(onPressed: widget.onMetadataRetry, child: Text('search.retry'.i18n)),
+      Expanded(child: widget.metadataFailed && !widget.metadataLoading
+          ? AniListRetry(
+              metadata: true, onRetry: widget.onMetadataRetry,
+              message: 'search.metadata-unavailable', action: 'search.retry',
+            )
+          : Text('search.metadata-loading'.i18n,
+              style: const TextStyle(color: _muted, fontSize: 12))),
     ]),
   );
 

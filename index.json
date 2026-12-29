@@ -15,7 +15,7 @@
   {
     "name": "AnimeD23",
     "package": "animed23.com",
-    "version": "v0.1.2",
+    "version": "v0.1.3",
     "author": "ERI",
     "lang": "es",
     "type": "bangumi",
@@ -23,7 +23,7 @@
     "webSite": "https://wvw.animed23.com",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animed23.com.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animed23.com.js",
-    "sha256": "592d77c23d4674dac3f6beb419b0b6399b59e5780da9a68c15953579fe0a6a52"
+    "sha256": "acb5bb8185c5e56b452d15ee9bb805b641ba8478a498d15abfa7cf8128ec24cc"
   },
   {
     "name": "AnimeFenix",
@@ -136,7 +136,7 @@
   {
     "name": "Kotomare",
     "package": "kotomare.com",
-    "version": "v1.0.1",
+    "version": "v1.0.2",
     "author": "OpenAI Codex y ERI",
     "lang": "es",
     "type": "bangumi",
@@ -146,7 +146,7 @@
     "description": "Lector independiente de Kotomare para Eri. Selección de audio y reproducción local cuando está disponible.",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/kotomare.com.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/kotomare.com.js",
-    "sha256": "c71e13294f844c58e6679658f1fc8499b771cd62e2a8eaaff4962fc04a27dc22"
+    "sha256": "97d07c86cb1ed077c3cc0ef6ea150439e891d2d3ebb1b2e0aa590ecb64ca7600"
   },
   {
     "name": "MangaDex",

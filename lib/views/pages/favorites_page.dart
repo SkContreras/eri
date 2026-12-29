@@ -1,3 +1,4 @@
+import 'package:jiruhub/views/widgets/anilist_retry.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/services/app_resources.dart';
 import 'package:jiruhub/views/widgets/shell/empty_section.dart';
@@ -22,6 +23,7 @@ import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
+import 'package:jiruhub/data/services/favorite_library.dart';
 import 'package:jiruhub/data/services/favorite_releases.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -150,8 +152,6 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     }
   }
 
-  String _matchKey(String title) => title.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-
   Future<void> _openAniListEntry(AniListLibraryEntry entry, List<Favorite> candidates) async {
     if (candidates.isNotEmpty) {
       final token = AniListProvider.anilistToken;
@@ -195,7 +195,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
         try {
           if (await DatabaseService.linkUnidentifiedFavorite(choice, entry.id)) return;
         } catch (_) {
-          // Keep both original cards if the local change did not commit.
+          // Keep the original favorites if the local change did not commit.
         }
         if (mounted) {
           setState(_loadFavorites);
@@ -221,7 +221,18 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   }
 
   List<Favorite>? _groupedInput;
-  List<Favorite>? _groupedFavorites;
+  List<LibraryGroup>? _groupedFavorites;
+  Map<String, int> _aliases = const {};
+
+  Future<void> _loadAliases(List<Favorite> items, Future<List<Favorite>> query) async {
+    bool current() => mounted && identical(_favorites, query);
+    final aliases = await LibraryGroup.aliases(items, _releases, current: current);
+    if (!current() || aliases.isEmpty && _aliases.isEmpty) return;
+    setState(() {
+      _aliases = aliases;
+      _invalidateGrouping();
+    });
+  }
 
   void _invalidateGrouping() {
     _groupedInput = null;
@@ -232,9 +243,11 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     if (mounted) setState(_invalidateGrouping);
   }
 
-  List<Favorite> _grouped(List<Favorite> raw) {
+  List<LibraryGroup> _grouped(List<Favorite> raw) {
     if (!identical(_groupedInput, raw)) {
-      _groupedFavorites = _releases.visible(raw);
+      _groupedFavorites = LibraryGroup.build(
+        raw, _releases, _showAniList ? _sync.entries : const [], _aliases,
+      );
       _groupedInput = raw;
     }
     return _groupedFavorites!;
@@ -327,6 +340,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
           links = links.changed(change.key, change.value);
         }
         _releases = links;
+        unawaited(_loadAliases(items, enriched));
         _loadingLinks = null;
         _invalidateGrouping();
       }
@@ -379,23 +393,29 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (_syncError)
-          Text(
-            _rejectedIds.isEmpty
-                ? 'anilist.sync-error'.i18n
-                : '${'anilist.pending-edits'.i18n} ${_rejectedIds.join(', ')}',
-            style: Theme.of(context).textTheme.bodySmall,
+        if (_syncError && _rejectedIds.isEmpty)
+          AniListRetry(
+            onRetry: () => _refreshAniList(force: true),
+            action: 'anilist.sync-library',
+            message: 'anilist.sync-error',
+          )
+        else ...[
+          if (_syncError)
+            Text(
+              '${'anilist.pending-edits'.i18n} ${_rejectedIds.join(', ')}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          TextButton.icon(
+            onPressed: _syncing ? null : () => _refreshAniList(force: true),
+            icon: _syncing
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.sync_rounded),
+            label: Text('anilist.sync-library'.i18n),
           ),
-        TextButton.icon(
-          onPressed: _syncing ? null : () => _refreshAniList(force: true),
-          icon: _syncing
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.sync_rounded),
-          label: Text('anilist.sync-library'.i18n),
-        ),
+        ],
         IconButton(
           onPressed: _openAniList,
           icon: const Icon(Icons.person_outline),
@@ -411,26 +431,8 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
       if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
       final data = snapshot.data;
       if (data == null) return const Center(child: ProgressRing());
-      final local = _grouped(data);
-      final unidentified = <String, List<Favorite>>{};
-      final remote = {
-        for (final item
-            in _showAniList ? _sync.entries : <AniListLibraryEntry>[])
-          item.id: item,
-      };
-      final localLinks = <int, AniListLibraryEntry>{};
-      for (final item in local.where(
-        (item) => item.type == ExtensionType.bangumi,
-      )) {
-        final id = _aniListId(item);
-        if (id == null && remote.isNotEmpty && item.title.trim().isNotEmpty) {
-          (unidentified[_matchKey(item.title)] ??= []).add(item);
-        }
-        final match = remote.remove(id);
-        if (match != null) localLinks[item.id] = match;
-      }
-      final imported = remote.values.toList(growable: false);
-      if (local.isEmpty && imported.isEmpty) {
+      final groups = _grouped(data);
+      if (groups.isEmpty) {
         if (_syncing) return const Center(child: ProgressRing());
         return EmptySection(
           icon: Icons.favorite_border_rounded,
@@ -450,7 +452,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
             preferredColumns: CatalogDensity.of(context), textScaler: MediaQuery.textScalerOf(context),
           );
           final inset = desktop ? layout.inset : 16.0;
-          final captions = localLinks.isNotEmpty || imported.isNotEmpty;
+          final captions = groups.any((g) => g.remote != null);
           final textHeight = MediaQuery.textScalerOf(context).scale(15) * 1.35;
           return GridView.builder(
             key: PageStorageKey(('library', widget.type)),
@@ -462,37 +464,75 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
               crossAxisSpacing: layout.horizontalGap,
               mainAxisSpacing: layout.verticalGap,
             ),
-            itemCount: local.length + imported.length,
-            itemBuilder: (context, index) {
-              if (index >= local.length) {
-                final item = imported[index - local.length];
-                final candidates = unidentified[_matchKey(item.title)] ?? const <Favorite>[];
-                return GridItemTile(
-                  key: ValueKey(('remote', item.id)),
-                  title: item.title,
-                  cover: item.cover,
-                  subtitle: candidates.isEmpty ? _aniListStatus(item) : 'anilist.verify-favorite'.i18n,
-                  onTap: () => _openAniListEntry(item, candidates),
-                );
-              }
-              final item = local[index];
-              final target = _releases.destination(item);
-              final linked = localLinks[item.id];
-              return ExtensionItemCard(
-                key: ValueKey(('local', item.id)),
-                title: item.title,
-                url: target.url,
-                package: target.package,
-                onOpen: () => openFavorite(context, item, _releases),
-                cover: item.cover,
-                update: linked == null ? null : _aniListStatus(linked),
-              );
-            },
+            itemCount: groups.length,
+            itemBuilder: (context, index) => _libraryCard(groups[index]),
           );
         },
       );
     },
   );
+
+  Widget _libraryCard(LibraryGroup group) {
+    final entry = group.remote;
+    if (group.sources.isEmpty && entry != null) {
+      return GridItemTile(
+        key: ValueKey(('remote', entry.id)),
+        title: entry.title,
+        cover: entry.cover,
+        subtitle: _aniListStatus(entry),
+        onTap: () => _openAniListEntry(entry, const []),
+      );
+    }
+    final item = group.primary;
+    final target = _releases.destination(item);
+    final card = ExtensionItemCard(
+      key: ValueKey(('local', item.id)),
+      title: item.title,
+      url: target.url,
+      package: target.package,
+      onOpen: () => openFavorite(context, item, _releases),
+      cover: item.cover,
+      update: entry == null ? null : group.linked
+          ? _aniListStatus(entry) : 'anilist.verify-favorite'.i18n,
+    );
+    final unlinked = group.sources.where((f) => _aniListId(f) == null).toList();
+    if (group.sources.length == 1 && (entry == null || unlinked.isEmpty)) return card;
+    return Stack(fit: StackFit.expand, children: [
+      card,
+      Positioned(
+        top: 6, right: 6,
+        child: Material(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: BorderRadius.circular(24),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (entry != null && unlinked.isNotEmpty)
+              IconButton(
+                key: ValueKey(('verify', entry.id)),
+                tooltip: 'anilist.verify-favorite'.i18n,
+                icon: const Icon(Icons.add_link_rounded),
+                onPressed: () => _openAniListEntry(entry, unlinked),
+              ),
+            if (group.sources.length > 1)
+              PopupMenuButton<Favorite>(
+                tooltip: '${group.sources.length} ${'search.sources'.i18n}',
+                icon: const Icon(Icons.layers_outlined),
+                onSelected: (source) => openFavorite(context, source, _releases),
+                itemBuilder: (_) => [
+                  for (final source in group.sources)
+                    PopupMenuItem(
+                      value: source,
+                      child: ListTile(
+                        title: Text(ExtensionUtils.runtimes[source.package]?.extension.name ?? source.package),
+                        subtitle: Text(source.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                ],
+              ),
+          ]),
+        ),
+      ),
+    ]);
+  }
 
   Widget _buildAndroid(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(_title(context))),

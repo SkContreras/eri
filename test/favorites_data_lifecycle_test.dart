@@ -1,3 +1,4 @@
+import 'package:jiruhub/data/services/favorite_library.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'package:jiruhub/controllers/detail_controller.dart';
@@ -8,7 +9,6 @@ import 'package:jiruhub/data/services/anilist_library_sync.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/favorite_releases.dart';
 import 'package:jiruhub/data/services/history_shelf.dart';
-import 'package:jiruhub/views/widgets/grid_item_tile.dart';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -152,14 +152,11 @@ Future<void> _pumpUntil(WidgetTester tester, bool Function() ready) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final settings = _Settings();
-  final nativeLibrary = File(
-    p.join(Directory.current.path, 'app', 'lib', 'libisar.so'),
-  );
-  final nativeAvailable =
-      Platform.isLinux &&
-      Abi.current() == Abi.linuxX64 &&
-      nativeLibrary.existsSync();
-  // These widget tests use the bundled Linux x64 Isar core.
+  final customLibrary = Platform.environment['ISAR_TEST_LIB'];
+  final nativeLibrary = File(customLibrary ??
+      p.join(Directory.current.path, 'app', 'lib', 'libisar.so'));
+  final nativeAvailable = (customLibrary != null ||
+      Platform.isLinux && Abi.current() == Abi.linuxX64) && nativeLibrary.existsSync();
   final nativeSkip = !nativeAvailable;
   Directory? databaseDirectory;
 
@@ -167,7 +164,7 @@ void main() {
     JiruHubStorage.settings = settings;
     if (nativeAvailable) {
       await Isar.initializeIsarCore(
-        libraries: {Abi.linuxX64: nativeLibrary.absolute.path},
+        libraries: {Abi.current(): nativeLibrary.absolute.path},
       );
       databaseDirectory = await Directory.systemTemp.createTemp(
         'sameeri-favorites-lifecycle-',
@@ -236,6 +233,37 @@ void main() {
     ..aniListID = '$media';
   Favorite local(String source, int id, int media) =>
       _favorite(id, 'Sample $media', ExtensionType.bangumi)..package = source;
+
+  test('offline aliases group sources without binding or merging other seasons', () {
+    mirror([77, 78]);
+    final a = local('a', 1, 77);
+    final b = local('b', 2, 77)..title = 'Another name';
+    final comic = _favorite(3, 'Sample 77', ExtensionType.manga);
+    final groups = LibraryGroup.build(
+      [a, b, comic], const FavoriteReleases(),
+      AniListLibrarySync.shared.entries, {'Another name': 77},
+    );
+    expect(groups, hasLength(3));
+    expect(groups.first.sources, [a, b]);
+    expect(groups.first.remote?.id, 77);
+    expect(groups.first.linked, isFalse);
+    expect(groups[1].sources.single, comic);
+    expect(groups.last.remote?.id, 78);
+    expect(const FavoriteReleases().release(b), isNull);
+  });
+
+  test('conflicting release IDs never absorb a same-title unlinked favorite', () {
+    mirror([77, 78]);
+    final rows = [for (final id in [1, 2, 3]) local('a', id, 77)];
+    final links = FavoriteReleases({
+      FavoriteReleases.key(rows[0]): 77, FavoriteReleases.key(rows[1]): 78,
+    });
+    final groups = LibraryGroup.build(
+      rows, links, AniListLibrarySync.shared.entries, const {},
+    );
+    expect(groups.map((g) => g.remote?.id), [77, 78, null]);
+    expect(groups.last.sources.single, rows.last);
+  });
 
   Future<void> fixture(
     WidgetTester tester,
@@ -315,21 +343,19 @@ void main() {
       mirror([77]);
       final item = local('a', 1, 77);
       await fixture(t, [item], []);
-      expect(remote(77), findsOneWidget);
-      expect(
-        t.widget<GridItemTile>(remote(77)).subtitle,
-        'anilist.verify-favorite',
-      );
-      t.widget<GridItemTile>(remote(77)).onTap!();
+      expect(remote(77), findsNothing);
+      expect(_titles(t), ['Sample 77']);
+      final verify = find.byKey(const ValueKey(('verify', 77)));
+      await t.tap(verify);
       await t.pumpAndSettle();
       expect(find.text('Sample 77 · AniList #77'), findsOneWidget);
       await t.tap(find.text('common.cancel'));
       await t.pumpAndSettle();
-      expect(remote(77), findsOneWidget);
-      t.widget<GridItemTile>(remote(77)).onTap!();
+      expect(verify, findsOneWidget);
+      await t.tap(verify);
       await t.pumpAndSettle();
       await t.tap(find.byType(ListTile));
-      await _pumpUntil(t, () => remote(77).evaluate().isEmpty);
+      await _pumpUntil(t, () => verify.evaluate().isEmpty);
       await t.runAsync(() async {
         expect(
           (await DatabaseService.getJiruHubDetail('a', '/1'))?.aniListID,
