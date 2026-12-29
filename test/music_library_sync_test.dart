@@ -302,9 +302,19 @@ void main() {
       await tester.tap(find.text('Información'));
       await tester.pumpAndSettle();
       expect(find.text('DAN DA DAN'), findsOneWidget);
-      expect(find.text('Creepy Nuts'), findsOneWidget);
-      expect(find.text('2024'), findsOneWidget);
       final info = find.byKey(const ValueKey('music-track-details'));
+      expect(
+        find.descendant(of: info, matching: find.text('Creepy Nuts')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('music-transport-glass')),
+          matching: find.text('Creepy Nuts'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('2024'), findsOneWidget);
       final youtube = find.descendant(
         of: info,
         matching: find.text('Buscar en YouTube'),

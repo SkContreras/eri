@@ -7,6 +7,7 @@ import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
 import 'package:jiruhub/views/widgets/music/music_workspace.dart';
 import 'package:jiruhub/views/widgets/music/music_position_builder.dart';
+import 'package:jiruhub/views/widgets/music/music_glass.dart';
 import 'package:jiruhub/controllers/music_discovery.dart';
 import 'package:jiruhub/data/providers/music_catalog.dart';
 import 'package:jiruhub/data/services/music_playlists.dart';
@@ -152,6 +153,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   late final bool _shared;
   late final _discovery = MusicDiscovery(widget.catalog ?? MusicCatalog());
   final _search = TextEditingController();
+  final _queueSearch = TextEditingController();
   final _scroll = ScrollController();
   final _gallery = GlobalKey();
   final _history = <(MusicTab, MusicQuery, String?)>[];
@@ -185,6 +187,11 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     _foreground && _visible && AnimeThemesProvider.enabled,
   );
   late final Listenable _settings;
+  late final Listenable _performance;
+  void _updatePerformance() {
+    // A visual preference must not replace a playing queue with the gallery.
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
@@ -204,14 +211,13 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
       _library.changes,
       AnimeThemesProvider.permissionChanges,
       JiruHubStorage.settings.listenable(
-        keys: [
-          SettingKey.enableNSFW,
-          SettingKey.homePerformanceProfile,
-          SettingKey.musicPlaylists,
-        ],
+        keys: [SettingKey.enableNSFW, SettingKey.musicPlaylists],
       ),
     ]);
     _settings.addListener(_refresh);
+    _performance = JiruHubStorage.settings.listenable(
+      keys: [SettingKey.homePerformanceProfile],
+    )..addListener(_updatePerformance);
     _scroll.addListener(_didScroll);
     _updateQueue();
     _selection = _activeTrack;
@@ -281,6 +287,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
       _section = MusicTab.explore;
       _local = null;
       _search.clear();
+      _queueSearch.clear();
       _player.setEnabled(false);
     }
     _player.setEnabled(enabled);
@@ -760,7 +767,9 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     _animeRequest?.cancel('Library closed');
     _refreshTimer.dispose();
     _settings.removeListener(_refresh);
+    _performance.removeListener(_updatePerformance);
     _search.dispose();
+    _queueSearch.dispose();
     _scroll.dispose();
     _discovery.removeListener(_received);
     _discovery.dispose();
@@ -787,14 +796,12 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     listenable: _sync,
     builder: (context, _) {
       final account = _sync.account;
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: const Color(0xFF222832),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white12),
-        ),
+      return MusicGlass(
+        accent: _accent,
+        radius: 10,
+        duration: _colorDuration,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
           child: Wrap(
             spacing: 12,
             runSpacing: 8,
@@ -824,7 +831,10 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                       ? null
                       : () => showDialog<void>(
                           context: context,
-                          builder: (_) => AnimeThemesLoginDialog(sync: _sync),
+                          builder: (_) => AnimeThemesLoginDialog(
+                            sync: _sync,
+                            artwork: colors,
+                          ),
                         ),
                   child: Text('music.connect'.i18n),
                 )
@@ -896,20 +906,24 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
   }
 
   Widget _heading() => Padding(
-    padding: const EdgeInsets.fromLTRB(2, 12, 2, 17),
+    padding: const EdgeInsets.fromLTRB(1, 12, 1, 9),
     child: Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 16,
       runSpacing: 8,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.library_music_outlined, color: _accent),
-            const SizedBox(width: 10),
-            Flexible(
-              child: SectionHeading('music.library'.i18n, compact: true),
+            SectionHeading('music.library'.i18n, compact: true),
+            const SizedBox(height: 3),
+            Text(
+              _t(
+                'Escucha tus temas, openings y endings favoritos.',
+                'Listen to your favorite songs, openings and endings.',
+              ),
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
             ),
           ],
         ),
@@ -917,6 +931,104 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
       ],
     ),
   );
+
+  Widget _caption(AnimeTheme theme, double width) {
+    final state = _player.loading
+        ? _t('Cargando', 'Loading')
+        : _player.playing
+        ? _t('En reproducción', 'Now playing')
+        : _player.state == MusicPlaybackState.paused
+        ? _t('En pausa', 'Paused')
+        : null;
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xe0000000), Color(0x88000000), Colors.transparent],
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 36),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      [
+                        theme.title,
+                        if (theme.artists.isNotEmpty) _artists(theme),
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      [
+                        if (theme.displayAnimeTitle != null)
+                          theme.displayAnimeTitle!,
+                        theme.slug,
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (state != null &&
+                  width > 560 &&
+                  MediaQuery.textScalerOf(context).scale(12) < 17) ...[
+                const SizedBox(width: 14),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0x800D0B12),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: Colors.white24),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.music_note_rounded,
+                          color: _accent,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          state,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _stage(AnimeTheme? theme) => LayoutBuilder(
     builder: (context, constraints) {
@@ -951,6 +1063,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
 
       return AnimatedContainer(
         duration: _colorDuration,
+        clipBehavior: youtube ? Clip.none : Clip.antiAlias,
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [
@@ -960,7 +1073,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(15),
           border: Border.all(color: Colors.white12),
         ),
         child: Center(
@@ -1059,56 +1172,12 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                             ),
                           ),
                         ),
-                      if (surface == null && videoHeight > 160)
+                      if (!youtube && videoHeight > 160)
                         Positioned(
                           top: 0,
                           left: 0,
                           right: 0,
-                          child: IgnorePointer(
-                            child: Container(
-                              decoration: const BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [Colors.black87, Colors.transparent],
-                                ),
-                              ),
-                              padding: const EdgeInsets.fromLTRB(
-                                16,
-                                14,
-                                16,
-                                22,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    theme.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 16,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  Text(
-                                    [
-                                      if (theme.displayAnimeTitle != null)
-                                        theme.displayAnimeTitle!,
-                                      theme.slug,
-                                    ].join(' · '),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
+                          child: _caption(theme, videoWidth),
                         ),
                       // Keep the YouTube surface unobstructed when present.
                       if (surface == null &&
@@ -1136,12 +1205,10 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     },
   );
 
-  Widget _panelTabs(AnimeTheme? selected) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: const Color(0xea182430),
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: Colors.white12),
-    ),
+  Widget _panelTabs(AnimeTheme? selected) => MusicGlass(
+    key: const ValueKey('music-queue-glass'),
+    accent: _accent,
+    duration: _colorDuration,
     child: Column(
       children: [
         Padding(
@@ -1155,32 +1222,35 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
               ].indexed)
                 Expanded(
                   flex: i == 2 ? 12 : 10,
-                  child: TextButton(
-                    key: ValueKey('music-panel-$i'),
-                    onPressed: () {
-                      setState(() => _panel = i);
-                      if (i != 0) _requestRelated();
-                    },
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 11,
+                  child: MusicTabEdge(
+                    active: _panel == i,
+                    accent: _accent,
+                    child: TextButton(
+                      key: ValueKey('music-panel-$i'),
+                      onPressed: () {
+                        setState(() => _panel = i);
+                        if (i != 0) _requestRelated();
+                      },
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 11,
+                        ),
+                        foregroundColor: _panel == i
+                            ? Colors.white
+                            : Colors.white70,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(9),
+                        ),
                       ),
-                      foregroundColor: _panel == i ? _accent : Colors.white70,
-                      backgroundColor: _panel == i
-                          ? _accent.withValues(alpha: .14)
-                          : null,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        label,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          label,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
@@ -1192,54 +1262,75 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
         const Divider(height: 1, color: Colors.white12),
         if (_panel == 0) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+            padding: const EdgeInsets.fromLTRB(11, 10, 10, 9),
             child: Row(
               children: [
-                Icon(Icons.playlist_play_rounded, color: _accent, size: 20),
-                const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    'music.autoplay'.i18n,
-                    maxLines: 2,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                  child: TextField(
+                    controller: _queueSearch,
+                    key: const ValueKey('music-queue-search'),
+                    style: const TextStyle(fontSize: 13, color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: _t('Buscar en la cola…', 'Search queue…'),
+                      hintStyle: const TextStyle(
+                        color: Colors.white60,
+                        fontSize: 13,
+                      ),
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        size: 18,
+                        color: Colors.white70,
+                      ),
+                      prefixIconConstraints: const BoxConstraints(
+                        minWidth: 34,
+                        minHeight: 38,
+                      ),
+                      suffixIconConstraints: const BoxConstraints(
+                        maxHeight: 38,
+                        maxWidth: 36,
+                      ),
+                      suffixIcon: ValueListenableBuilder(
+                        valueListenable: _queueSearch,
+                        builder: (context, value, _) => value.text.isEmpty
+                            ? const SizedBox.shrink()
+                            : IconButton(
+                                tooltip: _t('Limpiar', 'Clear'),
+                                icon: const Icon(Icons.close, size: 15),
+                                onPressed: _queueSearch.clear,
+                              ),
+                      ),
+                      filled: true,
+                      fillColor: Colors.white.withValues(alpha: .055),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        vertical: 8,
+                        horizontal: 10,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderSide: const BorderSide(color: Colors.white12),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderSide: BorderSide(color: _accent),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
                     ),
                   ),
                 ),
-                Switch.adaptive(
-                  key: const ValueKey('music-autoplay'),
-                  value: _player.autoAdvance,
-                  activeThumbColor: _accent,
-                  onChanged: _player.enabled ? _autoplay : null,
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'music.autoplay'.i18n,
+                  child: Switch.adaptive(
+                    key: const ValueKey('music-autoplay'),
+                    value: _player.autoAdvance,
+                    activeThumbColor: _accent,
+                    onChanged: _player.enabled ? _autoplay : null,
+                  ),
                 ),
               ],
             ),
           ),
-          Expanded(
-            child: _player.queue.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Text(
-                        _player.enabled
-                            ? _t(
-                                'Elige un tema de la galería para empezar.',
-                                'Choose a song from the gallery to start.',
-                              )
-                            : 'music.empty'.i18n,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white70),
-                      ),
-                    ),
-                  )
-                : ListView.builder(
-                    key: const PageStorageKey('music-queue-list'),
-                    itemCount: _player.queue.length,
-                    padding: const EdgeInsets.fromLTRB(7, 0, 7, 8),
-                    itemBuilder: (_, i) => _queueRow(i),
-                  ),
-          ),
+          Expanded(child: _queueList()),
         ] else if (_panel == 1)
           Expanded(child: _info(selected))
         else
@@ -1278,6 +1369,55 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     ),
   );
 
+  Widget _queueList() => ValueListenableBuilder(
+    valueListenable: _queueSearch,
+    builder: (context, value, _) {
+      final queue = _player.queue;
+      final query = value.text.trim().toLowerCase();
+      // Preserve original indices for selection, playback and the actions menu.
+      final matches = query.isEmpty
+          ? null
+          : [
+              for (final (index, track) in queue.indexed)
+                if ([
+                  track.title,
+                  ...track.artists,
+                  track.displayAnimeTitle ?? '',
+                  track.slug,
+                ].any((s) => s.toLowerCase().contains(query)))
+                  index,
+            ];
+      if (queue.isEmpty || matches?.isEmpty == true) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Text(
+              !_player.enabled
+                  ? 'music.empty'.i18n
+                  : queue.isEmpty
+                  ? _t(
+                      'Elige un tema de la galería para empezar.',
+                      'Choose a song from the gallery to start.',
+                    )
+                  : _t(
+                      'No hay coincidencias en la cola.',
+                      'No matches in this queue.',
+                    ),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70),
+            ),
+          ),
+        );
+      }
+      return ListView.builder(
+        key: const PageStorageKey('music-queue-list'),
+        itemCount: matches?.length ?? queue.length,
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        itemBuilder: (_, i) => _queueRow(matches?[i] ?? i),
+      );
+    },
+  );
+
   Widget _queueRow(int index) {
     final theme = _player.queue[index];
     final active = index == _player.currentIndex;
@@ -1285,9 +1425,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
-        color: active
-            ? Color.lerp(colors.surface, _accent, .22)
-            : colors.surface,
+        color: active ? _accent.withValues(alpha: .13) : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           key: ValueKey('music-queue-${theme.key}'),
@@ -1310,6 +1448,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
               children: [
                 SizedBox(
                   width: 62,
+                  height: 50,
                   child: MusicArtworkThumbnail(
                     key: ValueKey('music-artwork-${theme.key}'),
                     theme: theme,
@@ -1334,12 +1473,25 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                         ),
                       ),
                       Text(
-                        '${theme.slug} · ${_artists(theme)}',
+                        _artists(theme),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white70,
                           fontSize: 12,
+                        ),
+                      ),
+                      Text(
+                        [
+                          if (theme.displayAnimeTitle != null)
+                            theme.displayAnimeTitle!,
+                          theme.slug,
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 11,
                         ),
                       ),
                     ],
@@ -2003,20 +2155,10 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
         _player.enabled && theme != null && _player.sourcesFor(theme).isEmpty;
     final duration = _player.duration.inMilliseconds.toDouble();
     final maximum = duration > 0 ? duration : 1.0;
-    return AnimatedContainer(
+    return MusicGlass(
+      key: const ValueKey('music-transport-glass'),
       duration: _colorDuration,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            Color.lerp(colors.surface, _accent, .12)!,
-            colors.background,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _accent.withValues(alpha: .18)),
-      ),
+      accent: _accent,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -2035,69 +2177,70 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                 style: const TextStyle(color: Colors.white70),
               ),
             ),
-          if (_player.current != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(17, 2, 17, 0),
-              child: SizedBox(
-                height: 23,
-                child: MusicWaveform(
-                  key: const ValueKey('music-library-waveform'),
-                  playing: _player.playing,
-                  accent: _accent,
-                ),
-              ),
-            ),
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              activeTrackColor: _accent,
-              thumbColor: _accent,
-              trackHeight: 3,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-            ),
-            child: MusicPositionBuilder(
-              player: _player,
-              preview: _seeking,
-              builder: (position) => Slider(
-                key: const ValueKey('music-library-progress'),
-                max: maximum,
-                value: position,
-                semanticFormatterCallback: (value) =>
-                    _clock(Duration(milliseconds: value.round())),
-                onChanged: !_player.canSeek
-                    ? null
-                    : (value) => _seeking.value = value,
-                onChangeEnd: !_player.canSeek
-                    ? null
-                    : (value) {
-                        _seeking.value = null;
-                        unawaited(
-                          _player.seek(Duration(milliseconds: value.round())),
-                        );
-                      },
-              ),
-            ),
-          ),
+
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 7),
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 910;
-                final title = Text(
-                  theme == null
-                      ? 'AnimeThemes'
-                      : '${theme.title} · ${_artists(theme)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
+                final width = constraints.maxWidth;
+                final wide =
+                    width >= 680 &&
+                    MediaQuery.textScalerOf(context).scale(14) < 21;
+                final title = Row(
+                  children: [
+                    if (theme != null) ...[
+                      SizedBox.square(
+                        dimension: 49,
+                        child: MusicArtworkThumbnail(
+                          key: ValueKey('music-dock-artwork-${theme.key}'),
+                          theme: theme,
+                          accent: _accent,
+                          allowNetwork: _player.enabled,
+                          cachedFramesOnly: true,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            theme?.title ?? 'AnimeThemes',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                          if (theme != null)
+                            Text(
+                              _artists(theme),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.white70,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (theme != null)
+                      MusicHeart(
+                        key: const ValueKey('music-favorite-current'),
+                        es: _es,
+                        saved: _library.contains(theme),
+                        toggle: () => _favorite(theme),
+                        size: 23,
+                      ),
+                  ],
                 );
-                final controls = Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                final playback = Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
                       tooltip: 'detail.music-previous'.i18n,
@@ -2108,6 +2251,10 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                     ),
                     IconButton.filled(
                       key: const ValueKey('music-library-toggle'),
+                      style: IconButton.styleFrom(
+                        backgroundColor: _accent,
+                        foregroundColor: colors.onAccent,
+                      ),
                       tooltip:
                           (_player.playing
                                   ? 'detail.music-pause'
@@ -2133,34 +2280,11 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                           : null,
                       icon: const Icon(Icons.skip_next_rounded),
                     ),
-                    IconButton(
-                      tooltip:
-                          (_player.muted ? 'music.unmute' : 'music.mute').i18n,
-                      onPressed: theme == null ? null : _player.toggleMute,
-                      icon: Icon(
-                        _player.muted
-                            ? Icons.volume_off_outlined
-                            : Icons.volume_up_outlined,
-                      ),
-                    ),
-                    if (constraints.maxWidth >= 410 &&
-                        _player.source != MusicSource.youtube)
-                      SizedBox(
-                        width: 82,
-                        child: Slider(
-                          value: _player.muted ? 0 : _player.volume,
-                          max: 100,
-                          onChanged: theme == null ? null : _player.setVolume,
-                          onChangeEnd: (v) => unawaited(
-                            JiruHubStorage.setSetting(
-                              SettingKey.musicVolume,
-                              v,
-                            ).catchError((Object _) {
-                              if (mounted) _notice('settings.save-failed'.i18n);
-                            }),
-                          ),
-                        ),
-                      ),
+                  ],
+                );
+                final modes = Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     IconButton(
                       tooltip: 'music.autoplay'.i18n,
                       isSelected: _player.autoAdvance,
@@ -2183,58 +2307,160 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                       onPressed: () => _player.setRepeat(!_player.repeat),
                       icon: const Icon(Icons.repeat_outlined),
                     ),
+                  ],
+                );
+                final audio = Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip:
+                          (_player.muted ? 'music.unmute' : 'music.mute').i18n,
+                      onPressed: theme == null ? null : _player.toggleMute,
+                      icon: Icon(
+                        _player.muted
+                            ? Icons.volume_off_outlined
+                            : Icons.volume_up_outlined,
+                      ),
+                    ),
+                    if (width >= 410 && _player.source != MusicSource.youtube)
+                      SizedBox(
+                        width: wide && width < 800 ? 58 : 90,
+                        child: Slider(
+                          padding: const EdgeInsets.symmetric(horizontal: 9),
+                          value: _player.muted ? 0 : _player.volume,
+                          max: 100,
+                          onChanged: theme == null ? null : _player.setVolume,
+                          onChangeEnd: (v) => unawaited(
+                            JiruHubStorage.setSetting(
+                              SettingKey.musicVolume,
+                              v,
+                            ).catchError((Object _) {
+                              if (mounted) _notice('settings.save-failed'.i18n);
+                            }),
+                          ),
+                        ),
+                      ),
                     if (theme != null)
                       MusicShareButton(
                         key: const ValueKey('music-share-current'),
                         track: theme,
                         es: _es,
                       ),
-                    if (theme != null)
-                      MusicHeart(
-                        key: const ValueKey('music-favorite-current'),
-                        es: _es,
-                        saved: _library.contains(theme),
-                        toggle: () => _favorite(theme),
-                        size: 23,
-                      ),
                   ],
                 );
-                final time = MusicPositionBuilder(
+                const clockStyle = TextStyle(
+                  fontSize: 11.5,
+                  color: Colors.white70,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                );
+                final timeline = MusicPositionBuilder(
                   player: _player,
                   preview: _seeking,
-                  builder: (position) => Text(
-                    '${_clock(Duration(milliseconds: position.round()))} / ${_clock(_player.duration)}',
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                );
-                if (wide) {
-                  return Row(
+                  builder: (position) => Row(
                     children: [
-                      Expanded(child: title),
-                      controls,
+                      Text(
+                        _clock(Duration(milliseconds: position.round())),
+                        style: clockStyle,
+                      ),
                       Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: time,
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            activeTrackColor: _accent,
+                            thumbColor: _accent,
+                            trackHeight: 3,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 4,
+                            ),
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 6,
+                            ),
+                            overlayShape: const RoundSliderOverlayShape(
+                              overlayRadius: 12,
+                            ),
+                          ),
+                          child: Slider(
+                            key: const ValueKey('music-library-progress'),
+                            max: maximum,
+                            value: position,
+                            semanticFormatterCallback: (value) =>
+                                _clock(Duration(milliseconds: value.round())),
+                            onChanged: !_player.canSeek
+                                ? null
+                                : (value) => _seeking.value = value,
+                            onChangeEnd: !_player.canSeek
+                                ? null
+                                : (value) {
+                                    _seeking.value = null;
+                                    unawaited(
+                                      _player.seek(
+                                        Duration(milliseconds: value.round()),
+                                      ),
+                                    );
+                                  },
+                          ),
                         ),
                       ),
+                      Text(_clock(_player.duration), style: clockStyle),
                     ],
-                  );
-                }
-                return Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(child: title),
-                        const SizedBox(width: 8),
-                        time,
-                      ],
+                  ),
+                );
+                final waveform = _player.current == null
+                    ? const SizedBox.shrink()
+                    : SizedBox(
+                        width: 56,
+                        height: 20,
+                        child: MusicWaveform(
+                          key: const ValueKey('music-library-waveform'),
+                          playing: _player.playing,
+                          accent: _accent,
+                        ),
+                      );
+                final controls = wide
+                    ? Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: waveform,
+                            ),
+                          ),
+                          playback,
+                          modes,
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: audio,
+                            ),
+                          ),
+                        ],
+                      )
+                    : Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [waveform, playback, modes, audio],
+                      );
+                final transport = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [controls, timeline],
+                );
+                return IconButtonTheme(
+                  data: IconButtonThemeData(
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size.square(38),
+                      padding: const EdgeInsets.all(7),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    controls,
-                  ],
+                  ),
+                  child: wide
+                      ? Row(
+                          children: [
+                            SizedBox(width: width * .275, child: title),
+                            const SizedBox(width: 18),
+                            Expanded(child: transport),
+                          ],
+                        )
+                      : Column(children: [title, transport]),
                 );
               },
             ),
@@ -2248,14 +2474,20 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     final beside = width >= 870;
     final panelWidth = beside ? (width * .255).clamp(320.0, 456.0) : width;
     final mainWidth = beside ? width - panelWidth - 18 : width;
+    final dockHeight =
+        mainWidth >= 706 && MediaQuery.textScalerOf(context).scale(14) < 21
+        ? 76.0
+        : 155.0;
     final stageHeight = math.max(
       170.0,
       math.min(
         mainWidth * 9 / 16,
-        beside ? math.max(280.0, availableHeight - 156) : mainWidth * 9 / 16,
+        beside
+            ? math.max(280.0, availableHeight - dockHeight - 16)
+            : mainWidth * 9 / 16,
       ),
     );
-    final boxHeight = math.max(350.0, stageHeight + 125.0);
+    final boxHeight = math.max(350.0, stageHeight + dockHeight + 12);
     return AnimatedBuilder(
       animation: _player,
       builder: (context, _) {
@@ -2270,7 +2502,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                 key: const ValueKey('music-library-stage'),
                 child: _stage(track),
               ),
-              const SizedBox(height: 7),
+              const SizedBox(height: 12),
               _transport(track),
             ],
           ),
@@ -2313,75 +2545,79 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
         child: AnimatedTheme(
           duration: _colorDuration,
           data: colors.materialTheme(Theme.of(context)),
-          child: Material(
-            color: Colors.transparent,
-            child: LayoutBuilder(
-              builder: (context, bounds) {
-                final margin = bounds.maxWidth < 600 ? 10.0 : 18.0;
-                final width = math.max(
-                  0.0,
-                  math.min(bounds.maxWidth, _maxLibraryWidth) - margin * 2,
-                );
-                final nav = MusicNavigation(
-                  es: _es,
-                  enabled: _player.enabled,
-                  accent: _accent,
-                  selected: _section,
-                  onSelect: _tab,
-                  search: _search,
-                  submit: _submit,
-                  scrolled: _scrolled,
-                  top: _top,
-                );
-                final fixed = bounds.maxHeight >= 640 && width >= 820;
-                return Align(
-                  alignment: Alignment.topCenter,
-                  child: SizedBox(
-                    width: width,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (fixed) ...[
-                          _heading(),
-                          nav,
-                          const SizedBox(height: 16),
-                        ],
-                        Expanded(
-                          child: CustomScrollView(
-                            controller: _scroll,
-                            key: const ValueKey('music-library-scroll'),
-                            slivers: [
-                              if (!fixed)
-                                SliverToBoxAdapter(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      _heading(),
-                                      nav,
-                                      const SizedBox(height: 14),
-                                    ],
-                                  ),
-                                ),
-                              SliverLayoutBuilder(
-                                builder: (context, constraints) =>
-                                    SliverToBoxAdapter(
-                                      child: _playerArea(
-                                        width,
-                                        constraints.viewportMainAxisExtent,
-                                      ),
+          child: MusicAtmosphere(
+            colors: colors,
+            duration: _colorDuration,
+            child: Material(
+              color: Colors.transparent,
+              child: LayoutBuilder(
+                builder: (context, bounds) {
+                  final margin = bounds.maxWidth < 600 ? 10.0 : 18.0;
+                  final width = math.max(
+                    0.0,
+                    math.min(bounds.maxWidth, _maxLibraryWidth) - margin * 2,
+                  );
+                  final nav = MusicNavigation(
+                    es: _es,
+                    enabled: _player.enabled,
+                    accent: _accent,
+                    selected: _section,
+                    onSelect: _tab,
+                    search: _search,
+                    submit: _submit,
+                    scrolled: _scrolled,
+                    top: _top,
+                  );
+                  final fixed = bounds.maxHeight >= 640 && width >= 820;
+                  return Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: width,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (fixed) ...[
+                            _heading(),
+                            nav,
+                            const SizedBox(height: 16),
+                          ],
+                          Expanded(
+                            child: CustomScrollView(
+                              controller: _scroll,
+                              key: const ValueKey('music-library-scroll'),
+                              slivers: [
+                                if (!fixed)
+                                  SliverToBoxAdapter(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        _heading(),
+                                        nav,
+                                        const SizedBox(height: 14),
+                                      ],
                                     ),
-                              ),
-                              SliverToBoxAdapter(child: _relatedRow()),
-                              ..._gallerySlivers(width),
-                            ],
+                                  ),
+                                SliverLayoutBuilder(
+                                  builder: (context, constraints) =>
+                                      SliverToBoxAdapter(
+                                        child: _playerArea(
+                                          width,
+                                          constraints.viewportMainAxisExtent,
+                                        ),
+                                      ),
+                                ),
+                                SliverToBoxAdapter(child: _relatedRow()),
+                                ..._gallerySlivers(width),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ),

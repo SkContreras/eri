@@ -797,6 +797,10 @@ input {
 .invite-hero {
   object-position: 70% 42%;
 }
+.invite-hero.anime-cover {
+  object-fit: contain;
+  object-position: 92% center;
+}
 .invite-card::after {
   background: linear-gradient(90deg, #101329 2%, #101329f2 33%, #10132999 52%, #10132907 80%);
 }
@@ -962,6 +966,9 @@ details input {
   .invite-hero {
     height: clamp(178px, 47vw, 350px);
     object-position: 78% 32%;
+  }
+  .invite-hero.anime-cover {
+    object-position: center top;
   }
   .invite-card::after {
     background: linear-gradient(0deg, #14182d 1%, transparent 55%);

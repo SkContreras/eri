@@ -32,7 +32,7 @@ createServer(async (req, res) => {
     }
     const content = path.startsWith('/post/') || path.startsWith('/anime/') || path === '/api/share';
     if (content || path.startsWith('/u/') || path === '/api/profile') {
-      const page = (content ? share : GET)(new Request(url));
+      const page = await (content ? share : GET)(new Request(url));
       page.headers.forEach((value, key) => res.setHeader(key, value));
       res.writeHead(page.status).end(await page.text());
       return;

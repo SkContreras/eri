@@ -1,5 +1,7 @@
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
+import 'package:jiruhub/views/community/discord_share.dart';
+import 'package:jiruhub/views/widgets/sameeri_overlay_theme.dart';
 import 'package:jiruhub/views/community/profile_art.dart';
 import 'dart:async';
 import 'dart:io';
@@ -20,7 +22,6 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/views/pages/settings/profile_settings.dart'
     show profileColors;
-import 'package:share_plus/share_plus.dart';
 
 part 'watch_party_layout.dart';
 part 'watch_party_access.dart';
@@ -30,40 +31,43 @@ class WatchPartyButton extends StatelessWidget {
   final PartySession session;
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<void>(
-    stream: session.changes,
-    builder: (context, _) {
-      final problem = const {
-        PartyPhase.mismatch,
-        PartyPhase.reconnecting,
-        PartyPhase.failed,
-        PartyPhase.unavailable,
-        PartyPhase.full,
-        PartyPhase.capacity,
-      }.contains(session.phase);
-      return Material(
-        type: MaterialType.transparency,
-        child: IconButton(
-          tooltip: 'Watch Party',
-          icon: Icon(
-            problem ? Icons.sync_problem_rounded : Icons.groups_rounded,
-            color: problem
-                ? Colors.amber
-                : session.active
-                ? const Color(0xff74e4ce)
-                : Colors.white,
-          ),
-          onPressed: () => showDialog<void>(
-            context: context,
-            routeSettings: const RouteSettings(name: 'eri/video-room'),
-            builder: (_) => WatchPartyDialog(
-              session: session,
-              es: JiruHubStorage.getSetting(SettingKey.language) == 'es',
+  Widget build(BuildContext context) => SameeriOverlayTheme(
+    child: StreamBuilder<void>(
+      stream: session.changes,
+      builder: (context, _) {
+        final colors = Theme.of(context).colorScheme;
+        final problem = const {
+          PartyPhase.mismatch,
+          PartyPhase.reconnecting,
+          PartyPhase.failed,
+          PartyPhase.unavailable,
+          PartyPhase.full,
+          PartyPhase.capacity,
+        }.contains(session.phase);
+        return Material(
+          type: MaterialType.transparency,
+          child: IconButton(
+            tooltip: 'Watch Party',
+            icon: Icon(
+              problem ? Icons.sync_problem_rounded : Icons.groups_rounded,
+              color: problem
+                  ? Colors.amber
+                  : session.active
+                  ? colors.primary
+                  : Colors.white,
+            ),
+            onPressed: () => showDialog<void>(
+              context: context,
+              routeSettings: const RouteSettings(name: 'eri/video-room'),
+              builder: (_) => WatchPartyDialog(
+                session: session,
+                es: JiruHubStorage.getSetting(SettingKey.language) == 'es',
+              ),
             ),
           ),
-        ),
-      );
-    },
+        );
+      },
+    ),
   );
 }
 
@@ -73,76 +77,71 @@ class WaitingForRoom extends StatelessWidget {
   const WaitingForRoom({super.key, required this.session});
   final PartySession session;
   @override
-  Widget build(BuildContext context) => StreamBuilder<void>(
-    stream: session.changes,
-    builder: (context, _) {
-      if (!session.active) return const SizedBox.shrink();
-      final requests = session.online && !session.following
-          ? session.lobby.pending.length
-          : 0;
-      if (!session.holding && requests == 0) return const SizedBox.shrink();
-      final es = JiruHubStorage.getSetting(SettingKey.language) == 'es';
-      final count = session.waitingFor;
-      final text = requests > 0
-          ? (es
-                ? 'Solicitudes · $requests · Revisar'
-                : 'Requests · $requests · Review')
-          : count == 0
-          ? (es ? 'Preparando tu episodio…' : 'Preparing your episode…')
-          : es
-          ? 'Esperando a $count ${count == 1 ? "invitado" : "invitados"}…'
-          : 'Waiting for $count ${count == 1 ? "guest" : "guests"}…';
-      return Material(
-        color: const Color(0xe91c2030),
-        borderRadius: BorderRadius.circular(24),
-        child: InkWell(
+  Widget build(BuildContext context) => SameeriOverlayTheme(
+    child: StreamBuilder<void>(
+      stream: session.changes,
+      builder: (context, _) {
+        if (!session.active) return const SizedBox.shrink();
+        final requests = session.online && !session.following
+            ? session.lobby.pending.length
+            : 0;
+        if (!session.holding && requests == 0) return const SizedBox.shrink();
+        final es = JiruHubStorage.getSetting(SettingKey.language) == 'es';
+        final colors = Theme.of(context).colorScheme;
+        final count = session.waitingFor;
+        final text = requests > 0
+            ? (es
+                  ? 'Solicitudes · $requests · Revisar'
+                  : 'Requests · $requests · Review')
+            : count == 0
+            ? (es ? 'Preparando tu episodio…' : 'Preparing your episode…')
+            : es
+            ? 'Esperando a $count ${count == 1 ? "invitado" : "invitados"}…'
+            : 'Waiting for $count ${count == 1 ? "guest" : "guests"}…';
+        return Material(
+          color: colors.surface.withValues(alpha: .95),
           borderRadius: BorderRadius.circular(24),
-          onTap: () => showDialog<void>(
-            context: context,
-            routeSettings: const RouteSettings(name: 'eri/video-room'),
-            builder: (_) => WatchPartyDialog(session: session, es: es),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 16),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (requests > 0)
-                  const Icon(
-                    Icons.person_add_alt_1_rounded,
-                    color: Color(0xff78e6d5),
-                    size: 18,
-                  )
-                else
-                  const SizedBox.square(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(24),
+            onTap: () => showDialog<void>(
+              context: context,
+              routeSettings: const RouteSettings(name: 'eri/video-room'),
+              builder: (_) => WatchPartyDialog(session: session, es: es),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 16),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (requests > 0)
+                    Icon(Icons.person_add_alt_1_rounded, color: colors.primary, size: 18)
+                  else
+                    SizedBox.square(
                     dimension: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Color(0xff74e4ce),
+                      color: colors.primary,
                     ),
                   ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Text(
-                    text,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      text,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                const Icon(
-                  Icons.groups_rounded,
-                  color: Color(0xff74e4ce),
-                  size: 20,
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Icon(Icons.groups_rounded, color: colors.primary, size: 20),
+                ],
+              ),
             ),
           ),
-        ),
-      );
-    },
+        );
+      },
+    ),
   );
 }
 
@@ -173,6 +172,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
   List<InternetAddress>? networks;
   InternetAddress? chosen;
   String? warning;
+  String? discordNotice;
   bool copied = false, reveal = false, shareProfile = false;
   bool _fromInvitation = false;
   RoomLink? _copiedAccess;
@@ -183,6 +183,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     setState(() {
       _copiedAccess = null;
       copied = reveal = false;
+      discordNotice = null;
       warning = null;
     });
     room.lobby.select(mode);
@@ -264,6 +265,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     if (room.active) return;
     setState(() {
       warning = null;
+      discordNotice = null;
       copied = false;
       reveal = false;
     });
@@ -425,6 +427,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       if (mounted &&
           PartyInvite.parse(room.invitation ?? '')?.shareable == code) {
         setState(() {
+          discordNotice = null;
           copied = true;
           _copiedAccess = null;
           warning = null;
@@ -469,49 +472,29 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
   Future<void> inviteOnDiscord() async {
     final invite = PartyInvite.parse(room.invitation ?? '');
     if (invite == null) return;
-    setState(() => warning = null);
-    try {
-      if (Platform.isAndroid || Platform.isIOS) {
-        await Share.share(invite.message);
-        return;
-      }
-      // Never bypass an active admission policy with a private invite.
-      final link = room.lobby.link;
-      final access = _gated ? link?.url : invite.message;
-      if (access == null) {
-        setState(
-          () => warning = t(
-            'El acceso de Discord todavía no está disponible.',
-            'Access from Discord is not available yet.',
-          ),
-        );
-        return;
-      }
-      await Clipboard.setData(ClipboardData(text: access));
-      if (!mounted ||
-          room.invitation != invite.code ||
-          link != room.lobby.link) {
-        return;
-      }
-      setState(() {
-        copied = link == null;
-        _copiedAccess = link;
-      });
-      final opened = await widget.openExternal(
-        Uri.https('discord.com', '/channels/@me'),
-      );
-      if (opened) return;
-    } catch (_) {
-      // The code remains selectable if the platform integration is missing.
-    }
-    if (mounted) {
-      setState(
-        () => warning = t(
-          'Copia la invitación y pégala en un mensaje privado de Discord.',
-          'Copy the invitation and paste it into a Discord direct message.',
-        ),
-      );
-    }
+    final link = room.lobby.link;
+    final gated = _gated;
+    final message = gated ? link?.url : invite.message;
+    if (message == null) return;
+    bool current() =>
+        mounted &&
+        room.active &&
+        room.invitation == invite.code &&
+        _gated == gated &&
+        room.lobby.link == link;
+    final notice = await shareViaDiscord(
+      context,
+      message: message,
+      es: widget.es,
+      stillValid: current,
+      openExternal: widget.openExternal,
+    );
+    if (notice == null || !current()) return;
+    setState(() {
+      copied = false;
+      warning = null;
+      discordNotice = notice;
+    });
   }
 
   final _sent = <(String, String)>{};
@@ -551,10 +534,10 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
               _PartyBox(
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.mark_email_unread_outlined,
                       size: 23,
-                      color: Color(0xffd1a6dd),
+                      color: Theme.of(context).colorScheme.primary,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -733,7 +716,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     );
   }
 
-  List<Widget> setup() {
+  List<Widget> setup(ColorScheme colors) {
     final invite = PartyInvite.parse(input.text);
     final joining = mode == _Mode.join;
     final direct = _fromInvitation && joining && invite?.online == true;
@@ -743,7 +726,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
         _PartyBox(
           child: Row(
             children: [
-              const Icon(Icons.lock_outline_rounded, color: Color(0xff78e6d5)),
+              Icon(Icons.lock_outline_rounded, color: colors.primary),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -970,7 +953,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     ];
   }
 
-  Widget participants() {
+  Widget participants(ColorScheme colors) {
     final guests = room.people - 1;
     final online = room.online;
     final live = online && room.realtimeConnected;
@@ -984,7 +967,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
               ? t('Renovando sesión', 'Renewing session')
               : t('Tiempo real', 'Realtime'))
         : t('Sincronización por HTTPS', 'HTTPS sync');
-    final accent = weak ? Colors.amber : const Color(0xff78e6d5);
+    final accent = weak ? Colors.amber : colors.primary;
     final seats = guests == 10
         ? t('Sala llena', 'Room full')
         : guests == 0
@@ -996,7 +979,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        color: const Color(0xff22263b),
+        color: colors.surfaceContainer,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1045,10 +1028,10 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(3),
                         color: seat == 0
-                            ? const Color(0xfff29dc2)
+                            ? colors.primary
                             : seat < room.people
-                            ? const Color(0xff78e6d5)
-                            : const Color(0xff43465d),
+                            ? colors.secondary
+                            : colors.onSurface.withValues(alpha: .16),
                       ),
                     ),
                   ),
@@ -1058,7 +1041,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
           const SizedBox(height: 9),
           Text(
             '${t("1 anfitrión", "1 host")} · $seats',
-            style: const TextStyle(color: Colors.white70, fontSize: 13),
+            style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
           ),
         ],
       ),
@@ -1111,7 +1094,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       ),
   ];
 
-  List<Widget> connected() => [
+  List<Widget> connected(ColorScheme colors) => [
     if (room.phase == PartyPhase.reconnecting) ...[
       Text(t('Intento ${room.attempt}', 'Attempt ${room.attempt}')),
       OutlinedButton.icon(
@@ -1120,7 +1103,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
         label: Text(t('Reintentar ahora', 'Retry now')),
       ),
     ],
-    if (room.people > 0) participants(),
+    if (room.people > 0) participants(colors),
     if (room.badges.any((b) => b != null))
       Wrap(
         spacing: 6,
@@ -1170,20 +1153,21 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
         ..._privateInvitation(code),
       OutlinedButton.icon(
         onPressed: _gated && room.lobby.link == null ? null : inviteOnDiscord,
-        icon: const Icon(Icons.share_outlined),
+        icon: const Icon(Icons.discord),
         label: Text(t('Invitar por Discord', 'Invite via Discord')),
       ),
       Text(
-        Platform.isAndroid || Platform.isIOS
-            ? t(
-                'Elige Discord y selecciona a quién invitar.',
-                'Choose Discord and select a recipient.',
-              )
-            : t(
-                'Se copiará el mensaje y se abrirá Discord. Pégalo en un chat privado para enviarlo.',
-                'The invitation will be copied and Discord will open. Paste it in a private chat to send it.',
-              ),
-        style: const TextStyle(fontSize: 13, color: Colors.white70),
+        discordNotice ??
+            (Platform.isAndroid || Platform.isIOS
+                ? t(
+                    'Elige Discord y selecciona a quién invitar.',
+                    'Choose Discord and select a recipient.',
+                  )
+                : t(
+                    'Elige el destinatario en Discord o usa el enlace de su chat privado.',
+                    'Choose someone in Discord or use their direct message link.',
+                  )),
+        style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
       ),
       if (_gated) ..._privateInvitation(code),
     ],
@@ -1204,127 +1188,132 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
   ];
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<void>(
-    stream: room.changes,
-    builder: (context, _) => _PartyPanel(
-      es: widget.es,
-      body: [
-        if (room.phase != PartyPhase.idle) ...[
-          Text(
-            status(),
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color:
-                  room.active &&
-                      room.phase != PartyPhase.mismatch &&
-                      room.phase != PartyPhase.reconnecting
-                  ? const Color(0xff78e6d5)
-                  : Colors.amber,
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-        if (room.active && room.holding) ...[
-          const LinearProgressIndicator(),
-          const SizedBox(height: 8),
-          Text(
-            t(
-              room.waitingFor == 0
-                  ? (room.destination?.watching == true
-                        ? 'Preparando tu episodio…'
-                        : 'Cargando la ficha…')
-                  : 'Esperando a que todos estén listos. Faltan ${room.waitingFor}.',
-              room.waitingFor == 0
-                  ? (room.destination?.watching == true
-                        ? 'Preparing your episode…'
-                        : 'Loading show details…')
-                  : 'Waiting for ${room.waitingFor} more to be ready.',
-            ),
-          ),
-        ],
-        if (room.active && room.navigates)
-          ValueListenableBuilder<String?>(
-            valueListenable: DesktopRoom.shared.issue,
-            builder: (context, issue, _) {
-              if (issue == null && room.phase != PartyPhase.mismatch) {
-                if (!room.holding || room.waitingFor == 0) {
-                  return const SizedBox.shrink();
-                }
-                return Text(
-                  t(
-                    'Todos necesitan Eri 0.1.14 o posterior y la misma fuente activa.',
-                    'Everyone needs Eri 0.1.14 or later and the same source enabled.',
-                  ),
-                );
-              }
-              final message = switch (issue) {
-                'unsupported' => t(
-                  'Esta reproducción no se puede compartir. Elige un episodio completo en el reproductor nativo.',
-                  'This playback mode cannot be shared. Choose a full episode in the native player.',
-                ),
-                'source' => t(
-                  'No se pudo abrir la ficha. Revisa que todos tengan la misma extensión activa y compatible.',
-                  'Cannot open this show. Make sure everyone has the same compatible source enabled.',
-                ),
-                _ => t(
-                  'No se pudo confirmar el episodio. Revisa que todos tengan la misma edición y duración.',
-                  'Cannot confirm this episode. Check that everyone has the same edition and duration.',
-                ),
-              };
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(message),
-                  if (room.following)
-                    TextButton(
-                      onPressed: DesktopRoom.shared.retry,
-                      child: Text(t('Volver a intentar', 'Try again')),
-                    ),
-                ],
-              );
-            },
-          ),
-        if (room.active) ...connected() else ...setup(),
-        if (warning != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Text(warning!, style: const TextStyle(color: Colors.amber)),
-          ),
-      ],
-      actions: [
-        OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 15),
-          ),
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(t('Cerrar', 'Close')),
-        ),
-        if (room.active)
-          TextButton(
-            onPressed: () {
-              unawaited(room.leave());
-              setState(() {
-                copied = reveal = false;
-                warning = null;
-              });
-            },
-            child: Text(
-              room.phase == PartyPhase.connecting
-                  ? t('Cancelar', 'Cancel')
-                  : room.following
-                  ? t('Salir de la sala', 'Leave room')
-                  : t('Finalizar sala', 'End room'),
-            ),
-          )
-        else
-          _PartyAction(
-            mode == _Mode.join
-                ? t('Unirme a la sala', 'Join room')
-                : t('Crear sala', 'Create room'),
-            mode == _Mode.join ? Icons.login_rounded : Icons.add_rounded,
-            networks?.isEmpty == true ? null : submit,
-          ),
-      ],
+  Widget build(BuildContext context) => SameeriOverlayTheme(
+    child: StreamBuilder<void>(
+      stream: room.changes,
+      builder: (context, _) => _panel(Theme.of(context).colorScheme),
     ),
+  );
+
+  Widget _panel(ColorScheme colors) => _PartyPanel(
+    es: widget.es,
+    body: [
+      if (room.phase != PartyPhase.idle) ...[
+        Text(
+          status(),
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color:
+                room.active &&
+                    room.phase != PartyPhase.mismatch &&
+                    room.phase != PartyPhase.reconnecting
+                ? colors.primary
+                : Colors.amber,
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
+      if (room.active && room.holding) ...[
+        const LinearProgressIndicator(),
+        const SizedBox(height: 8),
+        Text(
+          t(
+            room.waitingFor == 0
+                ? (room.destination?.watching == true
+                      ? 'Preparando tu episodio…'
+                      : 'Cargando la ficha…')
+                : 'Esperando a que todos estén listos. Faltan ${room.waitingFor}.',
+            room.waitingFor == 0
+                ? (room.destination?.watching == true
+                      ? 'Preparing your episode…'
+                      : 'Loading show details…')
+                : 'Waiting for ${room.waitingFor} more to be ready.',
+          ),
+        ),
+      ],
+      if (room.active && room.navigates)
+        ValueListenableBuilder<String?>(
+          valueListenable: DesktopRoom.shared.issue,
+          builder: (context, issue, _) {
+            if (issue == null && room.phase != PartyPhase.mismatch) {
+              if (!room.holding || room.waitingFor == 0) {
+                return const SizedBox.shrink();
+              }
+              return Text(
+                t(
+                  'Todos necesitan Eri 0.1.14 o posterior y la misma fuente activa.',
+                  'Everyone needs Eri 0.1.14 or later and the same source enabled.',
+                ),
+              );
+            }
+            final message = switch (issue) {
+              'unsupported' => t(
+                'Esta reproducción no se puede compartir. Elige un episodio completo en el reproductor nativo.',
+                'This playback mode cannot be shared. Choose a full episode in the native player.',
+              ),
+              'source' => t(
+                'No se pudo abrir la ficha. Revisa que todos tengan la misma extensión activa y compatible.',
+                'Cannot open this show. Make sure everyone has the same compatible source enabled.',
+              ),
+              _ => t(
+                'No se pudo confirmar el episodio. Revisa que todos tengan la misma edición y duración.',
+                'Cannot confirm this episode. Check that everyone has the same edition and duration.',
+              ),
+            };
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(message),
+                if (room.following)
+                  TextButton(
+                    onPressed: DesktopRoom.shared.retry,
+                    child: Text(t('Volver a intentar', 'Try again')),
+                  ),
+              ],
+            );
+          },
+        ),
+      if (room.active) ...connected(colors) else ...setup(colors),
+      if (warning != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Text(warning!, style: const TextStyle(color: Colors.amber)),
+        ),
+    ],
+    actions: [
+      OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 15),
+        ),
+        onPressed: () => Navigator.of(context).pop(),
+        child: Text(t('Cerrar', 'Close')),
+      ),
+      if (room.active)
+        TextButton(
+          onPressed: () {
+            unawaited(room.leave());
+            setState(() {
+              discordNotice = null;
+              copied = reveal = false;
+              warning = null;
+            });
+          },
+          child: Text(
+            room.phase == PartyPhase.connecting
+                ? t('Cancelar', 'Cancel')
+                : room.following
+                ? t('Salir de la sala', 'Leave room')
+                : t('Finalizar sala', 'End room'),
+          ),
+        )
+      else
+        _PartyAction(
+          mode == _Mode.join
+              ? t('Unirme a la sala', 'Join room')
+              : t('Crear sala', 'Create room'),
+          mode == _Mode.join ? Icons.login_rounded : Icons.add_rounded,
+          networks?.isEmpty == true ? null : submit,
+        ),
+    ],
   );
 }

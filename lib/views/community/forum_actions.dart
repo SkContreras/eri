@@ -6,6 +6,7 @@ import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/services/watch_party/protocol.dart' show newPartyKey;
+import 'discord_share.dart';
 import 'profile_art.dart';
 import 'profile_editor.dart';
 import 'text_limit.dart';
@@ -285,6 +286,12 @@ Future<void> shareCommunityLink(
           title: Text(t('Copiar enlace', 'Copy link')),
           onTap: () => Navigator.pop(ctx, ''),
         ),
+        if (link.kind == EriDestination.anime)
+          ListTile(
+            leading: const Icon(Icons.discord),
+            title: Text(t('Compartir por Discord', 'Share via Discord')),
+            onTap: () => Navigator.pop(ctx, 'discord'),
+          ),
         if (c.linked && link.kind == EriDestination.anime)
           ListTile(
             leading: const Icon(Icons.account_circle_outlined),
@@ -312,6 +319,20 @@ Future<void> shareCommunityLink(
     ),
   );
   if (target == null || !context.mounted) return;
+  if (target == 'discord') {
+    final notice = await shareViaDiscord(
+      context,
+      message: url,
+      animeTitle: link.value,
+      es: es,
+    );
+    if (context.mounted && notice != null) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(notice)));
+    }
+    return;
+  }
   if (target == 'bio') {
     if (c.code != owner) return;
     await showDialog<void>(

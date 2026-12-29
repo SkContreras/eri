@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
-import 'package:get/get.dart' show Get, Inst, Obx;
-import 'package:jiruhub/controllers/palette_controller.dart';
+import 'package:jiruhub/views/widgets/sameeri_overlay_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
@@ -142,7 +141,7 @@ class SocialBarState extends State<SocialBar> {
     if (!mounted || !c.linked) return;
     final result = await showDialog<EriLink>(
       context: context,
-      builder: (dialog) {
+      builder: (_) {
         final performance = HomePerformanceProfile.parse(
           JiruHubStorage.settings.get(SettingKey.homePerformanceProfile),
         );
@@ -155,12 +154,7 @@ class SocialBarState extends State<SocialBar> {
           medalSync: MedalAccount.shared.sync,
           showcaseStore: ShowcaseStore.onDevice(JiruHubStorage.settings),
         );
-        if (!Get.isRegistered<PaletteController>()) return panel;
-        final palette = Get.find<PaletteController>();
-        final base = Theme.of(dialog);
-        return Obx(
-          () => Theme(data: palette.chrome.materialTheme(base), child: panel),
-        );
+        return SameeriOverlayTheme(child: panel);
       },
     );
     if (result != null) _pending.add(() => _openLink(result));
@@ -187,29 +181,31 @@ class SocialBarState extends State<SocialBar> {
     if (invitation != null && room.active) {
       final change = await showDialog<bool>(
         context: context,
-        builder: (dialog) => AlertDialog(
-          title: Text(t('¿Cambiar de sala?', 'Switch rooms?')),
-          content: Text(
-            room.following
-                ? t(
-                    'Saldrás de tu sala actual.',
-                    'You will leave your current room.',
-                  )
-                : t(
-                    'Tu sala actual terminará para todos.',
-                    'Your current room will end for everyone.',
-                  ),
+        builder: (dialog) => SameeriOverlayTheme(
+          child: AlertDialog(
+            title: Text(t('¿Cambiar de sala?', 'Switch rooms?')),
+            content: Text(
+              room.following
+                  ? t(
+                      'Saldrás de tu sala actual.',
+                      'You will leave your current room.',
+                    )
+                  : t(
+                      'Tu sala actual terminará para todos.',
+                      'Your current room will end for everyone.',
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: Text(t('Cancelar', 'Cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: Text(t('Cambiar', 'Switch')),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: Text(t('Cancelar', 'Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text(t('Cambiar', 'Switch')),
-            ),
-          ],
         ),
       );
       if (change != true || !mounted) return;
@@ -321,11 +317,7 @@ class CommunityActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = warning
-        ? Colors.amberAccent
-        : active
-        ? scheme.secondary
-        : scheme.primary;
+    final color = warning ? Colors.amberAccent : scheme.primary;
     Widget action(SocialPage page, IconData icon, String title, int n) =>
         IconButton(
           tooltip: title,

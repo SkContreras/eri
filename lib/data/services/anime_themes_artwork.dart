@@ -27,6 +27,10 @@ class AnimeThemesArtwork {
   final _pending = <Uri, _ArtworkRequest>{};
   bool _decoderMissing = false;
 
+  /// Reuse a still already decoded for the queue without opening the video.
+  Uint8List? cached(AnimeTheme theme) =>
+      theme.spoiler ? null : _frames[AnimeTheme.trustedMediaUri(theme.videoUrl)];
+
   Future<Uint8List?> load(AnimeTheme theme, DiscoverCancellation scope) async {
     final video = AnimeTheme.trustedMediaUri(theme.videoUrl);
     if (_decoderMissing ||

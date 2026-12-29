@@ -19,6 +19,7 @@ import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/music_library_page.dart';
 import 'package:jiruhub/views/widgets/music/music_workspace.dart';
+import 'package:jiruhub/views/widgets/detail/music_artwork_thumbnail.dart';
 import 'package:jiruhub/views/widgets/shell/retained_tabs.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/music_playback.dart'
@@ -446,8 +447,21 @@ void main() {
       }
 
       player.setQueue(tracks);
-      await player.play(1);
       await settleFrames();
+      final filter = find.byKey(const ValueKey('music-queue-search'));
+      await tester.enterText(filter, 'LARGA 1');
+      await settleFrames();
+      expect(find.byKey(const ValueKey('music-queue-entry:500')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('music-queue-entry:501')));
+      await settleFrames();
+      expect(player.currentIndex, 1);
+      expect(player.queue, orderedEquals(tracks));
+      await tester.enterText(filter, '');
+      await settleFrames();
+      expect(
+        find.byKey(const ValueKey('music-queue-entry:500')),
+        findsOneWidget,
+      );
       final backend = backends.single;
       backend.durationEvents.add(const Duration(seconds: 90));
       await settleFrames();
@@ -503,6 +517,35 @@ void main() {
       expect(box.store[SettingKey.musicFloating], 'audio');
       expect(backend.calls.last, 'video:false');
       expect(surface, findsNothing);
+      final artwork = find.descendant(
+        of: mini,
+        matching: find.byType(MusicArtworkThumbnail),
+      );
+      expect(tester.widget<MusicArtworkThumbnail>(artwork).theme, tracks[1]);
+      expect(
+        tester.widget<MusicArtworkThumbnail>(artwork).cachedFramesOnly,
+        isTrue,
+      );
+      expect(
+        find.descendant(of: mini, matching: find.byType(BackdropFilter)),
+        findsOneWidget,
+      );
+      await tap('repeat');
+      expect(player.repeat, isTrue);
+      await tap('repeat');
+      await tap('mute');
+      expect(player.muted, isTrue);
+      await tap('mute');
+      expect(player.muted, isFalse);
+      await box.put(SettingKey.homePerformanceProfile, 'economy');
+      await settleFrames();
+      expect(
+        find.descendant(of: mini, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
+      expect(artwork, findsOneWidget);
+      await box.put(SettingKey.homePerformanceProfile, 'balanced');
+      await settleFrames();
       expect(player.position.inSeconds, 38);
       expect(backends, hasLength(1));
       await tap('open');
@@ -515,12 +558,14 @@ void main() {
       await settleFrames();
       await tap('next');
       expect(player.currentIndex, 2);
+      expect(tester.widget<MusicArtworkThumbnail>(artwork).theme, tracks[2]);
       expect(backends.last.calls, contains('video:false'));
       await tap('previous');
       expect(player.currentIndex, 1);
       await tap('mode');
       expect(box.store[SettingKey.musicFloating], 'video');
       expect(surface, findsOneWidget);
+      expect(artwork, findsNothing);
       await tap('close');
       expect(mini, findsNothing);
       expect(player.queue, orderedEquals(tracks));
