@@ -418,10 +418,11 @@ class _MainAppState extends State<MainApp> {
       themeMode: isTvEdition ? ThemeMode.dark : c.theme,
       locale: isTvEdition ? const Locale('es') : null,
       supportedLocales: isTvEdition ? const [Locale('es'), Locale('en')] : const [Locale('en', 'US')],
-      builder: isTvEdition ? (context, child) => TvFocusFrame(child: child ?? const SizedBox.shrink()) : null,
       theme: _buildTheme(Brightness.light, cjkFontFallback),
       darkTheme: _buildTheme(Brightness.dark, cjkFontFallback,black:c.themeText.value=='black'),
-      builder: (_, child) => Obx(() {
+      builder: (_, child) => isTvEdition
+          ? TvFocusFrame(child: child ?? const SizedBox.shrink())
+          : Obx(() {
         final style = Appearance.shared;
         final palette = style.palette;
         final content = CatalogDensity(columns: style.values.value['columns'] as int,

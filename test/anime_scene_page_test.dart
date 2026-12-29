@@ -247,12 +247,12 @@ void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   late Uint8List png;
   late _Picker picker;
-  late FilePicker originalPicker;
   setUpAll(() async {
     png = await _image();
   });
   setUp(() {
-    originalPicker = FilePicker.platform;
+    // file_picker 8 initializes the platform during native registration.
+    // Widget tests run in their own isolate without that registration.
     FilePicker.platform = picker = _Picker();
     binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) async {
       expect(call.method, 'readImage');
@@ -260,7 +260,6 @@ void main() {
     });
   });
   tearDown(() {
-    FilePicker.platform = originalPicker;
     binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null);
     binding.defaultBinaryMessenger.setMockMethodCallHandler(_viewer, null);
   });
