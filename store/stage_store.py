@@ -31,6 +31,10 @@ def stage(destination: Path):
             raise ValueError(f'Entrada de compilación no válida: {name}')
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True)
+        # Keep the declared artwork directory, but leave its instructions out
+        # of the packaged app. Future artwork still goes through validation.
+        if name == 'assets/community/showcase/README.md':
+            continue
         shutil.copyfile(source, target)
 
     # Share origin checks and HTML media controls, without the desktop site's

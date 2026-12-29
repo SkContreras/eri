@@ -1,3 +1,8 @@
+import 'package:jiruhub/data/providers/anilist_catalog.dart';
+import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/utils/catalog_labels.dart';
+import 'anilist_grid.dart';
+import 'discover_selection.dart';
 import 'package:jiruhub/views/widgets/anilist_retry.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/views/tv/tv_search.dart';
@@ -42,6 +47,7 @@ class UnifiedCatalog extends StatefulWidget {
   const UnifiedCatalog({super.key, required this.sources, required this.query, required this.type,
     required this.controller, required this.onSearch, required this.onType, required this.onMore,
     required this.onSource, this.cachedMedia = const [],
+    this.view, this.onViewChanged, this.loadPage = AnimeDiscovery.browse,
     this.canOpenSource, this.accessChanges, this.onRetry,
     this.localEvidence = const {}, this.metadataEnabled = false,
     this.metadataLoading = false, this.metadataFailed = false,
@@ -50,7 +56,11 @@ class UnifiedCatalog extends StatefulWidget {
     this.preferredAnimeId, this.preferredMangaId,
     this.episodeEngineEnabled=false,this.onEpisodeEngineChanged,
     this.performanceProfile = HomePerformanceProfile.balanced,
-    this.animationsEnabled = true, this.onPerformanceProfileChanged});
+    this.animationsEnabled = true, this.onPerformanceProfileChanged})
+    : assert(view == null || onViewChanged != null);
+  final DiscoverView? view;
+  final void Function(DiscoverView, AniListWork?)? onViewChanged;
+  final AniListLoader loadPage;
   final HomePerformanceProfile performanceProfile;
   final bool animationsEnabled;
   final ValueChanged<HomePerformanceProfile>? onPerformanceProfileChanged;
@@ -91,7 +101,48 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   String? tag;
   int? year;
   CatalogOrder order = CatalogOrder.relevance;
-  bool bySource = false, preferencesOpen = false;
+  bool _bySource = false, filtersOpen = false, preferencesOpen = false;
+  bool get bySource => widget.view?.bySource ?? _bySource;
+  bool get _online => !bySource && widget.view?.section.online == true;
+  String? status, season;
+  bool get _spanish => Localizations.localeOf(context).languageCode == 'es';
+  AniListFilter get _filter => (
+    section: widget.view!.section, query: widget.query, id: widget.preferredAnimeId,
+    genre: tag, year: year, order: order.name, status: status, season: season,
+  );
+
+  void _toggleSource() {
+    final view = widget.view;
+    if (view == null) {
+      setState(() => _bySource = !bySource);
+      return;
+    }
+    widget.onViewChanged!((section: view.section, bySource: !bySource), null);
+  }
+
+  Future<void> _selectWork(AniListWork item) async {
+    if (_opening || !_online || !widget.metadataEnabled) return;
+    if (item['type'] == 'MANGA') {
+      final target = item['format'] == 'NOVEL' ? DiscoverSection.novel : DiscoverSection.comic;
+      widget.onViewChanged!((section: target, bySource: false), item);
+      return;
+    }
+    final filter = _filter;
+    final access = widget.accessChanges?.value;
+    bool current() => mounted && _online && widget.metadataEnabled && _foreground &&
+        _filter == filter && access == widget.accessChanges?.value;
+    _opening = true;
+    try {
+      await openDiscoveredAnime(context, item, current: current,
+        onOpen: widget.onOpenVerifiedDetail,
+        manualSearch: () => widget.onViewChanged!(
+          (section: DiscoverSection.anime, bySource: true), item));
+    } catch (_) {
+      if (current()) await _showUnavailable('search.detail-load-failed'.i18n);
+    } finally {
+      _opening = false;
+    }
+  }
   final _collapsedSources = <String>{};
   bool _opening = false;
   final scroll = ScrollController();
@@ -108,10 +159,10 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   Map<int, ({int root, String title})> _series = const {};
   Map<CatalogDestination, ({int root, int release, String title})> _bindings = const {};
   bool get _hasMetadataPreferences => widget.onMetadataChanged != null &&
-      (widget.type == null || widget.type == ExtensionType.bangumi);
+      (_online || widget.type == null || widget.type == ExtensionType.bangumi);
   bool get _hasPreferences => _hasMetadataPreferences || widget.onPerformanceProfileChanged != null;
   CatalogFilters get _currentFilters => (type: widget.type, tag: tag, year: year, order: order);
-  int get filterCount => (widget.type == null ? 0 : 1) + (tag == null ? 0 : 1) +
+  int get filterCount => (_online ? ((status == null ? 0 : 1) + (season == null ? 0 : 1)) : (widget.type == null ? 0 : 1)) + (tag == null ? 0 : 1) +
       (year == null ? 0 : 1) + (order == CatalogOrder.relevance ? 0 : 1);
 
   @override
@@ -154,7 +205,12 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       year = null;
     }
     if (!_hasPreferences) preferencesOpen = false;
-    if (oldWidget.type != widget.type || oldWidget.query != widget.query) {
+    if (oldWidget.view != widget.view) {
+      status = season = null;
+      filtersOpen = false;
+      order = CatalogOrder.relevance;
+    }
+    if (oldWidget.view != widget.view || oldWidget.type != widget.type || oldWidget.query != widget.query) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && scroll.hasClients) scroll.jumpTo(0);
       });
@@ -315,6 +371,9 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     ),
   );
 
+  Widget _pill(String label, bool selected, VoidCallback action) =>
+      DiscoverMotionPill(label: label, selected: selected, onTap: action);
+
   Widget _search(ColorScheme scheme) => isTvEdition
       ? TvSearch(controller:widget.controller,onSearch:widget.onSearch)
       : DecoratedBox(
@@ -326,7 +385,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     onChanged: (value) { if (value.isEmpty && widget.query.isNotEmpty) widget.onSearch(''); },
     style: const TextStyle(color: Colors.white),
     decoration: InputDecoration(
-      hintText: 'search.unified-hint'.i18n, hintStyle: const TextStyle(color: _muted),
+      hintText: (_online ? 'search.catalog-hint' : 'search.unified-hint').i18n, hintStyle: const TextStyle(color: _muted),
       prefixIcon: IconButton(tooltip: 'search.submit-query'.i18n,
         icon: const Icon(Icons.search_rounded, color: _muted, size: 21),
         onPressed: () => widget.onSearch(widget.controller.text.trim())),
@@ -344,34 +403,20 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     ),
   ));
 
-  Widget _preferencesButton(ColorScheme scheme) => Semantics(
-    selected: preferencesOpen,
-    child: AnimatedContainer(
-      duration: _catalogActive && widget.animationsEnabled && _effects != DiscoverEffects.economy
-        ? DiscoverMotion.duration(context, DiscoverMotion.control) : Duration.zero,
-      curve: DiscoverMotion.curve,
-      decoration: DiscoverGlassTheme.pillHalo(preferencesOpen, scheme: scheme,
-        shadows: _catalogActive && _effects.shadows),
-      child: Material(
-        color: Colors.transparent,
-        child: Ink(
-          decoration: DiscoverGlassTheme.pill(preferencesOpen, scheme: scheme),
-          child: IconButton(
-            style: IconButton.styleFrom(
-              minimumSize: const Size.square(44),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(DiscoverGlassTheme.pillRadius))),
-            tooltip: 'search.preferences'.i18n,
-            onPressed: () => setState(() {
-              preferencesOpen = !preferencesOpen;
-            }),
-            icon: Icon(Icons.settings_outlined,
-              color: preferencesOpen ? const Color(0xFF191828) :
-                widget.metadataEnabled ? scheme.primary : _muted, size: 20),
-          ),
-        ),
-      ),
+  Widget _preferencesButton(ColorScheme scheme) => IconButton(
+    tooltip: 'search.preferences'.i18n,
+    isSelected: preferencesOpen,
+    style: IconButton.styleFrom(
+      backgroundColor: preferencesOpen ? scheme.primary.withValues(alpha: .22) : Colors.white.withValues(alpha: .05),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9),
+        side: BorderSide(color: preferencesOpen ? scheme.primary : Colors.white12)),
+      minimumSize: const Size.square(44),
     ),
+    onPressed: () => setState(() {
+      preferencesOpen = !preferencesOpen;
+      if (preferencesOpen) filtersOpen = false;
+    }),
+    icon: const Icon(Icons.tune_rounded, color: _muted, size: 19),
   );
 
   // Recolor only the controls when the highlighted poster changes. Keep the
@@ -395,20 +440,46 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     final scheme = Theme.of(context).colorScheme;
     final packages = sources.map((s) => s.runitme.extension.package);
     final allCollapsed = bySource && packages.every(_collapsedSources.contains);
+    final narrow = width < 530;
+    final types = Wrap(spacing: narrow ? 5 : 8, runSpacing: 6, children: [
+      if (widget.view != null && !bySource)
+        for (final section in DiscoverSection.values)
+          _pill(switch (section) {
+            DiscoverSection.all => 'search.all'.i18n,
+            DiscoverSection.anime => 'Anime',
+            DiscoverSection.manga => 'Manga',
+            DiscoverSection.comic => 'extension-type.comic'.i18n,
+            DiscoverSection.novel => 'extension-type.novel'.i18n,
+            DiscoverSection.movies => 'search.movies'.i18n,
+          }, section == widget.view!.section, () {
+            if (section != widget.view!.section) {
+              widget.onViewChanged!((section: section, bySource: false), null);
+            }
+          })
+    ]);
     final addSource = DiscoverMotionPill(
       label: 'extension.add-source.title'.i18n, selected: false,
       onTap: () => chooseFirstSource(context, type: widget.type, query: widget.query),
       icon: Icons.add_rounded,
     );
     final filter = DiscoverMotionPill(
-      label: '${'search.filter'.i18n}${filterCount == 0 ? '' : ' ($filterCount)'}',
-      selected: filterCount > 0, onTap: () => _showFilters(context, catalog, sources),
+      label: '${(_online && !narrow ? 'search.advanced' : 'search.filter').i18n}${filterCount == 0 ? '' : ' ($filterCount)'}',
+      selected: filtersOpen || filterCount > 0, onTap: () {
+        if (!_online) {
+          _showFilters(context, catalog, sources);
+          return;
+        }
+        setState(() {
+          filtersOpen = !filtersOpen;
+          if (filtersOpen) preferencesOpen = false;
+        });
+      },
       accent: true,
       icon: Icons.tune_rounded,
     );
     final grouping = DiscoverMotionPill(
       label: 'search.by-source'.i18n, selected: bySource,
-      onTap: () => setState(() => bySource = !bySource), icon: Icons.layers_outlined);
+      onTap: _toggleSource, icon: Icons.layers_outlined);
     final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(.84, double.infinity);
     final desktop = width >= 1120 * scale;
     final heading = SectionHeading('search.discover'.i18n, compact: !desktop);
@@ -419,7 +490,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       child: child,
     );
     final actions = <Widget>[
-      if (sources.isNotEmpty) ...[action(addSource, .22), const SizedBox(width: 8)],
+      if (sources.isNotEmpty || _online) ...[action(addSource, .22), const SizedBox(width: 8)],
       action(filter, .15),
       const SizedBox(width: 8),
       action(grouping, .17),
@@ -445,8 +516,15 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
           else ...[
             _search(scheme),
             const SizedBox(height: 10),
-            Wrap(spacing: 8, runSpacing: 6, children: [if (sources.isNotEmpty) addSource, filter, grouping]),
+            Wrap(spacing: 8, runSpacing: 6, children: [if (sources.isNotEmpty || _online) addSource, filter, grouping]),
           ],
+        ],
+        if (widget.view != null && !bySource) ...[
+          if (!narrow) Padding(padding: const EdgeInsets.only(top: 6),
+            child: Text((_online ? 'search.catalog-subtitle' : 'search.sources-subtitle').i18n,
+              style: const TextStyle(fontSize: 13, color: _muted))),
+          const SizedBox(height: 10),
+          types,
         ],
         if (bySource && sources.length > 1)
           Align(alignment: Alignment.centerRight, child: TextButton.icon(
@@ -543,6 +621,96 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     ]),
   );
 
+  Widget _menu<T>(String label, T selected, Map<T, String> options, ValueChanged<T> change) =>
+      PopupMenuButton<T>(
+        tooltip: label, initialValue: selected, onSelected: change,
+        itemBuilder: (_) => [for (final o in options.entries) CheckedPopupMenuItem<T>(
+          value: o.key, checked: o.key == selected, child: Text(o.value))],
+        color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF22243C) : null,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0x19DDD4FE),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (selected is CatalogOrder) ...[
+                const Icon(Icons.swap_vert_rounded, size: 16, color: _muted),
+                const SizedBox(width: 6),
+              ],
+              Flexible(child: !_online
+                ? Text('$label · ${options[selected] ?? selected}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white))
+                : Text.rich(TextSpan(children: [
+                TextSpan(text: '$label  ', style: const TextStyle(color: _muted)),
+                TextSpan(text: options[selected] ?? '$selected',
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+              ]), style: const TextStyle(color: Colors.white, fontSize: 13),
+                  maxLines: 1, overflow: TextOverflow.ellipsis)),
+              const SizedBox(width: 7),
+              const Icon(Icons.expand_more, size: 16, color: _muted),
+            ]),
+          )),
+      );
+
+  Widget _permission() => SliverToBoxAdapter(child: Center(child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 480),
+    child: Padding(padding: const EdgeInsets.symmetric(vertical: 32),
+      child: Column(children: [
+        const Icon(Icons.auto_stories_outlined, size: 36),
+        const SizedBox(height: 15),
+        Text('search.metadata-explanation'.i18n, textAlign: TextAlign.center),
+        const SizedBox(height: 14),
+        Wrap(spacing: 10, alignment: WrapAlignment.center, children: [
+          FilledButton(onPressed: () => widget.onMetadataChanged?.call(true),
+            child: Text('search.enable-catalog'.i18n)),
+          OutlinedButton(onPressed: _toggleSource, child: Text('search.by-source'.i18n)),
+        ]),
+      ]),
+    ),
+  )));
+
+  Widget _catalogFilters() {
+    final lastYear = DateTime.now().year + 2;
+    final genres = [...AniListCatalog.genres]..sort((a,b) =>
+      CatalogLabels.genre(a,_spanish).compareTo(CatalogLabels.genre(b,_spanish)));
+    final any = 'search.any'.i18n;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Divider(height: 26, thickness: 1, color: Colors.white12),
+      Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          _menu<String>('search.tag'.i18n, tag ?? '', {
+            '': any, for (final genre in genres) genre: CatalogLabels.genre(genre, _spanish),
+          }, (v) => _setFilters(v.isEmpty ? null : v, year)),
+          _menu<int>('search.year'.i18n, year ?? 0, {
+            0: any, for (int y = lastYear; y >= 1900; y--) y: '$y',
+          }, (v) => _setFilters(tag, v == 0 ? null : v)),
+          _menu<CatalogOrder>('search.sort'.i18n, order, {
+            for (final value in CatalogOrder.values) value: 'search.${value.name}'.i18n,
+          }, (v) => setState(() => order = v)),
+          if (filtersOpen || status != null)
+            _menu<String>('search.status'.i18n, status ?? '', {
+              '': any,
+              for (final v in ['RELEASING', 'FINISHED', 'NOT_YET_RELEASED', 'HIATUS'])
+                v: _spanish ? CatalogLabels.status(v, true) : 'search.$v'.i18n,
+            }, (v) => setState(() => status = v.isEmpty ? null : v)),
+          if (widget.view?.section != DiscoverSection.manga && (filtersOpen || season != null))
+            _menu<String>('search.season'.i18n, season ?? '', {
+              '': any, for (final v in ['WINTER','SPRING','SUMMER','FALL']) v: 'search.$v'.i18n,
+            }, (v) => setState(() => season = v.isEmpty ? null : v)),
+          if (filterCount > 0) TextButton(onPressed: _reset, child: Text('search.reset'.i18n)),
+        ]),
+    ]);
+  }
+
+  void _setFilters(String? nextTag, int? nextYear) {
+    if (tag == nextTag && year == nextYear) return;
+    setState(() { tag = nextTag; year = nextYear; });
+    widget.onFiltersChanged?.call((tag: nextTag, year: nextYear));
+    if (scroll.hasClients) scroll.jumpTo(0);
+  }
+
   Future<void> _showFilters(BuildContext context, CatalogResults catalog,
       List<SearchResult> sources) async {
     if (preferencesOpen) setState(() => preferencesOpen = false);
@@ -566,7 +734,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         initial: initial, tags: tags, years: years,
       ),
     );
-    if (!mounted || selection == null || _currentFilters != initial ||
+    if (!mounted || _online || selection == null || _currentFilters != initial ||
         widget.query != query || widget.accessChanges?.value != access) {
       return;
     }
@@ -591,7 +759,17 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     if (scroll.hasClients) scroll.jumpTo(0);
   }
 
-  void _reset() => _apply(defaultCatalogFilters);
+  void _reset() {
+    if (!_online) {
+      _apply(defaultCatalogFilters);
+      return;
+    }
+    setState(() {
+      status = season = null;
+      order = CatalogOrder.relevance;
+    });
+    _setFilters(null, null);
+  }
 
   Widget _activeFilterSummary(CatalogResults catalog, String scope) => Padding(
     padding: const EdgeInsets.only(top: 8),
@@ -740,14 +918,14 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
   Widget _buildCatalog(BuildContext context) {
     _paletteCache.configure(capacity: _paletteEnabled ? _effects.paletteCapacity : 0,
       maxPending: _paletteEnabled ? _effects.maxPendingPalettes : 0);
-    final session = (widget.query, widget.type, tag, year, widget.accessChanges?.value,
+    final session = (widget.view, widget.query, widget.type, tag, year, order, status, season, widget.accessChanges?.value,
       widget.performanceProfile);
     if (_lightingSession != session) {
       _lightingSession = session;
       _paletteCache.cancelPending();
       _ambient.reset();
     }
-    final sources = widget.sources.where((source) => _allowed(source.runitme.extension)).toList();
+    final sources = _online ? <SearchResult>[] : widget.sources.where((source) => _allowed(source.runitme.extension)).toList();
     final catalog = _catalogCache.resolve(sources, widget.query, media: widget.cachedMedia,
       evidence: widget.localEvidence, preferredAnimeId: widget.preferredAnimeId,
       preferredMangaId: widget.preferredMangaId);
@@ -790,16 +968,16 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     final sections = bySource ? projection.sections : const <String, List<CatalogDisplayGroup>>{};
     return DiscoverEffectsScope(effects: _effects, active: _catalogActive,
       animations: widget.animationsEnabled,
-      child: Padding(
-      padding: DiscoverGridLayout.panelPadding,
-      child: DiscoverGlassPanel(ambient: _ambient, child: LayoutBuilder(
+      child: DiscoverGlassPanel(ambient: _ambient, child: Padding(
+        padding: _online ? EdgeInsets.zero : DiscoverGridLayout.panelPadding,
+        child: LayoutBuilder(
         builder: (context, box) {
           final layout = DiscoverGridLayout.resolve(box.maxWidth,
             preferredColumns: CatalogDensity.of(context), textScaler: MediaQuery.textScalerOf(context));
           final inset = layout.inset;
           final width = layout.contentWidth;
           return CustomScrollView(controller: scroll, scrollCacheExtent: ScrollCacheExtent.pixels(_effects.cacheExtent), slivers: [
-            SliverPadding(padding: EdgeInsets.fromLTRB(inset, 14, inset, 12), sliver: SliverToBoxAdapter(
+            SliverPadding(padding: EdgeInsets.fromLTRB(inset, 15, inset, 15), sliver: SliverToBoxAdapter(
               child: _themedControls(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Builder(builder: (context) => _header(context, width, catalog, sources)),
                 if (_hasPreferences && preferencesOpen) _preferencePanel(),
@@ -809,9 +987,10 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
                     Expanded(child:Text('search.unified-engine-disabled'.i18n,style:const TextStyle(color:_muted,fontSize:12))),
                     TextButton(onPressed:()=>widget.onEpisodeEngineChanged!(true),child:Text('search.unified-engine-enable'.i18n)),
                   ])),
-                if (preferencesOpen && _hasMetadataPreferences && widget.metadataEnabled &&
+                if (!_online && preferencesOpen && _hasMetadataPreferences && widget.metadataEnabled &&
                     (widget.metadataLoading || widget.metadataFailed)) _metadataStatus(),
-                if (filterCount > 0) _activeFilterSummary(catalog, scope),
+                if (_online) _catalogFilters()
+                else if (filterCount > 0) _activeFilterSummary(catalog, scope),
                 if (busy) const Padding(padding: EdgeInsets.only(top: 10),
                   child: LinearProgressIndicator(minHeight: 2)),
                 if (bySource && canRetry)
@@ -829,7 +1008,15 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
                   Text('search.missing-sort'.i18n, style: const TextStyle(color: _muted)),
               ])),
             )),
-            if (sources.isEmpty)
+            if (_online)
+              SliverPadding(padding: EdgeInsets.symmetric(horizontal: inset),
+                sliver: !widget.metadataEnabled ? _permission() : AniListGrid(
+                  filter: _filter, load: widget.loadPage, onSelect: _selectWork,
+                  delegate: layout.delegate, active: _catalogActive && (ModalRoute.isCurrentOf(context) ?? true),
+                  palette: _paletteEnabled ? _paletteCache : null,
+                  ambient: _paletteEnabled ? _ambient : null, session: _lightingSession,
+                ))
+            else if (sources.isEmpty)
               SliverToBoxAdapter(child: SearchAllExtSearch(kw: widget.query, type: widget.type, runtimeList: const [], onClickMore: (_) {}))
             else if (rows.isEmpty && !busy && !bySource)
               SliverToBoxAdapter(child: Center(child: Column(children: [
@@ -852,7 +1039,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
                   child: Text((activeFilters && rows.isEmpty ? 'search.more-filtered' : 'search.more').i18n))))),
           ]);
         },
-      )),
-    ));
+      ))),
+    );
   }
 }

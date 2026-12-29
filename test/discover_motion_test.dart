@@ -169,7 +169,8 @@ void main() {
     await tester.tap(pill);
     await tester.pump();
     expect(tester.widget<DiscoverMotionPill>(pill).selected,isTrue);
-    expect(tester.widget<Text>(find.text('Anime')).style!.color,const Color(0xFF191828));
+    // Selected categories now use a translucent tint over the dark surface.
+    expect(tester.widget<Text>(find.text('Anime')).style!.color, Colors.white);
     await tester.pumpAndSettle();
     expect(tester.getSize(pill),size);
     await mouse.removePointer();

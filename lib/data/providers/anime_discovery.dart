@@ -9,6 +9,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:jiruhub/data/providers/anilist_requests.dart';
+import 'package:jiruhub/data/providers/anilist_catalog.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
@@ -1035,6 +1036,16 @@ class AnimeDiscovery {
 
   static bool get discoverMetadataEnabled =>
       JiruHubStorage.getSetting(SettingKey.discoverOnlineMetadata) == true;
+
+  /// Only the submitted catalogue query is sent. Keep these pages in the
+  /// active screen, outside recommendation history and the disk cache.
+  static Future<AniListPage> browse(AniListFilter filter, int page, CancelToken token) async {
+    if (!discoverMetadataEnabled || token.isCancelled) throw StateError('Discover inactive');
+    final result = await _query(AniListCatalog.query, AniListCatalog.variables(filter, page),
+        token, stage: 'catalog');
+    if (!discoverMetadataEnabled || token.isCancelled) throw StateError('Discover inactive');
+    return AniListCatalog.parse(result?['Page']);
+  }
 
   /// Small, separately authorized batches of public anime titles. Unlike
   /// lookup(), retain all candidate IDs so ambiguity can be checked locally.

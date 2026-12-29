@@ -45,6 +45,8 @@ class DesktopPackageTest(unittest.TestCase):
                          (stage_store.ROOT / 'store/episode_web_policy.h').read_bytes())
         self.assertFalse((destination / 'third_party/media_kit_video_windows').exists())
         self.assertFalse((destination / 'assets/desktop').exists())
+        self.assertTrue((destination / 'assets/community/showcase').is_dir())
+        self.assertFalse((destination / 'assets/community/showcase/README.md').exists())
 
     def write(self):
         with zipfile.ZipFile(self.zip, 'w') as bundle:

@@ -363,7 +363,9 @@ class HomeRecommendationSources {
                 await _request<ExtensionDetail>(() => runtime.detail(url), active);
             if (!active() || !titleMatches(detail.title) || !_hasEpisodes(detail)) return false;
             final coverId = DiscoverIdentityIndex.artworkAniListId(detail.cover);
-            if (id != null && coverId != null && coverId != id) return false;
+            final detailId = HomeAnimeIdentity.positiveId(detail.anilistId);
+            if (id != null && (coverId != null && coverId != id ||
+                detailId != null && detailId != id)) return false;
             final source = (package: package, url: url);
             if (rememberIdentity && id != null &&
                 !await HomeAnimeIdentityStore.compatible(source, id)) return false;

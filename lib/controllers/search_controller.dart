@@ -111,6 +111,8 @@ class SearchPageController extends GetxController {
   final search = ''.obs;
   final searchResultList = <SearchResult>[].obs;
   int _generation = 0;
+  // Retain the mode across runtime refreshes and permission changes.
+  bool deferSources = false;
   bool needRefresh = true;
   bool _isPageOpen = false;
   bool get isPageOpen => _isPageOpen;
@@ -168,6 +170,11 @@ class SearchPageController extends GetxController {
       filterSelection = filters ?? DiscoverFilters.empty;
     }
     cuurentExtensionType.value = type;
+    if (deferSources) {
+      searchResultList.clear();
+      needRefresh = false;
+      return;
+    }
     final exts = _runtimes().toList();
     _pageCache.retainRuntimes(exts);
     if (type != null) {
@@ -196,6 +203,10 @@ class SearchPageController extends GetxController {
 
   Future<void> getResult(int generation, {bool filtersOnly = false}) async {
     if (_closed || generation != _generation) return;
+    if (deferSources) {
+      _submittedQuery = search.value.trim();
+      return;
+    }
     searchResultList.removeWhere((source) => !_allowed(source.runitme));
     final query = search.value.trim();
     _submittedQuery = query;
