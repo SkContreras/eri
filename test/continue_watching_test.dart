@@ -1,12 +1,53 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:hive/hive.dart';
+import 'package:jiruhub/controllers/home_controller.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
+import 'package:jiruhub/data/services/home_playback_history.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
+import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/widgets/home/continue_watching.dart';
 import 'package:jiruhub/views/widgets/home/home_media_poster.dart';
+import 'package:jiruhub/views/widgets/home/watching_history.dart';
 import 'package:jiruhub/views/widgets/media_poster.dart';
+
+class _Settings extends Fake implements Box<dynamic> {
+  final events = StreamController<BoxEvent>.broadcast(sync: true);
+  bool allowed = true;
+
+  @override
+  dynamic get(dynamic key, {dynamic defaultValue}) =>
+      key == SettingKey.enableNSFW ? allowed : defaultValue;
+
+  @override
+  Stream<BoxEvent> watch({dynamic key}) => events.stream.where((e) => e.key == key);
+
+  @override
+  Future<void> put(dynamic key, dynamic value) async {
+    expect(key, SettingKey.enableNSFW);
+    allowed = value as bool;
+    events.add(BoxEvent(key, value, false));
+  }
+}
+
+class _Home extends HomePageController {
+  _Home(this.rows);
+  final List<History> rows;
+  late Future<void> initial;
+  Completer<List<History>>? pending;
+
+  @override
+  Future<void> onRefresh() => initial = refreshHistory();
+
+  @override
+  Future<List<History>> loadHistory(Future<void>? favoritesReady) =>
+      pending?.future ?? Future.value(rows);
+}
 
 void main() {
   test('reads persisted seconds and clock formats', () {
@@ -116,4 +157,77 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('adult permission filters the mounted rail and full history without losing progress',
+      (tester) async {
+    final settings = _Settings();
+    JiruHubStorage.settings = settings;
+    Get.testMode = true;
+    Get.put(PaletteController());
+    addTearDown(() async {
+      Get.reset();
+      Get.testMode = false;
+      ExtensionUtils.installedExtensions.remove('custom.fixture');
+      await settings.events.close();
+    });
+    History episode(String package, {bool restored = false}) =>
+        (restored ? RestoredPlaybackHistory(episodeUrl: '/episode') : History())
+          ..package = package
+          ..url = '/$package'
+          ..title = package
+          ..type = ExtensionType.bangumi
+          ..episodeGroupId = 0
+          ..episodeId = 1
+          ..episodeTitle = 'Episode 2'
+          ..progress = '300'
+          ..totalProgress = '1200';
+    final regular = episode('removed-source');
+    final rows = [regular, episode('tiohentai'), episode('hentaila.com', restored: true),
+      episode('custom.fixture')];
+    final home = _Home(rows);
+    await tester.runAsync(() async {
+      Get.put<HomePageController>(home);
+      await home.initial;
+    });
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Obx(() =>
+        ContinueWatching(histories: home.resents.toList())))));
+    int count() => tester.widget<HomePosterRail>(
+        find.byKey(const ValueKey('continue-watching-rail'))).itemCount;
+    expect(count(), 4);
+
+    home.pending = Completer<List<History>>();
+    final reload = home.refreshHistory();
+    await JiruHubStorage.setSetting(SettingKey.enableNSFW, false);
+    await tester.pumpAndSettle();
+    expect(count(), 2);
+    // Newly installed but disabled sources do not have a live runtime.
+    ExtensionUtils.installedExtensions['custom.fixture'] = Extension(
+      package: 'custom.fixture', author: 'test', version: '1', lang: 'es',
+      license: '', type: ExtensionType.bangumi, webSite: 'https://custom.test/',
+      name: 'Test', nsfw: true,
+    );
+    ExtensionUtils.runtimeChanges.value++;
+    home.pending!.complete(rows);
+    await reload;
+    await tester.pumpAndSettle();
+    expect(home.resents.toList(), [regular]);
+    expect(count(), 1);
+    expect(tester.widget<MediaPoster>(find.byType(MediaPoster)).title, regular.title);
+
+    await tester.tap(find.text('home.view-all'));
+    await tester.pumpAndSettle();
+    List<History> visible() => tester.widget<WatchingHistory>(find.byType(WatchingHistory)).histories;
+    expect(visible(), [regular]);
+    await JiruHubStorage.setSetting(SettingKey.enableNSFW, true);
+    await tester.pumpAndSettle();
+    expect(visible(), rows);
+    expect(visible()[2].progress, '300');
+    await JiruHubStorage.setSetting(SettingKey.enableNSFW, false);
+    await tester.pumpAndSettle();
+    expect(visible(), [regular]);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(count(), 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
