@@ -1,7 +1,7 @@
 // Test fixture for verify_anilist.mjs. No AniList requests or profile access.
 import 'dart:io';
 
-import '../../lib/services/accounts/anilist_oauth.dart';
+import 'package:jiruhub/services/accounts/anilist_oauth.dart';
 
 Future<void> main() async {
   final receiver = AniListLoopback();
