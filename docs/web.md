@@ -49,6 +49,8 @@ La [web del repositorio](https://skcontreras.github.io/eri/) incluye la [página
 
 Ejecuta `node tools/watch_party/build_pages.mjs` para generar el sitio en `build/eri-pages`. Conserva las páginas de privacidad y condiciones al actualizar `gh-pages`. Comprueba el catálogo con cuenta en `/eri/extensiones/`, el acceso a Microsoft Store en `/eri/tienda/` y las huellas de `packages/index.json` antes de publicar.
 
+El retorno de [AniList en escritorio](cuentas-vinculadas.md#vincular-anilist-en-escritorio) se genera en `anilist/index.html` con el script y los estilos integrados y sus huellas CSP. Para verificarlo, deja libre el puerto local 49328 y ejecuta `node tools/watch_party/verify_anilist.mjs` sobre el sitio generado o agrega `--live` para probar GitHub Pages. Usa `playwright-core`, Chromium y Dart. Puedes indicar las rutas de sus ejecutables con `ERI_CHROMIUM` y `ERI_DART`. La prueba usa una autorización ficticia con el receptor real y no accede a cuentas.
+
 ## Desarrollo y publicación en Vercel
 
 Se usa [tools/watch_party/invite](../tools/watch_party/invite), con los recursos compartidos de [assets/community](../assets/community). Necesitas Node 24 o posterior e ImageMagick 7 para preparar el sitio. Desde la raíz del repositorio, ejecuta lo siguiente.

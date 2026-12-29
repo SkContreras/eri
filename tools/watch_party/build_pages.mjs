@@ -6,6 +6,7 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { origin } from './invite/links.js';
+import { buildAniList } from './build_anilist.mjs';
 
 const build = fileURLToPath(new URL('../../build/', import.meta.url));
 const source = join(build, 'eri-web');
@@ -31,6 +32,7 @@ function rewrite(text, pairs) {
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 await write('.nojekyll', '');
+await buildAniList(out);
 for (const name of ['fonts', 'images', 'icons.svg', 'mark.svg', 'catalog.js', 'extensiones.js', 'extensiones.css', 'packages', 'extensions.js', 'account.js', 'cloud.js', 'handoff.js', 'appearance.js', 'appearance.css', 'settings.js', 'library.js']) {
   await cp(join(source, name), join(out, name), { recursive: true });
 }

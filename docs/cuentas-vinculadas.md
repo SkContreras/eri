@@ -57,9 +57,11 @@ Si aparece un aviso sobre el llavero en Linux, desbloquea el llavero de tu sesi�
 
 Pulsa **Conectar AniList** y autoriza **Sameeri Desktop** en el navegador. Sameeri valida la cuenta y cierra el diálogo automáticamente. Si caduca el permiso o el puerto local está ocupado, puedes reintentar o elegir **Vincular manualmente**. Solo **Pegar y vincular** lee el portapapeles.
 
-Windows y Linux usan el [flujo OAuth de AniList](https://docs.anilist.co/guide/auth/implicit) con el cliente público `62151`. AniList toma la dirección de retorno `http://127.0.0.1:49328/eri/anilist` de la configuración del cliente. Incluir también `redirect_uri` en la solicitud provoca el error `unsupported_grant_type` al iniciar sesión.
+Windows y Linux usan el [flujo OAuth de AniList](https://docs.anilist.co/guide/auth/implicit) con el cliente público `62151`. Para activar el retorno web, el propietario de **Sameeri Desktop** debe registrar `https://skcontreras.github.io/eri/anilist/` en **Redirect URL**, incluida la barra final. AniList toma la dirección del registro. Incluir también `redirect_uri` en la solicitud provoca el error `unsupported_grant_type` al iniciar sesión.
 
-Durante tres minutos como máximo, un receptor local comprueba la ruta, el origen y el valor de `state` de ese intento. La página borra el fragmento de la URL y lo entrega por POST local. El cliente móvil y el manual siguen separados. Para una compilación propia puedes indicar `--dart-define=SAMEERI_ANILIST_DESKTOP_CLIENT_ID=ID_PUBLICO` y registrar la misma dirección de retorno.
+La página web limpia el fragmento y pasa la autorización en otro fragmento únicamente a `http://127.0.0.1:49328/eri/anilist` en el mismo equipo. La página local lo borra y lo entrega por POST local. Durante tres minutos como máximo, el receptor de Sameeri comprueba la ruta, el origen y el valor de `state` de ese intento. Si se abre la web directamente, solo se muestran instrucciones para empezar desde la aplicación.
+
+El cliente móvil y el manual siguen separados. Para una compilación propia puedes indicar `--dart-define=SAMEERI_ANILIST_DESKTOP_CLIENT_ID=ID_PUBLICO` y registrar directamente la dirección local, que también sirve para volver al flujo anterior.
 
 En **Mi biblioteca**, los títulos y portadas de AniList tienen prioridad. Las coincidencias por título agrupan las fuentes en pantalla. Verifica la vinculación antes de sincronizar el progreso de una fuente sin identificar. Las temporadas con identificadores distintos se mantienen separadas.
 
