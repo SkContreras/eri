@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <string>
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
@@ -6,6 +7,22 @@
 
 #include "flutter_window.h"
 #include "utils.h"
+
+namespace {
+// Protocol handlers inherit the browser's working directory. Resolve local
+// runtime files from the installed application, just as for a normal launch.
+void SetProtocolWorkingDirectory() {
+  std::wstring executable(32768, L'\0');
+  const auto capacity = static_cast<DWORD>(executable.size());
+  const DWORD length = ::GetModuleFileNameW(nullptr, executable.data(), capacity);
+  if (!length || length >= capacity) return;
+  executable.resize(length);
+  const auto slash = executable.find_last_of(L"\\/");
+  if (slash == std::wstring::npos) return;
+  executable.resize(slash + 1);
+  ::SetCurrentDirectoryW(executable.c_str());
+}
+}  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -25,8 +42,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                         ERROR_INSUFFICIENT_BUFFER;
   ::SetEnvironmentVariableW(L"SAMEERI_MSIX", packaged ? L"1" : nullptr);
 
-  flutter::DartProject project(L"data");
   auto command_line_arguments = GetCommandLineArguments();
+  if (!command_line_arguments.empty() &&
+      command_line_arguments.front().rfind("sameeri://", 0) == 0) {
+    SetProtocolWorkingDirectory();
+  }
+  flutter::DartProject project(L"data");
   // The Flutter compositor and mpv's decoder/shaders are independent.
   // Allow a one-launch comparison without changing playback preferences.
   const bool hardware = SameeriHasHardwareVideoAdapter() != 0;
