@@ -68,11 +68,7 @@ class LibraryGroup {
     // Use Discover's presentation rules, preserving season, part, year
     // and meaningful punctuation such as K-ON! vs K-ON!!.
     final keys = <String, String>{};
-    String key(String title) => keys.putIfAbsent(title, () {
-      final folded = AnimeTitleEvidence.displayKey(title).trim();
-      if (folded.isEmpty) return '';
-      return '$folded|${AnimeTitleEvidence.emphasis(title)}';
-    });
+    String key(String title) => keys.putIfAbsent(title, () => AnimeTitleEvidence.libraryKey(title));
     void identify(String title, int? id) {
       if (id != null && title.trim().isNotEmpty) {
         (identities[key(title)] ??= {}).add(id);

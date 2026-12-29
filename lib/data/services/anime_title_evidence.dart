@@ -83,6 +83,12 @@ abstract final class AnimeTitleEvidence {
     return folded + symbols;
   }
 
+  static String libraryKey(String title) {
+    final folded = displayKey(title).trim();
+    if (folded.isEmpty) return '';
+    return '$folded|${emphasis(title)}';
+  }
+
   static String? formatMarker(String folded) {
     final marker = _kind.firstMatch(folded)?.group(1);
     if (marker == null) return null;
