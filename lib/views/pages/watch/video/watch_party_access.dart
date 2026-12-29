@@ -10,7 +10,9 @@ Future<String?> requestRoomAccess(
 }) => showDialog<String>(
   context: context,
   routeSettings: const RouteSettings(name: 'eri/discord-room'),
-  builder: (_) => _RoomAccess(link: link, es: es, connect: connect),
+  builder: (_) => SameeriOverlayTheme(
+    child: _RoomAccess(link: link, es: es, connect: connect),
+  ),
 );
 
 class _RoomAccess extends StatefulWidget {
@@ -91,6 +93,7 @@ class _RoomAccessState extends State<_RoomAccess> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final approval = widget.link.approval;
     return _PartyPanel(
       es: widget.es,
@@ -127,7 +130,7 @@ class _RoomAccessState extends State<_RoomAccess> {
               'Solo el anfitrión recibe este nombre. Tu cuenta de Discord no se comparte.',
               'Only the host receives this name. Your Discord account stays private.',
             ),
-            style: const TextStyle(color: _partyQuiet, fontSize: 13),
+            style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
           ),
         ],
         if (visitor != null) ...[
@@ -181,6 +184,7 @@ class _DiscordRoomControls extends StatelessWidget {
   String t(String spanish, String english) => es ? spanish : english;
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final lobby = room.lobby;
     final pending = lobby.pending;
     final active = lobby.mode != RoomVisibility.hidden;
@@ -248,7 +252,7 @@ class _DiscordRoomControls extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               explanation,
-              style: const TextStyle(color: _partyQuiet, fontSize: 13),
+              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
             ),
             if (lobby.failed)
               TextButton(
@@ -278,8 +282,8 @@ class _DiscordRoomControls extends StatelessWidget {
                 },
                 style: TextStyle(
                   color: lobby.directoryStatus == GuildStatus.listed
-                      ? const Color(0xff74e4ce)
-                      : _partyQuiet,
+                      ? colors.primary
+                      : colors.onSurfaceVariant,
                   fontSize: 13,
                 ),
               ),
@@ -296,7 +300,7 @@ class _DiscordRoomControls extends StatelessWidget {
                   'Ocultar la sala retira el enlace. Quienes ya entraron conservan el acceso hasta que finalices la sala.',
                   'Hiding withdraws the link. Admitted guests keep access until you end the room.',
                 ),
-                style: const TextStyle(color: _partyQuiet, fontSize: 12),
+                style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
               ),
             ],
             if (pending.isNotEmpty) ...[
@@ -325,7 +329,7 @@ class _DiscordRoomControls extends StatelessWidget {
                     ),
                     IconButton(
                       tooltip: t('Aceptar', 'Accept'),
-                      color: const Color(0xff78e6d5),
+                      color: colors.primary,
                       icon: const Icon(Icons.check_rounded),
                       onPressed: () => lobby.respond(request, allow: true),
                     ),
