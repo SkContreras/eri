@@ -251,6 +251,17 @@ class _ViewerPanelState extends State<ViewerPanel> {
                           activity.state ?? '',
                           style: const TextStyle(color: secondary),
                         ),
+                        if (activity.buttons.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            activity.buttons.join('  ·  '),
+                            style: const TextStyle(
+                              color: mint,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ],
                     ],
                   ),
@@ -263,6 +274,12 @@ class _ViewerPanelState extends State<ViewerPanel> {
             options.details,
             (v) => save((current) => current.copyWith(details: v)),
           ),
+          if (options.details)
+            toggle(
+              t('Botones en Discord', 'Discord buttons'),
+              options.links,
+              (v) => save((current) => current.copyWith(links: v)),
+            ),
           if (options.details)
             toggle(
               t(

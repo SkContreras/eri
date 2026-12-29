@@ -8,6 +8,7 @@
 #include <vector>
 #include <flutter/standard_method_codec.h>
 #include <desktop_multi_window/desktop_multi_window_plugin.h>
+#include <flutter_inappwebview_windows/flutter_inappwebview_windows_plugin_c_api.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -225,6 +226,23 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  // Register only when a profile actually uses the isolated AnimeThemes browser.
+  themes_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "sameeri/themes_browser",
+      &flutter::StandardMethodCodec::GetInstance());
+  themes_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() != "initialize") {
+      result->NotImplemented();
+      return;
+    }
+    if (!themes_registered_) {
+      FlutterInappwebviewWindowsPluginCApiRegisterWithRegistrar(
+          flutter_controller_->engine()->GetRegistrarForPlugin(
+              "FlutterInappwebviewWindowsPluginCApi"));
+      themes_registered_ = true;
+    }
+    result->Success();
+  });
   episode_web_ = RegisterEpisodeWeb(flutter_controller_->engine()->messenger(),
       flutter_controller_->view()->GetNativeWindow());
   clipboard_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
@@ -281,6 +299,7 @@ void FlutterWindow::OnDestroy() {
     DesktopMultiWindowSetWindowCreatedCallback(nullptr);
     SameeriDetachMainWindow();
     episode_web_.reset();
+    themes_channel_.reset();
     clipboard_channel_.reset();
     flutter_controller_ = nullptr;
   }

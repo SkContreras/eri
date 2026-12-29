@@ -58,7 +58,7 @@ class _AnilistHorizontalListState extends State<AnilistHorizontalList> {
       itemCount: entries.length,
       onClickMore: () {
         if (Platform.isAndroid) {
-          Get.to(
+          Get.to<void>(
             () => AnilistMorePage(
               anilistType: type,
             ),

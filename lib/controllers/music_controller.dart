@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:jiruhub/models/anime_theme.dart';
+import 'package:jiruhub/services/profiles/profile_activity.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
 import 'package:jiruhub/services/media/music_playback.dart';
@@ -28,12 +29,14 @@ class MusicController extends ChangeNotifier {
     MusicPlaybackFactory? createPlayer,
     MusicSourceFactory? createSource,
     this.preferVideo = false,
+    PlaybackFeed? activity,
     bool? allowYouTube,
     PlaybackIsolation? isolation,
     bool enabled = false,
   }) : _createPlayer =
            createSource ??
            (createPlayer == null ? createMusicPlayer : (_) => createPlayer()),
+       _activity = activity ?? PlaybackFeed.shared,
        _youtubeOverride = allowYouTube,
        _isolation = isolation ?? PlaybackIsolation.shared,
        _enabled = enabled {
@@ -48,7 +51,8 @@ class MusicController extends ChangeNotifier {
   final MusicSourceFactory _createPlayer;
   final bool preferVideo;
   final bool? _youtubeOverride;
-  bool get _allowYouTube => !VanguardGuard.shared.protected &&
+  bool get _allowYouTube =>
+      !VanguardGuard.shared.protected &&
       (_youtubeOverride ?? (preferVideo && embeddedYouTubeAvailable));
 
   void _compatibilityChanged() {
@@ -60,6 +64,7 @@ class MusicController extends ChangeNotifier {
       notifyListeners();
     }
   }
+
   bool _youtubeSurfaceFits = true;
   bool _floating = false, _audioOnly = false;
 
@@ -108,6 +113,7 @@ class MusicController extends ChangeNotifier {
   Widget? get surface =>
       _source == MusicSource.youtube && _completed ? null : _surface;
   bool get canSeek =>
+      !_pausedForPreview &&
       _duration > Duration.zero &&
       !loading &&
       !(_source == MusicSource.youtube && _completed);
@@ -228,10 +234,35 @@ class MusicController extends ChangeNotifier {
   bool _enabled;
   bool _disposed = false;
   bool _completed = false;
+  bool _pausedForPreview = false;
+
+  /// Includes a pending start so Home can release its player before a song
+  /// is allocated on the same native queue.
+  bool get usesPlayback => !_pausedForPreview && _state != MusicPlaybackState.idle;
+
+  /// Yield the exclusive decoder on an explicit switch to a Home trailer.
+  /// Keep the queue, source, volume and position for the user's next Play.
+  void pauseForPreview() {
+    if (_disposed || !usesPlayback) return;
+    ++_generation;
+    _cancelPendingSurface();
+    _detachEvents();
+    _pausedForPreview = true;
+    _surface = null;
+    _state = MusicPlaybackState.paused;
+    // Queue teardown before notifying Home. A replacement cannot start
+    // until native disposal completes, even if the song was still loading.
+    unawaited(_enqueue(_disposePlayer));
+    _notify();
+  }
   ({Object error, StackTrace stack})? _releaseFailure;
 
   MusicPlaybackState _state = MusicPlaybackState.idle;
   MusicPlaybackIssue? _issue;
+  // Clock ticks have their own channel. Queue, artwork and video listeners
+  // only need notifications for changes to the player itself.
+  final _playhead = ValueNotifier(Duration.zero);
+  Listenable get positionChanges => _playhead;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
 
@@ -256,8 +287,20 @@ class MusicController extends ChangeNotifier {
       generation == _generation &&
       !_isolation.episodeReserved;
 
+  final PlaybackFeed _activity;
+  AnimeTheme? _reported;
+
   void _notify() {
-    if (!_disposed) notifyListeners();
+    // Time and volume events never republish the current track.
+    final track = !_disposed && playing && !_completed ? current : null;
+    if (!identical(track, _reported)) {
+      _reported = track;
+      _activity.report(this, track == null ? null : ActivityItem.song(track));
+    }
+    if (!_disposed) {
+      _playhead.value = _position;
+      notifyListeners();
+    }
   }
 
   /// Cancels in-flight creation synchronously. Turning the permission back on
@@ -382,6 +425,11 @@ class MusicController extends ChangeNotifier {
       return;
     }
 
+    final resumeAt = _pausedForPreview && !_completed && index == _index &&
+            selected == _source
+        ? _position
+        : Duration.zero;
+    _pausedForPreview = false;
     final generation = ++_generation;
     _cancelPendingSurface();
     _detachEvents();
@@ -438,6 +486,10 @@ class MusicController extends ChangeNotifier {
           await (player as MusicVideoOutput).setVideoEnabled(false);
         }
         await _setBackendVolume(player);
+        if (_current(generation) && resumeAt > Duration.zero) {
+          await player.seek(resumeAt);
+          if (_current(generation)) _position = resumeAt;
+        }
         if (!_current(generation)) {
           await _disposePlayer();
           return;
@@ -542,9 +594,11 @@ class MusicController extends ChangeNotifier {
       player.playing.listen((playing) {
         if (!active()) return;
         if (playing || _state != MusicPlaybackState.loading) {
-          _state = playing
+          final next = playing
               ? MusicPlaybackState.playing
               : MusicPlaybackState.paused;
+          if (next == _state) return;
+          _state = next;
           _notify();
         }
       }),
@@ -554,11 +608,13 @@ class MusicController extends ChangeNotifier {
         if (_duration > Duration.zero && _position > _duration) {
           _position = _duration;
         }
-        _notify();
+        _playhead.value = _position;
       }),
       player.duration.listen((duration) {
         if (!active()) return;
-        _duration = duration < Duration.zero ? Duration.zero : duration;
+        final next = duration < Duration.zero ? Duration.zero : duration;
+        if (next == _duration) return;
+        _duration = next;
         if (_duration > Duration.zero && _position > _duration) {
           _position = _duration;
         }
@@ -600,6 +656,7 @@ class MusicController extends ChangeNotifier {
     _detachEvents();
     _surface = null;
     _state = MusicPlaybackState.idle;
+    _pausedForPreview = false;
     _issue = issue;
     _position = Duration.zero;
     _duration = Duration.zero;
@@ -629,7 +686,8 @@ class MusicController extends ChangeNotifier {
     if (player != null) {
       try {
         await WindowsTimings.shared.measure<void>(
-          WindowsOperation.musicStop, player.stop,
+          WindowsOperation.musicStop,
+          player.stop,
         );
       } catch (_) {
         // stop failure does not excuse releasing the native player.
@@ -638,7 +696,8 @@ class MusicController extends ChangeNotifier {
       // created while this one might still own audio resources.
       try {
         await WindowsTimings.shared.measure<void>(
-          WindowsOperation.musicRelease, player.dispose,
+          WindowsOperation.musicRelease,
+          player.dispose,
         );
       } catch (error, stack) {
         // UI commands report a playback issue, but application shutdown must
@@ -691,6 +750,7 @@ class MusicController extends ChangeNotifier {
     // The coordinator retains the error for the exit request. Widget disposal
     // cannot await it and must not produce a separate unhandled zone error.
     unawaited(close().catchError((Object _, StackTrace __) {}));
+    _playhead.dispose();
     super.dispose();
   }
 }

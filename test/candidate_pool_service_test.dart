@@ -10,7 +10,7 @@ import 'package:jiruhub/data/services/discovery_cache_policy.dart';
 import 'package:jiruhub/data/services/discovery_response_cache.dart';
 import 'package:jiruhub/models/recommendation_config.dart';
 
-Map anime(
+Map<String, Object?> anime(
   int id, {
   String title = 'Fixture',
   int year = 2020,
@@ -24,7 +24,7 @@ Map anime(
   'episodes': episodes,
 };
 
-Map page(Iterable<int> ids) => {
+Map<String, Object?> page(Iterable<int> ids) => {
   'media': [
     for (final id in ids) {'id': id},
   ],
@@ -105,7 +105,7 @@ void main() {
     () async {
       final requests =
           <({String stage, String query, Map<String, dynamic> variables})>[];
-      final writes = <Map>[];
+      final writes = <Map<Object?, Object?>>[];
       final service = CandidatePoolService(
         allowed: () => true,
         rankingFields: 'id isAdult',
@@ -185,7 +185,7 @@ void main() {
       final public = requests.singleWhere((r) => r.stage == 'pool-public-ids');
       expect(public.query, isNot(contains('status:RELEASING')));
       expect(public.variables['page'], 2);
-      expect(writes.single['data']['partial'], isFalse);
+      expect((writes.single['data'] as Map<Object?, Object?>)['partial'], isFalse);
     },
   );
 
@@ -273,7 +273,7 @@ void main() {
     () async {
       var allowed = true;
       var writes = 0;
-      final pending = Completer<Map?>();
+      final pending = Completer<Map<Object?, Object?>?>();
       final started = Completer<void>();
       final token = CancelToken();
       final service = CandidatePoolService(
@@ -311,7 +311,7 @@ void main() {
         'at': now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch,
         'data': {
           'media': [anime(1)],
-          'links': {},
+          'links': <String, Object?>{},
           'partial': false,
         },
       };

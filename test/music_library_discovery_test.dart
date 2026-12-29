@@ -13,12 +13,15 @@ import 'package:jiruhub/data/providers/music_catalog.dart';
 import 'package:jiruhub/data/services/music_library.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/theme/sameeri_palette.dart';
 import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/music_library_page.dart';
 import 'package:jiruhub/views/widgets/music/music_workspace.dart';
+import 'package:jiruhub/views/widgets/detail/music_artwork_thumbnail.dart';
 import 'package:jiruhub/views/widgets/shell/retained_tabs.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/music_playback.dart'
@@ -390,8 +393,11 @@ void main() {
       const channel = MethodChannel('window_manager');
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(channel, (_) async => false);
-      Get.put(PaletteController());
+      final shell = Get.put(PaletteController());
+      final appearance = Appearance.shared;
+      final saved = appearance.values.value;
       addTearDown(() {
+        appearance.values.value = saved;
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
         messenger.setMockMethodCallHandler(channel, null);
@@ -446,12 +452,28 @@ void main() {
       }
 
       player.setQueue(tracks);
-      await player.play(1);
       await settleFrames();
+      final filter = find.byKey(const ValueKey('music-queue-search'));
+      await tester.enterText(filter, 'LARGA 1');
+      await settleFrames();
+      expect(find.byKey(const ValueKey('music-queue-entry:500')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('music-queue-entry:501')));
+      await settleFrames();
+      expect(player.currentIndex, 1);
+      expect(player.queue, orderedEquals(tracks));
+      await tester.enterText(filter, '');
+      await settleFrames();
+      expect(
+        find.byKey(const ValueKey('music-queue-entry:500')),
+        findsOneWidget,
+      );
       final backend = backends.single;
       backend.durationEvents.add(const Duration(seconds: 90));
+      await settleFrames();
       backend.positionEvents.add(const Duration(seconds: 38));
       await settleFrames();
+      final progress = find.byKey(const ValueKey('music-library-progress'));
+      expect(tester.widget<Slider>(progress).value, 38000);
       final surface = find.byKey(
         const ValueKey('test-video'),
         skipOffstage: false,
@@ -479,6 +501,15 @@ void main() {
       expect(player.playing, isTrue);
       expect(player.currentIndex, 1);
       expect(player.position.inSeconds, 38);
+      final miniProgress = find.descendant(
+        of: mini,
+        matching: find.byType(LinearProgressIndicator),
+      );
+      backend.positionEvents.add(const Duration(seconds: 45));
+      await tester.pump();
+      expect(tester.widget<LinearProgressIndicator>(miniProgress).value, 0.5);
+      backend.positionEvents.add(const Duration(seconds: 38));
+      await tester.pump();
       final start = tester.getTopLeft(mini);
       await tester.drag(mini, const Offset(-120, -50));
       await settleFrames();
@@ -491,6 +522,35 @@ void main() {
       expect(box.store[SettingKey.musicFloating], 'audio');
       expect(backend.calls.last, 'video:false');
       expect(surface, findsNothing);
+      final artwork = find.descendant(
+        of: mini,
+        matching: find.byType(MusicArtworkThumbnail),
+      );
+      expect(tester.widget<MusicArtworkThumbnail>(artwork).theme, tracks[1]);
+      expect(
+        tester.widget<MusicArtworkThumbnail>(artwork).cachedFramesOnly,
+        isTrue,
+      );
+      expect(
+        find.descendant(of: mini, matching: find.byType(BackdropFilter)),
+        findsOneWidget,
+      );
+      await tap('repeat');
+      expect(player.repeat, isTrue);
+      await tap('repeat');
+      await tap('mute');
+      expect(player.muted, isTrue);
+      await tap('mute');
+      expect(player.muted, isFalse);
+      await box.put(SettingKey.homePerformanceProfile, 'economy');
+      await settleFrames();
+      expect(
+        find.descendant(of: mini, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
+      expect(artwork, findsOneWidget);
+      await box.put(SettingKey.homePerformanceProfile, 'balanced');
+      await settleFrames();
       expect(player.position.inSeconds, 38);
       expect(backends, hasLength(1));
       await tap('open');
@@ -499,16 +559,29 @@ void main() {
       expect(backend.calls.last, 'video:true');
       expect(player.position.inSeconds, 38);
       expect(backend.calls.where((c) => c.startsWith('open:')), hasLength(1));
+      // A retained music tab must not keep tinting the other tabs when
+      // the user clears a custom color with the mini player still running.
+      expect(shell.chrome, isNot(same(shell.current)));
+      appearance.values.value = {...Appearance.defaults, 'accent': '#AD1122'};
       active.value = false;
       await settleFrames();
+      final banner = SameeriPalette.fromArtwork(Colors.blue, Colors.cyan);
+      shell.palette.value = banner;
+      expect(shell.chrome.accent, isNot(banner.accent));
+      appearance.values.value = {...Appearance.defaults};
+      await settleFrames();
+      expect(shell.chrome, same(banner));
       await tap('next');
       expect(player.currentIndex, 2);
+      expect(shell.chrome, same(banner));
+      expect(tester.widget<MusicArtworkThumbnail>(artwork).theme, tracks[2]);
       expect(backends.last.calls, contains('video:false'));
       await tap('previous');
       expect(player.currentIndex, 1);
       await tap('mode');
       expect(box.store[SettingKey.musicFloating], 'video');
       expect(surface, findsOneWidget);
+      expect(artwork, findsNothing);
       await tap('close');
       expect(mini, findsNothing);
       expect(player.queue, orderedEquals(tracks));

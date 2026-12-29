@@ -71,6 +71,64 @@ class _SwitchPlayer extends Fake implements Player {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  group('EpisodeEndGuard', () {
+    const runtime = Duration(minutes: 24);
+    const cut = PlayerState(
+      completed: true,
+      position: Duration(minutes: 7),
+      duration: runtime,
+    );
+
+    test('requires an EOF near a known end, including after a rewind', () {
+      final guard = EpisodeEndGuard();
+      expect(guard.reached(cut), isFalse);
+      expect(guard.reached(cut.copyWith(duration: Duration.zero)), isFalse);
+      expect(guard.reached(cut.copyWith(position: Duration.zero)), isFalse);
+      final last = cut.copyWith(position: runtime - const Duration(seconds: 3));
+      expect(guard.reached(last.copyWith(completed: false)), isFalse);
+      expect(guard.reached(last), isTrue);
+      expect(guard.reached(cut), isFalse);
+      expect(guard.reached(cut.copyWith(position: runtime)), isTrue);
+      expect(guard.reached(cut.copyWith(position: runtime * 2)), isFalse);
+    });
+
+    test('a truncated duration cannot make a cut look complete', () {
+      final guard = EpisodeEndGuard()
+        ..reset(const Duration(minutes: 23))
+        ..observe(runtime)
+        ..observe(cut.position)
+        ..observe(Duration.zero);
+      final shortened = cut.copyWith(duration: cut.position);
+      expect(guard.expected(shortened.duration), runtime);
+      expect(guard.reached(shortened), isFalse);
+      expect(guard.reached(cut.copyWith(duration: Duration.zero)), isFalse);
+      guard.reset(shortened.duration);
+      expect(guard.reached(shortened), isTrue);
+    });
+
+    test('the final three seconds cannot cover most of a short video', () {
+      final guard = EpisodeEndGuard();
+      final clip = cut.copyWith(
+        duration: const Duration(seconds: 4),
+        position: const Duration(seconds: 1),
+      );
+      expect(guard.reached(clip), isFalse);
+      expect(guard.reached(clip.copyWith(position: const Duration(milliseconds: 3958))), isTrue);
+    });
+
+    test('only late credits can start an automatic countdown', () {
+      final guard = EpisodeEndGuard()..reset(runtime);
+      final playing = cut.copyWith(completed: false, playing: true);
+      expect(guard.allowCreditCountdown(playing), isFalse);
+      expect(guard.allowCreditCountdown(playing.copyWith(duration: const Duration(minutes: 8))), isFalse);
+      expect(guard.allowCreditCountdown(playing.copyWith(position: const Duration(minutes: 20))), isFalse);
+      expect(guard.allowCreditCountdown(playing.copyWith(position: const Duration(minutes: 22))), isTrue);
+      guard.reset(Duration.zero);
+      expect(guard.allowCreditCountdown(playing.copyWith(duration: const Duration(minutes: 10))), isFalse);
+      expect(guard.allowCreditCountdown(playing.copyWith(duration: Duration.zero)), isFalse);
+    });
+  });
+
   test('server changes seek exactly before playing, preserve pause or request rollback', () async {
     final player = _SwitchPlayer();
     addTearDown(() => player.events.dispose());

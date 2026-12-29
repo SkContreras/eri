@@ -1,8 +1,5 @@
 part of 'watch_party_dialog.dart';
 
-const _partyPink = Color(0xffff93bc);
-const _partyQuiet = Color(0xffc4cadd);
-
 class _PartyPanel extends StatelessWidget {
   const _PartyPanel({
     required this.es,
@@ -19,27 +16,15 @@ class _PartyPanel extends StatelessWidget {
     final pad = compact ? 14.0 : 24.0;
     const edge = BorderRadius.all(Radius.circular(24));
     final theme = Theme.of(context);
-    final palette =
-        ColorScheme.fromSeed(
-          seedColor: _partyPink,
-          brightness: Brightness.dark,
-        ).copyWith(
-          primary: _partyPink,
-          onPrimary: const Color(0xff321329),
-          surface: const Color(0xff191d31),
-          onSurface: const Color(0xfff7f7fc),
-          onSurfaceVariant: _partyQuiet,
-          outline: const Color(0xff5a6076),
-        );
-    final text = ThemeData.dark().textTheme.apply(
-      fontFamily: theme.textTheme.bodyLarge?.fontFamily,
-      bodyColor: palette.onSurface,
-      displayColor: palette.onSurface,
-    );
-    final appearance = ThemeData(
-      colorScheme: palette,
-      useMaterial3: true,
-      textTheme: text,
+    final palette = theme.colorScheme;
+    final text = theme.textTheme;
+    final accent = palette.primary;
+    final surface = palette.surface;
+    final appearance = theme.copyWith(
+      chipTheme: theme.chipTheme.copyWith(
+        backgroundColor: palette.surfaceContainer,
+        side: BorderSide(color: accent.withValues(alpha: .24)),
+      ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(68, 42),
@@ -52,7 +37,8 @@ class _PartyPanel extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           foregroundColor: palette.onSurface,
           minimumSize: const Size(68, 42),
-          backgroundColor: Colors.white.withValues(alpha: .04),
+          backgroundColor: accent.withValues(alpha: .045),
+          side: BorderSide(color: accent.withValues(alpha: .34)),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(13),
           ),
@@ -60,16 +46,16 @@ class _PartyPanel extends StatelessWidget {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xff141929),
+        fillColor: Color.lerp(surface, Colors.black, .23),
         hintStyle: TextStyle(color: palette.onSurfaceVariant, fontSize: 14),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xff545d79)),
+          borderSide: BorderSide(color: accent.withValues(alpha: .36)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: _partyPink, width: 1.5),
+          borderSide: BorderSide(color: accent, width: 1.5),
         ),
       ),
     );
@@ -83,19 +69,19 @@ class _PartyPanel extends StatelessWidget {
         child: Container(
           width: 538,
           padding: const EdgeInsets.all(1.25),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             borderRadius: edge,
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [
-                Color(0xffe393b7),
-                Color(0xff566890),
-                Color(0xff548094),
-                Color(0xffda8bad),
+                accent.withValues(alpha: .85),
+                palette.surfaceContainerHighest,
+                palette.secondary.withValues(alpha: .4),
+                accent.withValues(alpha: .8),
               ],
             ),
-            boxShadow: [
+            boxShadow: const [
               BoxShadow(
                 blurRadius: 48,
                 offset: Offset(0, 17),
@@ -106,19 +92,22 @@ class _PartyPanel extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(23),
-              gradient: const LinearGradient(
+              gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xff29203a),
-                  Color(0xff1c2338),
-                  Color(0xff131a2b),
+                  Color.lerp(surface, accent, .095)!,
+                  surface,
+                  Color.lerp(surface, Colors.black, .25)!,
                 ],
-                stops: [0, .47, 1],
+                stops: const [0, .47, 1],
               ),
             ),
             child: DefaultTextStyle(
-              style: text.bodyMedium!.copyWith(height: 1.4, color: _partyQuiet),
+              style: text.bodyMedium!.copyWith(
+                height: 1.4,
+                color: palette.onSurfaceVariant,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -132,11 +121,7 @@ class _PartyPanel extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        const Icon(
-                          Icons.groups_rounded,
-                          size: 30,
-                          color: _partyPink,
-                        ),
+                        Icon(Icons.groups_rounded, size: 30, color: accent),
                         const SizedBox(width: 11),
                         Expanded(
                           child: Text(
@@ -159,7 +144,7 @@ class _PartyPanel extends StatelessWidget {
                             child: Text(
                               es ? 'Ver con amigos' : 'Watch together',
                               style: text.labelMedium!.copyWith(
-                                color: _partyQuiet,
+                                color: palette.onSurfaceVariant,
                               ),
                             ),
                           ),
@@ -217,9 +202,11 @@ class _PartyBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: const Color(0x12c5d6ff),
+      color: Theme.of(context).colorScheme.primary.withValues(alpha: .06),
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: const Color(0x35c5d6ff)),
+      border: Border.all(
+        color: Theme.of(context).colorScheme.primary.withValues(alpha: .2),
+      ),
     ),
     child: Padding(padding: padding, child: child),
   );
@@ -234,15 +221,15 @@ class _PartyNote extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: const Color(0xff97cfff), size: 20),
+        Icon(icon, color: Theme.of(context).colorScheme.primary, size: 20),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
             text,
-            style: const TextStyle(
+            style: TextStyle(
               height: 1.38,
               fontSize: 13,
-              color: Color(0xffe1e6f5),
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
         ),
@@ -265,7 +252,10 @@ class _PartyChoice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = active ? const Color(0xffffc7db) : _partyQuiet;
+    final palette = Theme.of(context).colorScheme;
+    final color = active
+        ? palette.onPrimaryContainer
+        : palette.onSurfaceVariant;
     return Expanded(
       child: Semantics(
         selected: active,
@@ -274,10 +264,12 @@ class _PartyChoice extends StatelessWidget {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(11),
             side: BorderSide(
-              color: active ? const Color(0x88efb5d6) : Colors.transparent,
+              color: active
+                  ? palette.primary.withValues(alpha: .55)
+                  : Colors.transparent,
             ),
           ),
-          color: active ? const Color(0x29ff96bf) : Colors.transparent,
+          color: active ? palette.primaryContainer : Colors.transparent,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: select,
@@ -328,33 +320,31 @@ class _PartyAction extends StatelessWidget {
   final IconData icon;
   final VoidCallback? action;
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(13),
-      gradient: action == null
-          ? null
-          : const LinearGradient(
-              colors: [Color(0xffff9ecb), Color(0xffff908e)],
-            ),
-      boxShadow: action == null
-          ? null
-          : const [
-              BoxShadow(
-                color: Color(0x26ff80ad),
-                blurRadius: 14,
-                offset: Offset(0, 4),
-              ),
-            ],
-    ),
-    child: FilledButton.icon(
-      onPressed: action,
-      style: FilledButton.styleFrom(
-        backgroundColor: Colors.transparent,
-        foregroundColor: const Color(0xff30141f),
-        padding: const EdgeInsets.symmetric(horizontal: 15),
+  Widget build(BuildContext context) {
+    final palette = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(13),
+        boxShadow: action == null
+            ? null
+            : [
+                BoxShadow(
+                  color: palette.primary.withValues(alpha: .16),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ],
       ),
-      icon: Icon(icon, size: 19),
-      label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-    ),
-  );
+      child: FilledButton.icon(
+        onPressed: action,
+        style: FilledButton.styleFrom(
+          backgroundColor: palette.primary,
+          foregroundColor: palette.onPrimary,
+          padding: const EdgeInsets.symmetric(horizontal: 15),
+        ),
+        icon: Icon(icon, size: 19),
+        label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+      ),
+    );
+  }
 }

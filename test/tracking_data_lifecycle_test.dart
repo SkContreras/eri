@@ -1,3 +1,6 @@
+import 'package:jiruhub/services/media/preview_diagnostics.dart';
+import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
+import 'package:jiruhub/data/providers/anilist_requests.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
@@ -211,6 +214,17 @@ void main() {
     await settings.events.close();
   });
 
+  test('invalid token without a mounted page preserves the transport error', () async {
+    final result = AniListProvider.postRequest(queryString: 'query { Viewer { id } }');
+    final expected = expectLater(result, throwsA(isA<DioException>()));
+    await _flushRequestEvents();
+    adapter.requests.single.result.complete(
+      ResponseBody.fromString('Invalid token', 400),
+    );
+    await expected;
+    expect(Get.isRegistered<TrackingPageController>(), isFalse);
+  });
+
   test(
     'accepts an authorization URL and validates the account before storing it',
     () async {
@@ -358,12 +372,16 @@ void main() {
 
   test('a rate limit stops the batch and leaves the queue intact', () async {
     final sync = AniListLibrarySync();
+    addTearDown(() => TrailerProviderBackoff.shared.clearForTesting(
+      PreviewDiagnosticProvider.anilist,
+    ));
     final edits = {'42': {7: false, 8: true}};
     await settings.put(AniListLibrarySync.pendingKey, edits);
     final result = expectLater(sync.refresh(), throwsStateError);
     await _flushRequestEvents();
     adapter.requests.single.answer({'errors': [{'status': 429}]});
     await result;
+    await expectLater(sync.refresh(), throwsA(isA<AniListRateLimited>()));
     expect(adapter.requests, hasLength(1));
     expect(settings.get(AniListLibrarySync.pendingKey), edits);
   });
@@ -635,6 +653,30 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await _pumpRequests(tester);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a changed account hides the previous collection while loading the viewer',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(const AnilistMorePage(anilistType: AnilistType.anime)),
+      );
+      await _pumpRequests(tester);
+      adapter.requests.single.answer(_collection(current: 1));
+      await tester.pumpAndSettle();
+      expect(find.byType(GridItemTile), findsOneWidget);
+
+      await Get.find<TrackingPageController>().updateAniListToken('token-B');
+      await _pumpRequests(tester);
+      expect(adapter.requests.last.query, contains('Viewer'));
+      expect(find.byType(GridItemTile), findsNothing);
+      adapter.requests.last.answer(_viewer(99));
+      await _pumpRequests(tester);
+      adapter.requests.last.answer(_collection(current: 2, firstId: 100));
+      await tester.pumpAndSettle();
+      expect(find.byType(GridItemTile), findsNWidgets(2));
+      await tester.pumpWidget(const SizedBox());
     },
   );
 

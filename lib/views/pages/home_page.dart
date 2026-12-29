@@ -1,8 +1,10 @@
+import 'package:jiruhub/views/tv/tv_home.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/views/widgets/home/first_source.dart';
 import 'package:jiruhub/views/widgets/home/eri_start.dart';
 import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
@@ -88,6 +90,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildAndroidHome(BuildContext context) {
+    if (isTvEdition) return TvHome(library:c);
     return Scaffold(
       appBar: AppBar(
         title: Text("common.home".i18n),

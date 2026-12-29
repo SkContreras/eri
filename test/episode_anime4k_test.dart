@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_anime4k_policy.dart';
 import 'package:jiruhub/services/media/episode_video_viewport.dart';
+import 'package:jiruhub/services/media/video_output_status.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:jiruhub/services/media/restoration_settings.dart';
@@ -132,13 +133,22 @@ class _Video extends Fake implements VideoController {
   Future<void> waitUntilFirstFrameRendered = Future<void>.value();
   @override
   final rect = ValueNotifier<Rect?>(null);
+  bool confirmSize = true;
+  bool gpu = true;
+  int texture = 42;
+  int delivered = 1;
+  VideoOutputStatus? status({bool deferred = false}) => gpu
+      ? VideoOutputStatus(id: texture, delivered: delivered, budgetLimited: deferred)
+      : null;
   final sizes = <(int?, int?)>[];
   final changes = StreamController<(int?, int?)>.broadcast();
   @override
   Future<void> setSize({int? width, int? height}) async {
-    rect.value = width == null
-        ? null
-        : Rect.fromLTWH(0, 0, width.toDouble(), height!.toDouble());
+    if (confirmSize || width == null) {
+      rect.value = width == null
+          ? null
+          : Rect.fromLTWH(0, 0, width.toDouble(), height!.toDouble());
+    }
     sizes.add((width, height));
     changes.add((width, height));
   }
@@ -193,7 +203,7 @@ void main() {
         control: control,
         textureClock: clock,
         textureTimeout: timeout ?? const Duration(seconds: 8),
-        resizeDeferred: (_) => deferred,
+        readOutput: (_) => video.status(deferred: deferred),
         displaySize: () => display,
         onNotice: (notice) {
           notices.add(notice);
@@ -208,7 +218,9 @@ void main() {
     int? dropped, {
     bool playing = true,
     bool buffering = false,
+    bool newFrame = true,
   }) async {
+    if (newFrame) video.delivered++;
     player.data.state = player.state.copyWith(
       playing: playing,
       buffering: buffering,
@@ -529,6 +541,7 @@ void main() {
     addTearDown(control.dispose);
     await attachEpisodeAnime4K(
       player, video, EpisodeAnime4K.high,
+      readOutput: (_) => video.status(),
       displaySize: () => const Size(878, 494),
       checks: checks.stream,
       control: control,
@@ -546,8 +559,9 @@ void main() {
     expect(notices.last, Anime4KNotice.noGpu);
     expect(control.state, Anime4KState.unavailable);
     expect(player.shaders, isEmpty);
-    expect(checks.hasListener, isFalse);
+    expect(checks.hasListener, isTrue);
     await player.release.single();
+    expect(checks.hasListener, isFalse);
     lease.release();
     final music = isolation.tryAcquirePreview();
     expect(music, isNotNull);
@@ -743,7 +757,7 @@ void main() {
   );
 
   test(
-    'requires acceleration and restores native size if the decoder falls back',
+    'same-resolution server switches recover only after acceleration returns',
     () async {
       player.decoder = 'no';
       await apply(EpisodeAnime4K.balanced);
@@ -758,10 +772,21 @@ void main() {
       expect(player.shaders, isEmpty);
       expect(video.sizes.last, (null, null));
       expect(notices, [Anime4KNotice.noGpu]);
-      player.decoder = 'd3d11va-copy';
+      final writes = player.writes.length;
+      player.data.change(const VideoParams());
+      await pumpEventQueue();
+      player.data.change(fullHD);
       await sample(6, 0);
+      expect(player.writes, hasLength(writes));
+      expect(notices, [Anime4KNotice.noGpu]);
+      final recovered = video.changes.stream.first;
+      player.decoder = 'd3d11va-copy';
+      await sample(8, 0);
+      expect(await recovered.timeout(const Duration(seconds: 2)), (3840, 2160));
+      expect(player.shaders, isNotEmpty);
+      expect(video.sizes, hasLength(3));
+      await player.release.single();
       expect(checks.hasListener, isFalse);
-      expect(video.sizes, hasLength(2));
     },
   );
 
@@ -794,7 +819,7 @@ void main() {
     await apply(EpisodeAnime4K.high, deferred: true, control: control);
     video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
     await sample(2, 0);
-    clock.elapsed = const Duration(seconds: 10);
+    clock.elapsed = const Duration(milliseconds: 7999);
     await sample(4, 0);
     expect(player.shaders, isNotEmpty);
     expect(checks.hasListener, isTrue);
@@ -806,17 +831,169 @@ void main() {
     expect(notices, isEmpty);
   });
 
+  test('resizing the window cannot suppress a pending texture deadline', () async {
+    final view = EpisodeViewport();
+    view.report(const Size(3840, 2160), 1, BoxFit.contain);
+    video.confirmSize = false;
+    video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
+    await apply(EpisodeAnime4K.high, deferred: true, viewport: view);
+    expect(video.sizes, [(3840, 2160)]);
+    // A stream of resize events keeps the 240 ms debounce pending. Its
+    // next target must not hide a timeout on the current request.
+    view.report(const Size(3200, 1800), 1, BoxFit.contain);
+    clock.elapsed = const Duration(milliseconds: 7999);
+    await sample(2, 0);
+    expect(player.shaders, isNotEmpty);
+    view.report(const Size(3008, 1692), 1, BoxFit.contain);
+    clock.elapsed = const Duration(seconds: 8);
+    await sample(4, 0);
+    expect(video.sizes, [(3840, 2160), (null, null)]);
+    expect(checks.hasListener, isFalse);
+    expect(view.onChanged, isNull);
+    expect(clock.isRunning, isFalse);
+    expect(notices, [Anime4KNotice.unavailable]);
+  });
+
+  test('a budget refusal never extends the texture deadline', () async {
+    await apply(EpisodeAnime4K.high, deferred: true);
+    video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
+    await sample(2, 0);
+    clock.elapsed = const Duration(seconds: 8);
+    await sample(4, 0);
+    expect(video.sizes, [(3840, 2160), (null, null)]);
+    expect(player.shaders, isEmpty);
+    expect(notices, [Anime4KNotice.unavailable]);
+    expect(checks.hasListener, isFalse);
+    expect(clock.isRunning, isFalse);
+  });
+
+  test('the timer expires even if periodic checks stop', () async {
+    await attachEpisodeAnime4K(
+      player, video, EpisodeAnime4K.high,
+      displaySize: () => display,
+      checks: checks.stream,
+      readOutput: (_) => video.status(deferred: true),
+      textureTimeout: const Duration(milliseconds: 60),
+      onNotice: notices.add,
+    );
+    video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
+    await video.changes.stream.first.timeout(const Duration(seconds: 2));
+    await pumpEventQueue();
+    expect(video.sizes.last, (null, null));
+    expect(checks.hasListener, isFalse);
+    expect(notices, [Anime4KNotice.unavailable]);
+  });
+
+  for (final deferred in [false, true]) {
+    test('moving audio without new video frames stops filters (deferred=$deferred)', () async {
+      await apply(EpisodeAnime4K.high, deferred: deferred);
+      if (deferred) video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
+      await sample(2, 0);
+      await sample(4, 0, newFrame: false);
+      expect(player.shaders, isNotEmpty);
+      await sample(6, 0, newFrame: false);
+      expect(player.shaders, isEmpty);
+      expect(video.sizes.last, (null, null));
+      expect(notices, [Anime4KNotice.performance]);
+      expect(checks.hasListener, isFalse);
+    });
+  }
+
+  test('pause, buffering, seeks and new textures reset the frame signal', () async {
+    await apply(EpisodeAnime4K.high);
+    await sample(2, 0);
+    await sample(4, 0, newFrame: false);
+    await sample(6, 0, playing: false, newFrame: false);
+    await sample(8, 0, newFrame: false);
+    await sample(10, 0, buffering: true, newFrame: false);
+    await sample(12, 0, newFrame: false);
+    await sample(14, 0, newFrame: false);
+    video.texture++;
+    await sample(16, 0, newFrame: false);
+    await sample(18, 0, newFrame: false);
+    await sample(40, 0, newFrame: false);
+    await sample(42, 0, newFrame: false);
+    await sample(44, 0);
+    expect(player.shaders, isNotEmpty);
+    expect(notices, isEmpty);
+  });
+
+  test('hardware decoding alone does not enable shaders', () async {
+    video.gpu = false;
+    final control = Anime4KControl();
+    addTearDown(control.dispose);
+    await apply(EpisodeAnime4K.high, control: control);
+    expect(control.reason, Anime4KNotice.noGpu);
+    expect(video.sizes, isEmpty);
+    expect(player.writes, isEmpty);
+    expect(checks.hasListener, isTrue);
+    expect(notices, [Anime4KNotice.noGpu]);
+    await player.release.single();
+  });
+
+  test('renderer loss restores the source even with an accelerated decoder', () async {
+    await apply(EpisodeAnime4K.high);
+    expect(player.shaders, isNotEmpty);
+    video.gpu = false;
+    await sample(2, 0);
+    expect(video.sizes.last, (null, null));
+    expect(player.shaders, isEmpty);
+    expect(notices, [Anime4KNotice.noGpu]);
+    player.decoder = 'no';
+    video.gpu = true;
+    await sample(4, 0);
+    expect(player.shaders, isEmpty);
+    player.decoder = 'd3d11va-copy';
+    final ready = video.changes.stream.first;
+    player.data.change(fullHD);
+    expect(await ready.timeout(const Duration(seconds: 2)), (3840, 2160));
+    await player.release.single();
+    expect(checks.hasListener, isFalse);
+  });
+
+  test('Vanguard protection still wins during a server change', () async {
+    final guard = ValueNotifier(false);
+    final control = Anime4KControl(blocked: () => guard.value, blockChanges: guard);
+    addTearDown(guard.dispose);
+    addTearDown(control.dispose);
+    await apply(EpisodeAnime4K.high, control: control);
+    player.decoder = 'none';
+    await sample(2, 0);
+    expect(control.status.mode, Anime4KMode.noGpu);
+    guard.value = true;
+    player.decoder = 'd3d11va-copy';
+    await sample(4, 0);
+    expect(control.reason, Anime4KNotice.vanguard);
+    expect(player.shaders, isEmpty);
+    expect(checks.hasListener, isFalse);
+    await player.release.single();
+  });
+
+  test('GPU output ABI keeps the frame and budget flag separate', () {
+    for (final value in [-1, 0, 1]) {
+      expect(VideoOutputStatus.decode(42, value), isNull);
+    }
+    expect(VideoOutputStatus.decode(0, 32), isNull);
+    expect(VideoOutputStatus.decode(42, 2)!.delivered, 0);
+    expect(VideoOutputStatus.decode(42, 100)!.budgetLimited, isFalse);
+    final snapshot = VideoOutputStatus.decode(42, 101)!;
+    expect(snapshot.id, 42);
+    expect(snapshot.delivered, 49);
+    expect(snapshot.budgetLimited, isTrue);
+  });
+
   test('a late texture is accepted and stops the deadline', () async {
     final logs = <String>[];
     final sub = logger.onRecord.listen((e) => logs.add(e.message));
     addTearDown(sub.cancel);
+    video.confirmSize = false;
     await apply(EpisodeAnime4K.high);
-    video.rect.value = null;
     clock.elapsed = const Duration(seconds: 5);
     await sample(2, 0);
     expect(logs, contains(contains('actual=null elapsedMs=5000 state=waiting')));
-    video.rect.value = const Rect.fromLTWH(0, 0, 3840, 2160);
     clock.elapsed = const Duration(seconds: 7);
+    video.rect.value = const Rect.fromLTWH(0, 0, 3840, 2160);
+    expect(clock.isRunning, isFalse);
     await sample(4, 0);
     expect(clock.isRunning, isFalse);
     expect(logs, contains(contains('actual=3840.0x2160.0 elapsedMs=7000 state=ready')));

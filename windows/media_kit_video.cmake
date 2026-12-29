@@ -13,23 +13,23 @@ function(sameeri_video_textures)
   configure_file("${patch}" "${copy}/texture.patch" @ONLY NEWLINE_STYLE UNIX)
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/media_kit_memory.patch"
                  "${copy}/memory.patch" @ONLY NEWLINE_STYLE UNIX)
-  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/sameeri_video_memory.h"
-                 "${copy}/sameeri_video_memory.h" COPYONLY)
-  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/sameeri_software_upload.h"
-                 "${copy}/sameeri_software_upload.h" COPYONLY)
+  foreach(header IN ITEMS sameeri_video_memory.h sameeri_software_upload.h video_texture_transition.h video_texture_marker.h)
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/${header}" "${copy}/${header}" COPYONLY)
+  endforeach()
+  target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../desktop")
   # Do not let git discover the outer repository and silently skip paths
   # outside the working directory when building under the checkout.
   execute_process(
     COMMAND "${GIT_EXECUTABLE}" --git-dir=. -c core.autocrlf=false apply --no-index texture.patch
     WORKING_DIRECTORY "${copy}" RESULT_VARIABLE status ERROR_VARIABLE details)
-  file(STRINGS "${copy}/video_output.cc" marker REGEX "^void VideoOutput::RetireTexture")
+  file(STRINGS "${copy}/angle_surface_manager.cc" marker REGEX "^bool ANGLESurfaceManager::PrepareTarget")
   if(NOT status EQUAL 0 OR NOT marker)
     message(FATAL_ERROR "Cannot apply the media_kit_video 2.0.1 texture fix: ${details}")
   endif()
   execute_process(
     COMMAND "${GIT_EXECUTABLE}" --git-dir=. -c core.autocrlf=false apply --no-index memory.patch
     WORKING_DIRECTORY "${copy}" RESULT_VARIABLE status ERROR_VARIABLE details)
-  file(STRINGS "${copy}/video_output.cc" memory_marker REGEX "SameeriResizeDeferred")
+  file(STRINGS "${copy}/video_output.cc" memory_marker REGEX "VideoOutput::ResizeShared")
   if(NOT status EQUAL 0 OR NOT memory_marker)
     message(FATAL_ERROR "Cannot apply the media_kit_video memory fix: ${details}")
   endif()
@@ -40,5 +40,6 @@ function(sameeri_video_textures)
     list(APPEND patched "${copy}/${source}")
   endforeach()
   set_property(TARGET ${target} PROPERTY SOURCES "${patched}")
+  target_sources(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../desktop/video_output_status.cc")
 endfunction()
 sameeri_video_textures()

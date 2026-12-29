@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'music_glass.dart';
 
 enum MusicTab {
   explore(Icons.explore_outlined, 'Explorar', 'Explore'),
@@ -41,10 +42,10 @@ class MusicNavigation extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, bounds) {
-        final wide = bounds.maxWidth >= 1380, compact = bounds.maxWidth < 980;
+        final wide = bounds.maxWidth >= 1120, compact = bounds.maxWidth < 980;
         final gap = bounds.maxWidth >= 1590 ? 9.0 : 5.0;
         final field = SizedBox(
-          height: 46,
+          height: 42,
           child: TextField(
             key: const ValueKey('music-search'),
             controller: search,
@@ -87,10 +88,10 @@ class MusicNavigation extends StatelessWidget {
               ),
               isDense: true,
               filled: true,
-              fillColor: const Color(0x50192737),
+              fillColor: Colors.white.withValues(alpha: .065),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(11),
-                borderSide: const BorderSide(color: Color(0x3fadc6d8)),
+                borderSide: const BorderSide(color: Colors.white12),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(11),
@@ -106,12 +107,10 @@ class MusicNavigation extends StatelessWidget {
             tab == MusicTab.explore;
         final tabs = DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0x9913222c),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0x36b0d8de)),
+            border: Border(bottom: BorderSide(color: Colors.white12)),
           ),
           child: Padding(
-            padding: const EdgeInsets.all(5),
+            padding: EdgeInsets.zero,
             child: Row(
               children: [
                 if (compact)
@@ -170,46 +169,47 @@ class MusicNavigation extends StatelessWidget {
                         MusicTab.studios || MusicTab.playlists => 11,
                         _ => 10,
                       },
-                      child: TextButton(
-                        key: ValueKey('music-tab-${tab.name}'),
-                        onPressed: allowed(tab) ? () => onSelect(tab) : null,
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 12,
+                      child: MusicTabEdge(
+                        active: tab == selected,
+                        accent: accent,
+                        child: TextButton(
+                          key: ValueKey('music-tab-${tab.name}'),
+                          onPressed: allowed(tab) ? () => onSelect(tab) : null,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 10,
+                            ),
+                            minimumSize: const Size(0, 40),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            foregroundColor: tab == selected
+                                ? accent
+                                : Colors.white70,
                           ),
-                          minimumSize: const Size(0, 40),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          foregroundColor: tab == selected
-                              ? Colors.white
-                              : const Color(0xffc7d6e0),
-                          backgroundColor: tab == selected
-                              ? accent.withValues(alpha: .19)
-                              : null,
-                        ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                tab == MusicTab.favorites && tab == selected
-                                    ? Icons.favorite_rounded
-                                    : tab.icon,
-                                size: 17,
-                                color: tab == selected ? accent : null,
-                              ),
-                              const SizedBox(width: 9),
-                              Text(
-                                tab.label(es),
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  tab == MusicTab.favorites && tab == selected
+                                      ? Icons.favorite_rounded
+                                      : tab.icon,
+                                  size: 17,
+                                  color: tab == selected ? accent : null,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 6),
+                                Text(
+                                  tab.label(es),
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),

@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/services/profiles/account.dart';
+import 'package:jiruhub/services/profiles/tv_link.dart';
+import 'package:jiruhub/services/profiles/tv_link_channel.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 
@@ -70,10 +72,13 @@ class _LoginFixture {
     },
   );
 
-  Future<void> login([String provider = 'google']) {
+  Future<void> login([String provider = 'google']) =>
+      withBrowser(() => account.login(provider, waitingForBrowser: phases.add));
+
+  Future<void> withBrowser(Future<void> Function() run) {
     final zone = Zone.current;
     return IOOverrides.runZoned(
-      () => account.login(provider, waitingForBrowser: phases.add),
+      run,
       serverSocketBind:
           (
             address,
@@ -99,6 +104,10 @@ class _LoginFixture {
     Map<String, String>? query,
   }) async {
     requests++;
+    if (path == 'auth/v1/logout') {
+      expect(query, {'scope': 'local'});
+      return {};
+    }
     if (path == 'auth/v1/settings') {
       return {
         'external': {'google': true, 'discord': true},
@@ -155,8 +164,188 @@ class _LoginFixture {
   }
 }
 
+/// Keep the browser callback and both account objects real, replacing only
+/// Realtime, the provider API, and the device keyring.
+class _End implements LinkChannel {
+  late _End peer;
+  final sent = <Json>[];
+  bool closed = false;
+  void Function(Json)? receive;
+  @override
+  Future<void> open(void Function(Json) onMessage, void Function() lost) async {
+    receive = onMessage;
+  }
+
+  @override
+  Future<void> send(Json value) async {
+    sent.add(value);
+    scheduleMicrotask(() {
+      if (!peer.closed) peer.receive?.call(value);
+    });
+  }
+
+  @override
+  void close() => closed = true;
+}
+
+class _Pair {
+  final browser = _LoginFixture();
+  final storage = _Storage();
+  final left = _End(), right = _End();
+  String? owner = 'example-id';
+  int saved = 0;
+  late final account = AccountLogin(
+    'television',
+    storage: storage,
+    request: browser._api,
+  );
+  late final tv = TvLink.tv(account, () => saved++, channel: channel);
+  late final TvLink pc;
+  LinkChannel channel(String code, bool isTv) {
+    expect(code, TvLink.normalize(tv.code));
+    return isTv ? left : right;
+  }
+
+  Future<void> start(String provider) async {
+    left.peer = right;
+    right.peer = left;
+    addTearDown(tv.dispose);
+    await tv.start();
+    expect(tv.phase, LinkPhase.code);
+    pc = TvLink.pc(
+      tv.code.toLowerCase(),
+      provider,
+      () => owner,
+      browser: browser.account,
+      channel: channel,
+    );
+    addTearDown(pc.dispose);
+    await pc.start();
+    await Future<void>.delayed(Duration.zero);
+    expect(tv.phase, LinkPhase.confirm);
+    expect(pc.phase, LinkPhase.confirm);
+    expect(pc.comparison, tv.comparison);
+    await pc.authorize();
+    expect(browser.opened, 0);
+    tv.allow();
+    await Future<void>.delayed(Duration.zero);
+    expect(pc.phase, LinkPhase.ready);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final provider in AccountLogin.providers) {
+    test('TV approves $provider, redeems once, stores only on TV', () async {
+      final pair = _Pair();
+      if (provider == 'discord') pair.owner = null;
+      await pair.start(provider);
+      await pair.browser.withBrowser(pair.pc.authorize);
+      expect(await pair.browser.result, contains('TV vinculada'));
+      expect(pair.pc.phase, LinkPhase.linked);
+      expect(pair.tv.phase, LinkPhase.linked);
+      expect(pair.saved, 1);
+      expect(pair.account.id, 'example-id');
+      expect(pair.account.provider, provider);
+      expect(pair.browser.storage.writes, 0);
+      expect(pair.storage.writes, 1);
+      expect(pair.browser.exchanges, 1);
+      final messages = jsonEncode([...pair.left.sent, ...pair.right.sent]);
+      for (final secret in [
+        'code_verifier',
+        'example-id',
+        'sample-bearer',
+        'sample-refresh',
+      ]) {
+        expect(messages, isNot(contains(secret)));
+      }
+      expect(pair.left.closed && pair.right.closed, isTrue);
+      final restored = AccountLogin(
+        'television',
+        storage: pair.storage,
+        request: pair.browser._api,
+      );
+      await restored.restore();
+      expect(restored.id, pair.account.id);
+      await restored.logout();
+      expect(pair.storage.saved, isNull);
+    });
+  }
+
+  test(
+    'Wrong identity is rejected before saving even after TV approval',
+    () async {
+      final pair = _Pair()..owner = 'another-id';
+      await pair.start('google');
+      await pair.browser.withBrowser(pair.pc.authorize);
+      expect(pair.tv.problem, 'different_account');
+      expect(pair.pc.problem, 'different_account');
+      expect(pair.storage.saved, isNull);
+      expect(pair.browser.storage.saved, isNull);
+      expect(await pair.browser.result, isNot(contains('TV vinculada')));
+    },
+  );
+
+  test('Changing desktop accounts cancels before the browser opens', () async {
+    final pair = _Pair();
+    await pair.start('google');
+    pair.owner = null;
+    await pair.pc.authorize();
+    expect(pair.browser.opened, 0);
+    expect(pair.tv.problem, 'different_account');
+    expect(pair.storage.saved, isNull);
+  });
+
+  test(
+    'TV storage failure never produces a successful browser receipt',
+    () async {
+      final pair = _Pair();
+      await pair.start('google');
+      pair.storage.dropWrite = true;
+      await pair.browser.withBrowser(pair.pc.authorize);
+      expect(pair.tv.problem, 'secure_storage');
+      expect(pair.pc.problem, 'secure_storage');
+      expect(pair.saved, 0);
+      expect(await pair.browser.result, isNot(contains('TV vinculada')));
+    },
+  );
+
+  test(
+    'Both screens stop on cancellation and cannot reuse the attempt',
+    () async {
+      final pair = _Pair();
+      await pair.start('discord');
+      pair.tv.cancel();
+      await Future<void>.delayed(Duration.zero);
+      await pair.pc.authorize();
+      expect(pair.pc.problem, 'cancelled');
+      expect(pair.browser.opened, 0);
+      expect(pair.saved, 0);
+    },
+  );
+
+  testWidgets('Short codes expire, invalid codes never reach the network', (
+    tester,
+  ) async {
+    final pair = _Pair();
+    await pair.tv.start();
+    expect(pair.tv.phase, LinkPhase.code);
+    await tester.pump(TvLink.duration);
+    expect(pair.tv.problem, 'expired');
+    expect(pair.left.closed, isTrue);
+    final pc = TvLink.pc(
+      'not-a-code',
+      'google',
+      () => null,
+      channel: pair.channel,
+    );
+    await pc.start();
+    expect(pc.problem, 'invalid');
+    expect(pair.right.receive, isNull);
+    pc.dispose();
+    pair.tv.dispose();
+  });
 
   test(
     'an unavailable desktop keyring stops sign-in before network or browser',

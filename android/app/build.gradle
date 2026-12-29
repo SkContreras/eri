@@ -1,122 +1,82 @@
-def localProperties = new Properties()
-def localPropertiesFile = rootProject.file('local.properties')
-if (localPropertiesFile.exists()) {
-    localPropertiesFile.withReader('UTF-8') { reader ->
-        localProperties.load(reader)
-    }
+plugins {
+    id "com.android.application"
+    id "org.jetbrains.kotlin.android"
+    id "dev.flutter.flutter-gradle-plugin"
 }
 
-def flutterRoot = localProperties.getProperty('flutter.sdk')
-if (flutterRoot == null) {
-    throw new GradleException("Flutter SDK not found. Define location with flutter.sdk in the local.properties file.")
-}
-
-def flutterVersionCode = localProperties.getProperty('flutter.versionCode')
-if (flutterVersionCode == null) {
-    flutterVersionCode = '1'
-}
-
-def flutterVersionName = localProperties.getProperty('flutter.versionName')
-if (flutterVersionName == null) {
-    flutterVersionName = '0.1.0'
-}
-
-
-def keystorePropertiesFile = rootProject.file("key.properties")
-def keystoreProperties = new Properties()
-if (keystorePropertiesFile.exists()) {
-    keystorePropertiesFile.withReader('UTF-8') { reader ->
-        keystoreProperties.load(reader)
-    }
-}
-
-def _storeFile = file(System.getenv("KEYSTORE") ?: keystoreProperties.getProperty("storeFile") ?: "keystore.jks")
-def _storePassword = System.getenv("KEYSTORE_PASSWORD") ?: keystoreProperties.getProperty("storePassword")
-def _keyAlias = System.getenv("KEY_ALIAS") ?: keystoreProperties.getProperty("keyAlias")
-def _keyPassword = System.getenv("KEY_PASSWORD") ?: keystoreProperties.getProperty("keyPassword")
-
-apply plugin: 'com.android.application'
-apply plugin: 'kotlin-android'
-apply from: "$flutterRoot/packages/flutter_tools/gradle/flutter.gradle"
+def signing = new Properties()
+def signingFile = rootProject.file("key.properties")
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+def releaseFile = System.getenv("KEYSTORE") ?: signing.getProperty("storeFile")
 
 android {
     namespace "com.jiruhub.app"
-    compileSdkVersion 34
+    compileSdk flutter.compileSdkVersion
     ndkVersion flutter.ndkVersion
-
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
-
-    kotlinOptions {
-        jvmTarget = '1.8'
-    }
-
-    sourceSets {
-        main.java.srcDirs += 'src/main/kotlin'
-    }
-
+    kotlinOptions { jvmTarget = "17" }
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId "com.jiruhub.app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://docs.flutter.dev/deployment/android#reviewing-the-gradle-build-configuration.
-        minSdkVersion 21
-        // Cannot be changed or bt-server will not start.
-        targetSdkVersion 28
-        versionCode flutterVersionCode.toInteger()
-        versionName flutterVersionName
+        minSdk flutter.minSdkVersion
+        targetSdk flutter.targetSdkVersion
+        versionCode flutter.versionCode
+        versionName flutter.versionName
     }
-
+    flavorDimensions "device"
+    productFlavors {
+        mobile {
+            dimension "device"
+            // Keep the existing mobile target for BT Server compatibility.
+            targetSdk 28
+        }
+        tv {
+            dimension "device"
+            applicationId "com.skcontreras.eri.tv"
+            versionNameSuffix "-tv"
+        }
+    }
     signingConfigs {
-        release {
-            storeFile _storeFile
-            storePassword _storePassword
-            keyAlias _keyAlias
-            keyPassword _keyPassword
-            v1SigningEnabled true
-            v2SigningEnabled true
-        }
-        debug {
-            storeFile _storeFile
-            storePassword _storePassword
-            keyAlias _keyAlias
-            keyPassword _keyPassword
-            v1SigningEnabled true
-            v2SigningEnabled true
+        if (releaseFile) {
+            release {
+                storeFile file(releaseFile)
+                storePassword System.getenv("KEYSTORE_PASSWORD") ?: signing.getProperty("storePassword")
+                keyAlias System.getenv("KEY_ALIAS") ?: signing.getProperty("keyAlias")
+                keyPassword System.getenv("KEY_PASSWORD") ?: signing.getProperty("keyPassword")
+            }
         }
     }
-    
     buildTypes {
         release {
-            if (signingConfigs.release.storePassword != null){
-                signingConfig signingConfigs.release
-            }
-        }
-        debug {
-            if (signingConfigs.debug.storePassword != null){
-                signingConfig signingConfigs.release
-            }
+            if (releaseFile) signingConfig signingConfigs.release
+            // Preserve the native services used dynamically by Isar, QuickJS and mpv.
+            minifyEnabled false
+            shrinkResources false
         }
     }
 }
 
-flutter {
-    source '../..'
-}
+flutter { source "../.." }
 
-dependencies {
-    implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:$kotlin_version"
-}
-
-ext.abiCodes = ["x86_64": 1, "armeabi-v7a": 2, "arm64-v8a": 3]
-import com.android.build.OutputFile
-android.applicationVariants.all { variant ->
-  variant.outputs.each { output ->
-    def abiVersionCode = project.ext.abiCodes.get(output.getFilter(OutputFile.ABI))
-    if (abiVersionCode != null) {
-      output.versionCodeOverride = variant.versionCode * 10 + abiVersionCode
+// Prune the staged TV bundle only. The original repository and mobile assets
+// remain intact. The index and the scripts in the APK must agree.
+tasks.configureEach { task ->
+    if (task.name.startsWith("copyFlutterAssetsTv")) {
+        task.doLast {
+            def assets = new File(task.destinationDir.get().asFile, "flutter_assets")
+            def index = new File(assets, "index.json")
+            def nativeSources = new groovy.json.JsonSlurper().parse(index, "UTF-8").findAll {
+                it.type == "bangumi" && it["package"] != "animex.one"
+            }
+            def scripts = nativeSources.collect { it["package"] + ".js" } as Set
+            new File(assets, "extensions").eachFile { file ->
+                if (file.name.endsWith(".js") && !scripts.contains(file.name)) {
+                    java.nio.file.Files.delete(file.toPath())
+                }
+            }
+            index.setText(groovy.json.JsonOutput.toJson(nativeSources), "UTF-8")
+        }
     }
-  }
 }

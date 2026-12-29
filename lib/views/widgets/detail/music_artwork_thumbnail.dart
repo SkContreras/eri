@@ -17,13 +17,14 @@ class MusicArtworkThumbnail extends StatefulWidget {
     required this.allowNetwork,
     this.onDecoded,
     this.preferCover = true,
+    this.cachedFramesOnly = false,
     this.paletteRequest = 0,
   });
 
   final AnimeTheme theme;
   final Color accent;
   final bool allowNetwork;
-  final bool preferCover;
+  final bool preferCover, cachedFramesOnly;
   final ValueChanged<ui.Image>? onDecoded;
   final int paletteRequest;
 
@@ -71,6 +72,7 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
         widget.theme.videoUrl != oldWidget.theme.videoUrl ||
         widget.theme.artworkUrl != oldWidget.theme.artworkUrl ||
         widget.allowNetwork != oldWidget.allowNetwork ||
+        widget.cachedFramesOnly != oldWidget.cachedFramesOnly ||
         widget.preferCover != oldWidget.preferCover) {
       _reset();
     }
@@ -144,6 +146,11 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
       return;
     }
     _attemptedFrame = true;
+    if (widget.cachedFramesOnly) {
+      final still = AnimeThemesArtwork.shared.cached(widget.theme);
+      if (still != null) setState(() => _frame = still);
+      return;
+    }
     final request = DiscoverCancellation();
     _request = request;
     final bytes = await AnimeThemesArtwork.shared.load(widget.theme, request);
@@ -218,7 +225,7 @@ class _MusicArtworkThumbnailState extends State<MusicArtworkThumbnail> {
     return AspectRatio(
       aspectRatio: 16 / 9,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(widget.cachedFramesOnly ? 8 : 12),
         child: RepaintBoundary(
           child: frame != null
               ? Image.memory(

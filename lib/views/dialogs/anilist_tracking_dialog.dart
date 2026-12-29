@@ -174,6 +174,7 @@ class _AnilistTrackingDialogState extends State<AnilistTrackingDialog> {
                           title: "anilist.episodes".i18n,
                           value: episodes,
                           max: maxEpisodes,
+                          integerOnly: true,
                           min: 0,
                           onChange: (value) {
                             setState(() {

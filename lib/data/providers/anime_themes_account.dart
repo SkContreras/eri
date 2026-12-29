@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:jiruhub/models/anime_theme.dart';
+import 'anime_themes_browser.dart';
+
+export 'anime_themes_browser.dart' show AnimeThemesBrowser, ThemesFailure;
 
 typedef ThemesAccount = ({int id, String name});
 
@@ -18,8 +22,9 @@ class AnimeThemesSessionExpired implements Exception {
 }
 
 class AnimeThemesAccountClient {
-  AnimeThemesAccountClient({Dio? dio})
-    : _dio =
+  AnimeThemesAccountClient({Dio? dio, AnimeThemesBrowser? browser})
+    : _browser = browser ?? ThemesWindowsBrowser(),
+      _dio =
           dio ??
           Dio(
             BaseOptions(
@@ -32,6 +37,51 @@ class AnimeThemesAccountClient {
   static const endpoint = 'https://rs.animethemes.moe/graphql';
   static final _cookiePattern = RegExp(r'^[0-9A-Za-z%_+=/-]{1,1024}$');
   final Dio _dio;
+  final AnimeThemesBrowser _browser;
+
+  // Keep a single browser for the snapshot and all pending changes. This
+  // account window never receives or returns an email, password or cookie.
+  Future<T> inBrowser<T>(
+    CancelToken request,
+    Future<T> Function() run, {
+    bool interactive = false,
+    bool forget = false,
+  }) async {
+    try {
+      await _browser.open(interactive: interactive, cancel: request);
+      if (request.isCancelled) throw ThemesFailure.cancelled;
+      if (interactive) {
+        final elapsed = Stopwatch()..start();
+        while (true) {
+          final (data, _) = await _request(
+            'query SameeriAccount { me { id } }',
+            session: AnimeThemesBrowser.marker,
+            cancelToken: request,
+          );
+          final me = data['me'];
+          if (me is Map && (AnimeTheme.integer(me['id']) ?? 0) > 0) break;
+          if (!data.containsKey('me') || me != null) {
+            throw ThemesFailure.session;
+          }
+          if (elapsed.elapsed > const Duration(minutes: 5)) {
+            throw ThemesFailure.timeout;
+          }
+          await Future.any<void>([
+            request.whenCancel.then<void>((_) {}),
+            Future<void>.delayed(const Duration(seconds: 4)),
+          ]);
+          if (request.isCancelled) throw ThemesFailure.cancelled;
+        }
+      }
+      return await run();
+    } on TimeoutException {
+      throw ThemesFailure.timeout;
+    } finally {
+      await _browser.close(forget: forget);
+    }
+  }
+
+  Future<void> forgetBrowser() => _browser.close(forget: true);
 
   Future<String> signIn(
     String email,
@@ -161,6 +211,26 @@ class AnimeThemesAccountClient {
     String? session,
     required CancelToken cancelToken,
   }) async {
+    if (session == AnimeThemesBrowser.marker) {
+      if (cancelToken.isCancelled) throw ThemesFailure.cancelled;
+      final body = await _browser.request(query, variables);
+      if (cancelToken.isCancelled) throw ThemesFailure.cancelled;
+      final errors = body['errors'];
+      if (errors is List && errors.isNotEmpty) {
+        final first = errors.first;
+        final details = first is Map ? first['extensions'] : null;
+        final code = details is Map ? details['code'] : null;
+        if (code == 429) throw ThemesFailure.rateLimit;
+        if (code == 401) throw const AnimeThemesSessionExpired();
+        throw ThemesFailure.unavailable;
+      }
+      final data = body['data'];
+      if (data is! Map<Object?, Object?> ||
+          (errors != null && errors is! List)) {
+        throw ThemesFailure.unavailable;
+      }
+      return (data, Headers());
+    }
     if (session != null && !_cookiePattern.hasMatch(session)) {
       throw const AnimeThemesSessionExpired();
     }

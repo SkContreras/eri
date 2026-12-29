@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import 'package:jiruhub/views/widgets/extension/web_surface.dart';
 /// multi-source search, and no cookies are exported to the extension.
 Future<void> openExtensionWeb(BuildContext context, String package,
     {String? detail, String query = ''}) async {
+  if (isTvEdition) return;
   final source = ExtensionUtils.runtimes[package];
   if (source == null || !SearchSourceAccess.canOpen(package)) return;
   final site = source.extension.webSite;

@@ -5,7 +5,7 @@ import 'package:jiruhub/views/widgets/watch/control_panel_footer.dart';
 import 'package:jiruhub/views/widgets/watch/control_panel_header.dart';
 import 'package:jiruhub/controllers/watch/reader_controller.dart';
 
-class ReaderView<T extends ReaderController> extends StatelessWidget {
+class ReaderView<T extends ReaderController<Object?>> extends StatelessWidget {
   const ReaderView(
     this.tag, {
     super.key,
@@ -61,10 +61,7 @@ class ReaderView<T extends ReaderController> extends StatelessWidget {
           if (c.isShowControlPanel.value) ...[
             // 顶部控制
             Positioned(
-              child: ControlPanelHeader<T>(
-                tag,
-                buildSettings: buildSettings,
-              ),
+              child: ControlPanelHeader<T>(tag, buildSettings: buildSettings),
             ),
             // 底部控制
             Positioned(
@@ -73,7 +70,7 @@ class ReaderView<T extends ReaderController> extends StatelessWidget {
               bottom: 0,
               child: ControlPanelFooter<T>(tag),
             ),
-          ]
+          ],
         ],
       ),
     );

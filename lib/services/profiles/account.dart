@@ -45,6 +45,7 @@ class AccountLogin {
   Json? _session;
   String? get provider => _session?['provider'] as String?;
   String? get id => _session?['uid'] as String?;
+  String? get displayName => _session?['name'] as String?;
   Completer<String>? _callback;
   bool _cancelled = false;
   void _check() {
@@ -57,11 +58,20 @@ class AccountLogin {
     if (callback != null && !callback.isCompleted) callback.complete('');
   }
 
-  static Uri authorize(String provider, String verifier) {
-    if (!providers.contains(provider)) throw const SyncFailure('invalid');
-    final challenge = base64Url
-        .encode(sha256.convert(ascii.encode(verifier)).bytes)
-        .replaceAll('=', '');
+  Future<bool> hasSession() => _secure(() => storage.containsKey(key: slot));
+
+  static String challengeOf(String verifier) => base64Url
+      .encode(sha256.convert(ascii.encode(verifier)).bytes)
+      .replaceAll('=', '');
+
+  static Uri authorize(String provider, String verifier) =>
+      _authorization(provider, challengeOf(verifier));
+
+  static Uri _authorization(String provider, String challenge) {
+    if (!providers.contains(provider) ||
+        !RegExp(r'^[a-zA-Z0-9_-]{43}$').hasMatch(challenge)) {
+      throw const SyncFailure('invalid');
+    }
     return Uri.https('$profileProject.supabase.co', '/auth/v1/authorize', {
       'provider': provider,
       'redirect_to': redirect,
@@ -87,9 +97,12 @@ class AccountLogin {
     String artwork = '',
     bool es = true,
     bool failed = false,
+    bool forTv = false,
   }) {
     final heading = received
-        ? (es ? 'Vuelve a Eri' : 'Return to Eri')
+        ? forTv
+              ? (es ? 'TV vinculada' : 'TV linked')
+              : (es ? 'Vuelve a Eri' : 'Return to Eri')
         : failed
         ? (es ? 'No se pudo iniciar sesión' : 'Sign-in failed')
         : (es ? 'Acceso cancelado' : 'Sign-in canceled');
@@ -127,26 +140,111 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
       if (!providers.contains(provider)) throw const SyncFailure('invalid');
       // libsecret also checks that the desktop keyring can be unlocked on a
       // lookup. Do this before sending the user to Google or Discord.
-      await _secure(() => storage.containsKey(key: slot));
+      await hasSession();
       _check();
-      await _login(provider, received, waitingForBrowser);
+      final verifier = ManagedVault.random();
+      await _login(
+        provider,
+        received,
+        waitingForBrowser,
+        challenge: challengeOf(verifier),
+        complete: (code) => _exchange(provider, code, verifier),
+      );
     } finally {
       _callback = null;
+    }
+  }
+
+  /// The browser is on the PC. Only the TV knows the verifier and exchanges
+  /// the short-lived authorization code. Never reuse the desktop session.
+  Future<void> authorizeTv(
+    String provider,
+    String challenge,
+    Future<void> Function(String code) deliver,
+  ) async {
+    if (_callback != null) throw const SyncFailure('busy');
+    _cancelled = false;
+    final received = _callback = Completer<String>();
+    try {
+      await _login(
+        provider,
+        received,
+        null,
+        challenge: challenge,
+        complete: deliver,
+        forTv: true,
+      );
+    } finally {
+      _callback = null;
+    }
+  }
+
+  Future<void> redeemTv(
+    String provider,
+    String code,
+    String verifier, {
+    required bool Function(String) accepts,
+  }) async {
+    if (_session != null ||
+        !providers.contains(provider) ||
+        !RegExp(r'^[a-zA-Z0-9_-]{16,256}$').hasMatch(code)) {
+      throw const SyncFailure('invalid');
+    }
+    _cancelled = false;
+    await _exchange(provider, code, verifier, accepts: accepts);
+  }
+
+  Future<void> _exchange(
+    String provider,
+    String code,
+    String verifier, {
+    bool Function(String)? accepts,
+  }) async {
+    final response = await request(
+      'auth/v1/token',
+      {'auth_code': code, 'code_verifier': verifier},
+      query: {'grant_type': 'pkce'},
+    );
+    final user = response['user'];
+    try {
+      _check();
+      if (accepts != null) {
+        final uid = user is Json ? user['id'] : null;
+        if (uid is! String || !accepts(uid)) {
+          throw const SyncFailure('different_account');
+        }
+      }
+      await _save(response, provider, signingIn: true);
+    } catch (_) {
+      if (accepts != null) {
+        final token = response['access_token'];
+        if (token is String && token.isNotEmpty) {
+          request(
+            'auth/v1/logout',
+            {},
+            bearer: token,
+            query: {'scope': 'local'},
+          ).ignore();
+        }
+      }
+      rethrow;
     }
   }
 
   Future<void> _login(
     String provider,
     Completer<String> received,
-    void Function(bool)? waitingForBrowser,
-  ) async {
+    void Function(bool)? waitingForBrowser, {
+    required String challenge,
+    required Future<void> Function(String) complete,
+    bool forTv = false,
+  }) async {
     final info = await request('auth/v1/settings', null);
     _check();
     if (info['external']?[provider] != true) {
       throw const SyncFailure('provider');
     }
-    final verifier = ManagedVault.random();
-    final auth = authorize(provider, verifier);
+    final auth = _authorization(provider, challenge);
     final endpoint = Uri.parse(redirect);
     final image = await rootBundle.load('assets/community/welcome.webp');
     _check();
@@ -207,6 +305,7 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
               ..write(
                 returnPage(
                   success,
+                  forTv: forTv,
                   failed: !success && !denied && !_cancelled,
                   artwork: art,
                   es: !(req.headers.value('accept-language') ?? '').startsWith(
@@ -240,13 +339,7 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
       waitingForBrowser?.call(false);
       _check();
       if (code.isEmpty) throw const SyncFailure('cancelled');
-      final response = await request(
-        'auth/v1/token',
-        {'auth_code': code, 'code_verifier': verifier},
-        query: {'grant_type': 'pkce'},
-      );
-      _check();
-      await _save(response, provider, signingIn: true);
+      await complete(code);
       saved.complete(true);
     } finally {
       if (!saved.isCompleted) saved.complete(false);
@@ -284,9 +377,17 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
         (_session != null && id != uid)) {
       throw const SyncFailure('login');
     }
+    final metadata = data['user']?['user_metadata'];
+    final name = metadata is Json
+        ? metadata['full_name'] ?? metadata['name'] ?? metadata['user_name']
+        : null;
     final session = <String, dynamic>{
       'provider': provider,
       'uid': uid,
+      if (name is String && name.trim().isNotEmpty && name.length <= 100)
+        'name': name.trim()
+      else if (displayName != null)
+        'name': displayName,
       'access': data['access_token'],
       'refresh': data['refresh_token'],
       'until':
@@ -297,18 +398,22 @@ b{background:#fdabcd;display:grid;place-items:center;border:6px solid #191f35;bo
     await _secure(() => storage.write(key: slot, value: encoded));
     // A platform keystore can acknowledge a write without persisting it.
     // An OAuth browser receipt must mean this exact session can be restored.
-    if (signingIn && await _secure(() => storage.read(key: slot)) != encoded) {
-      throw const SyncFailure('secure_storage');
-    }
-    if (signingIn && _cancelled) {
-      if (_session == null) {
-        await _secure(() => storage.delete(key: slot));
-      } else {
-        await _secure(
-          () => storage.write(key: slot, value: jsonEncode(_session)),
-        );
+    if (signingIn) {
+      try {
+        if (await _secure(() => storage.read(key: slot)) != encoded) {
+          throw const SyncFailure('secure_storage');
+        }
+        _check();
+      } catch (_) {
+        if (_session == null) {
+          await _secure(() => storage.delete(key: slot));
+        } else {
+          await _secure(
+            () => storage.write(key: slot, value: jsonEncode(_session)),
+          );
+        }
+        rethrow;
       }
-      _check();
     }
     _session = session;
   }

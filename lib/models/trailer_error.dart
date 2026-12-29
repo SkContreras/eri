@@ -3,7 +3,7 @@ enum TrailerErrorKind { loadTimeout, playback, unsupported, unavailable, infrast
 enum PreviewFailureReason {
   invalidReference, html5, unavailableReference, embeddingDenied, clientIdentity,
   autoplayBlocked, rateLimited, timeout, nativeInfrastructure, graphics,
-  circuitOpen, unsupported, playback, unavailable, protocolError, unknown,
+  circuitOpen, unsupported, playback, unavailable, playerBusy, protocolError, unknown,
 }
 
 class TrailerError implements Exception {
@@ -24,6 +24,7 @@ class TrailerError implements Exception {
       case 429: return PreviewFailureReason.rateLimited;
       case 'autoplayBlocked': return PreviewFailureReason.autoplayBlocked;
       case 'invalidOrigin': return PreviewFailureReason.clientIdentity;
+      case 'playerBusy': return PreviewFailureReason.playerBusy;
       case 'playerCommand': return PreviewFailureReason.nativeInfrastructure;
       case 'apiLoad': return PreviewFailureReason.playback;
       case 'unknown': return PreviewFailureReason.unknown;

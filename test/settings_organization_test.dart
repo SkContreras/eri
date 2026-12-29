@@ -21,6 +21,7 @@ import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/settings/settings_page.dart';
+import 'package:jiruhub/views/pages/settings/desktop_player_picker.dart';
 import 'package:jiruhub/views/widgets/shell/neon_background.dart';
 import 'package:jiruhub/views/widgets/settings/download_storage_summary.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -174,6 +175,95 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('one tap on Automatic after hex restores the live banner', (
+    tester,
+  ) async {
+    final appearance = Appearance.shared..restore();
+    final shell = Get.find<PaletteController>();
+    final first = SameeriPalette.fromArtwork(Colors.blue, Colors.cyan);
+    final next = SameeriPalette.fromArtwork(Colors.green, Colors.yellow);
+    shell.palette.value = first;
+    await _show(tester, body: const NeonBackground(child: SettingsPage()));
+    await _open(tester, 'nav-appearance');
+    final field = find.widgetWithText(TextFormField, 'Color hexadecimal');
+    final automatic = find.byKey(const ValueKey('palette-auto'));
+    void expectPalette(SameeriPalette expected) {
+      final backgrounds = tester.widgetList<GlassBackground>(
+        find.byType(GlassBackground),
+      );
+      expect(backgrounds.length, greaterThan(1));
+      for (final background in backgrounds) {
+        expect(background.palette.accent, expected.accent);
+        expect(background.palette.background, expected.background);
+      }
+    }
+
+    await tester.ensureVisible(field);
+    await tester.showKeyboard(field);
+    await tester.runAsync(() async {
+      tester.testTextInput.enterText('#AD1122');
+      await prefs.flush();
+    });
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(automatic).selected, isFalse);
+    expect(appearance.values.value['accent'], '#AD1122');
+    shell.palette.value = next;
+    await tester.pumpAndSettle();
+    expectPalette(appearance.palette!);
+    await tester.ensureVisible(automatic);
+    await tester.runAsync(() async {
+      await tester.tap(automatic);
+      await prefs.flush();
+    });
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(automatic).selected, isTrue);
+    expect(tester.widget<TextFormField>(field).initialValue, isEmpty);
+    expectPalette(next);
+    shell.palette.value = first;
+    await tester.pumpAndSettle();
+    expectPalette(first);
+    final restored = Appearance()..restore();
+    expect(restored.palette, isNull);
+    expect(restored.pending, containsPair('accent', null));
+  });
+
+  testWidgets('missing players remain visible but disabled until redetected', (
+    tester,
+  ) async {
+    var selected = 'mpv';
+    var installed = {'vlc': 'vlc.exe'};
+    await _show(tester, body: DesktopPlayerPicker(
+      es: true,
+      selected: () => selected,
+      save: (value) async { selected = value; },
+      scan: () async => installed,
+    ));
+    fluent.ComboBox<String> menu() => tester.widget<fluent.ComboBox<String>>(
+      find.byType(fluent.ComboBox<String>),
+    );
+    bool enabled(String id) => menu().items!.firstWhere((i) => i.value == id).enabled;
+    expect(menu().value, 'mpv');
+    expect(enabled('mpv'), isFalse);
+    expect(enabled('vlc'), isTrue);
+    if (Platform.isWindows) expect(enabled('potplayer'), isFalse);
+    expect(find.textContaining('Se usará el reproductor incorporado'), findsOneWidget);
+    await tester.tap(find.byTooltip('Volver a buscar reproductores'));
+    await tester.pumpAndSettle();
+    expect(selected, 'mpv');
+    installed = {'mpv': 'mpv.exe'};
+    await tester.tap(find.byTooltip('Volver a buscar reproductores'));
+    await tester.pumpAndSettle();
+    expect(enabled('mpv'), isTrue);
+    expect(enabled('vlc'), isFalse);
+    expect(find.textContaining('Se usará el reproductor incorporado'), findsNothing);
+    menu().onChanged!('vlc');
+    await tester.pumpAndSettle();
+    expect(selected, 'mpv');
+    menu().onChanged!('built-in');
+    await tester.pumpAndSettle();
+    expect(selected, 'built-in');
+  });
 
   testWidgets('Windows compatibility is optional and preserves video settings',
       (tester) async {

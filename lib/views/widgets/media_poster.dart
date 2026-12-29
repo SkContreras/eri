@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:jiruhub/data/services/detail_preview_cache.dart';
+import 'package:jiruhub/data/services/discover_cover.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -16,17 +17,18 @@ class MediaPoster extends StatefulWidget {
   const MediaPoster({super.key, required this.title, required this.subtitle,
       required this.cover, required this.headers, required this.onTap,
       this.detailTarget, this.paletteCache, this.ambient, this.lightingSession,
-      this.localArtwork, this.progressLabel, this.progress, this.onRate});
+      this.localArtwork, this.badge, this.progressLabel, this.progress, this.onRate, this.fallbackCover});
   final String title, subtitle;
   final (String, String)? detailTarget;
   final String? cover;
+  final CoverSource? fallbackCover;
   final Map<String, String>? headers;
   final VoidCallback onTap;
   final DiscoverPaletteCache? paletteCache;
   final DiscoverAmbientController? ambient;
   final Object? lightingSession;
   final File? localArtwork;
-  final String? progressLabel;
+  final String? badge, progressLabel;
   final double? progress;
   final VoidCallback? onRate;
 
@@ -177,7 +179,8 @@ class _MediaPosterState extends State<MediaPoster> {
     final callback = renderEffects && effects?.dynamicLighting != false &&
         widget.paletteCache != null && _light == null ? _onDecoded : null;
     final file = widget.localArtwork;
-    final label = [widget.title, widget.subtitle,
+    final backup = widget.fallbackCover;
+    final label = [widget.title, widget.subtitle, if (widget.badge != null) widget.badge!,
       if (widget.progressLabel != null) widget.progressLabel!].join(', ');
     final card = Semantics(
       button: true, label: label,
@@ -196,6 +199,8 @@ class _MediaPosterState extends State<MediaPoster> {
             file == null
               ? Cover(alt: widget.title, url: widget.cover, headers: widget.headers,
                   noText: true, thumbnail: true, onThumbnailDecoded: callback,
+                  thumbnailFallback: backup == null ? null :
+                      DiscoverThumbnail(url: backup.url, headers: backup.headers),
                   paletteRequest: _paletteRequest)
               : DiscoverThumbnail(url: '', localFile: file, onDecoded: callback,
                   paletteRequest: _paletteRequest),
@@ -231,6 +236,19 @@ class _MediaPosterState extends State<MediaPoster> {
                         key: const ValueKey('discover-press-feedback'),
                         color: Colors.black.withValues(alpha: .12 * visual.press))),
                       caption,
+                      if (widget.badge != null)
+                        Positioned(top: 8, right: 8, left: 8, child: Align(
+                          alignment: Alignment.topRight,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(color: const Color(0xB512101D),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.white24)),
+                            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              child: Text(widget.badge!, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white,
+                                  fontSize: 11, fontWeight: FontWeight.w600))),
+                          ),
+                        )),
                       interaction,
                     ]),
                   ),

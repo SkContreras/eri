@@ -4,9 +4,9 @@ import 'package:get/get.dart';
 import 'package:jiruhub/router/router.dart';
 
 class RouterUtils {
-  static pop() {
+  static void pop() {
     if (Platform.isAndroid) {
-      return Get.back();
+      return Get.back<void>();
     }
     return router.pop();
   }

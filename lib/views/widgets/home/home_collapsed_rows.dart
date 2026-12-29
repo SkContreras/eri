@@ -19,10 +19,19 @@ class HomeCollapsedRows<T> {
     required List<T> Function(List<T>) project,
     bool force = false,
   }) {
-    final next = rows.map(signature).toList(growable: false);
-    if (!force && listEquals(_snapshot, next)) return;
+    if (!changed(rows, signature: signature, force: force)) return;
     items = project(rows);
+  }
+
+  bool changed(
+    List<T> rows, {
+    required Object? Function(T) signature,
+    bool force = false,
+  }) {
+    final next = rows.map(signature).toList(growable: false);
+    if (!force && listEquals(_snapshot, next)) return false;
     _snapshot = next;
+    return true;
   }
 }
 

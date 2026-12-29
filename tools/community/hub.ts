@@ -3,7 +3,8 @@
 // each operation using a device proof or a Supabase-verified social account.
 const max=2097152;
 const attachments=new Set(['share_extension','get_extension']);
-const social=new Set([...attachments,'enable','list','away','visible','delete_card','request','accept','remove','invite','dismiss','profile','picture','edit','chat','send','seen']);
+const playbacks=new Set(['activity_start','activity_keep','activity_end','activity_read']);
+const social=new Set([...playbacks,...attachments,'enable','list','away','visible','delete_card','request','accept','remove','invite','dismiss','profile','picture','edit','chat','send','seen']);
 const forum=new Set(['discuss','publish','withdraw','report','resolve','reports','rankings','rate']);
 const managed=new Set(['create','read','write','erase','ticket','enroll','revoke','rename','unlink','devices']);
 const proof=(x:unknown):x is string=>typeof x==='string' && /^[A-Za-z0-9_-]{43}$/.test(x);
@@ -80,12 +81,53 @@ function forumArgs(action:string, data:Record<string,unknown>) {
   return args;
 }
 
+// Never relay player URLs, cover headers, room information, local paths or
+// client-provided timestamps. Only the public catalog ID may become a link.
+function playbackArgs(action:string,{target,session,item}:Record<string,unknown>){
+  if(action==='activity_read'){
+    return typeof target==='string' && /^[A-F0-9]{12}$/.test(target)?{target}:null;
+  }
+  if(typeof session!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(session))return null;
+  if(action!=='activity_start')return {session};
+  if(!item||typeof item!=='object'||Array.isArray(item))return null;
+  const {kind,title,id,artist,episode,season}=item as Record<string,unknown>;
+  const text=(x:unknown,n:number):x is string=>label(x,n)&&
+    !/(:\/\/|www\.|\\|^\/|[?&]\w+=|^(?:file|data|magnet|content):)/i.test(x.trim());
+  if((kind!=='anime'&&kind!=='music')||!text(title,120))return null;
+  const clean:Record<string,unknown>={kind,title:title.trim()};
+  if(id!==undefined){
+    if(!positive(id)||(kind==='anime'&&id>99999999))return null;
+    clean.id=id;
+  }
+  if(kind==='anime'){
+    if(episode!==undefined){
+      if(typeof episode!=='string'||!/^\d{1,5}(\.\d{1,3})?$/.test(episode))return null;
+      clean.episode=episode;
+    }
+    if(season!==undefined){
+      if(!positive(season)||season>999)return null;
+      clean.season=season;
+    }
+  }else if(artist!==undefined){
+    if(!text(artist,90))return null;
+    clean.artist=artist.trim();
+  }
+  return {session,item:clean};
+}
+
 export async function input(value:unknown,user?:string){
   if(!value || typeof value!=='object' || Array.isArray(value))return null;
-  const {file,kind,clientId,ids,stamp,v,alias:handle,bio,avatar,cover,discoverable,favorites,version,slot,message,action,token,device,revision,sealed,ticket,id,name,color,show,room,target,label:deviceName}=value as Record<string,unknown>;
+  const {file,kind,clientId,ids,stamp,v,alias:handle,bio,avatar,cover,discoverable,favorites,favoriteIds,version,slot,message,action,token,device,revision,sealed,ticket,id,name,color,show,room,target,label:deviceName}=value as Record<string,unknown>;
   if(typeof action!=='string'||(!social.has(action)&&!managed.has(action)&&!forum.has(action)))return null;
   if(user && !social.has(action)&&!forum.has(action))return null;
   if(!user && (!proof(token)||!proof(device))) return null;
+  if(playbacks.has(action)){
+    if(v!==2)return null;
+    const params=playbackArgs(action,value as Record<string,unknown>);
+    if(!params)return null;
+    return {rpc:'eri_activity',body:{p_action:action,p_handle:await digest(user?'oauth:'+user:'vault-v2:'+token),
+      p_device:user?null:await digest('device:'+device),p_args:params}};
+  }
   if(attachments.has(action)){
     if(v!==2 || typeof target!=='string' || !/^[A-F0-9]{12}$/.test(target))return null;
     const params:Record<string,unknown>={target};
@@ -163,7 +205,14 @@ export async function input(value:unknown,user?:string){
     if(avatar!==undefined){if(!artwork(avatar,true))return null;args.avatar=avatar;}
     if(cover!==undefined){if(!artwork(cover,false))return null;args.cover=cover;}
     args.name=name.trim();args.alias=handle;args.bio=bio.trim();args.discoverable=discoverable;
-    args.favorites=[...new Set(favorites.map(s=>s.trim()))];
+    const titles=[...new Set(favorites.map(s=>s.trim()))];
+    // Only public numeric anime references, never provider URLs or headers.
+    // The existing jsonb list keeps ordering and the eight-item limit.
+    if(favoriteIds!==undefined){
+      if(!Array.isArray(favoriteIds)||favoriteIds.length!==titles.length||titles.length!==favorites.length||
+        !favoriteIds.every(n=>n===null||(positive(n)&&n<=99999999)))return null;
+      args.favorites=titles.map((title,i)=>favoriteIds[i]===null?title:{title,id:favoriteIds[i]});
+    }else args.favorites=titles;
   }
   if(action==='picture'){
     if((slot!=='avatar'&&slot!=='cover')||typeof version!=='string'||!/^[a-f0-9]{32}$/.test(version))return null;
@@ -191,6 +240,26 @@ export async function input(value:unknown,user?:string){
     p_action:action,p_handle:await digest(user?'oauth:'+user:'vault-v2:'+token),
     p_device:user?null:await digest('device:'+device),p_args:args}};
 }
+// Responses retain the string list expected by existing v2 clients. Older
+// rows without references need no migration. Never expose unrecognized fields.
+export function profileFavorites(result:unknown){
+  if(!result||typeof result!=='object'||Array.isArray(result))return result;
+  const root=result as Record<string,unknown>;
+  const card=root.profile&&typeof root.profile==='object'?root.profile as Record<string,unknown>:root;
+  if(!Array.isArray(card.favorites))return result;
+  const titles:string[]=[],refs:(number|null)[]=[];
+  for(const item of card.favorites.slice(0,8)){
+    const title=typeof item==='string'?item:item?.title;
+    if(!label(title,90))continue;
+    titles.push(title);
+    refs.push(positive(item?.id)&&item.id<=99999999?item.id:null);
+  }
+  card.favorites=titles;
+  if(refs.some(id=>id!==null))card.favoriteIds=refs;
+  else delete card.favoriteIds;
+  return root;
+}
+
 const headers={'cache-control':'no-store'};
 function reply(status:string,code=200){return Response.json({status},{headers,status:code});}
 export async function handle(req:Request){
@@ -226,7 +295,8 @@ export async function handle(req:Request){
     const result=await fetch(url+'/rest/v1/rpc/'+args.rpc,{method:'POST',redirect:'error',
       headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify(args.body),signal:AbortSignal.timeout(7500)});
     if(!result.ok)return reply('offline',503);
-    return Response.json(await result.json(),{headers});
+    const data=await result.json();
+    return Response.json(args.rpc==='eri_community'?profileFavorites(data):data,{headers});
   }catch{return reply('offline',503);}
 }
 if(typeof Deno!=='undefined')Deno.serve(handle);

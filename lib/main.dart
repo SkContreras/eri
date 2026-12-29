@@ -1,3 +1,5 @@
+import 'package:jiruhub/services/achievements/medal_book.dart';
+import 'package:jiruhub/services/achievements/medal_account.dart';
 import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/services/windows_timings.dart';
@@ -5,12 +7,16 @@ import 'package:jiruhub/services/windows_exit_binding.dart';
 import 'package:jiruhub/services/accounts/account_preferences.dart';
 import 'package:jiruhub/services/accounts/account_library.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
+import 'package:jiruhub/views/tv/tv_navigation.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/community/desktop_links.dart';
 import 'package:jiruhub/services/community/linux_links.dart';
 import 'dart:async';
 import 'package:jiruhub/services/profiles/profile_sync.dart';
+import 'package:jiruhub/services/accounts/tv_account.dart';
+import 'package:jiruhub/services/accounts/tv_library.dart';
 import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/views/pages/settings/link_tv_dialog.dart';
 import 'package:jiruhub/views/pages/settings/profile_settings.dart';
 import 'package:jiruhub/diagnostics/episode_web_probe.dart';
 import 'package:jiruhub/edition.dart';
@@ -48,10 +54,18 @@ import 'package:window_manager/window_manager.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
+import 'package:jiruhub/services/media/windows_texture_probe.dart';
 import 'package:jiruhub/services/app_resources.dart';
 import 'package:jiruhub/services/windows_memory.dart';
+import 'package:jiruhub/data/providers/anime_themes_probe.dart';
 
 void main(List<String> args) async {
+  if (Platform.isWindows && !isStoreEdition && args.contains('--themes-web-probe') &&
+      Platform.environment['SAMEERI_WEB_TEST'] == '1') {
+    WidgetsFlutterBinding.ensureInitialized();
+    await runThemesWebProbe();
+    return;
+  }
   if (!isStoreEdition && args.contains('--episode-web-probe') &&
       Platform.environment['SAMEERI_WEB_TEST'] == '1') {
     WidgetsFlutterBinding.ensureInitialized();
@@ -73,6 +87,10 @@ void main(List<String> args) async {
       WindowsExitBinding();
     } else {
       WidgetsFlutterBinding.ensureInitialized();
+    }
+    if (isTvEdition) {
+      FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     }
     MiruLog.ensureInitialized();
     FlutterError.onError = (FlutterErrorDetails details) {
@@ -156,7 +174,7 @@ void main(List<String> args) async {
         logger.warning('[Preview] Safe mode active. Embedded YouTube suspended for this session.');
       }
     }
-    final budget = ResourceBudget.forDevice(
+    final budget = isTvEdition ? const ResourceBudget(12, 1) : ResourceBudget.forDevice(
       processors: Platform.numberOfProcessors,
       memoryMiB: Platform.isWindows ? windowsDeviceInfo.systemMemoryInMegabytes
           : Platform.isAndroid ? androidDeviceInfo.physicalRamSize : linuxMiB,
@@ -165,6 +183,7 @@ void main(List<String> args) async {
     stderr.writeln('サメeri: initializing network');
     await MiruRequest.ensureInitialized();
     stderr.writeln('サメeri: initializing media');
+    if (Platform.isWindows) installWindowsTextureProbe();
     MediaKit.ensureInitialized();
 
     if (Platform.isWindows) {
@@ -219,14 +238,38 @@ void main(List<String> args) async {
     runApp(MainApp(budget: budget));
     // Let the interactive shell build before starting optional maintenance.
     await WidgetsBinding.instance.endOfFrame;
-    if (Platform.isWindows) logger.info('[Window] First interface frame submitted');
-    AnimeThemesSync.shared.start();
-    unawaited(Community.shared.start().then((_) {
-      AccountLibrary.shared.start();
-      return ProfileSync.shared.start();
-    }));
+    if (!isTvEdition) {
+      final medalSettings = JiruHubStorage.settings;
+      MedalBook.shared.start(medalSettings.get(MedalBook.storageKey),
+          (data) => medalSettings.put(MedalBook.storageKey, data));
+      if (Platform.isWindows) logger.info('[Window] First interface frame submitted');
+      AnimeThemesSync.shared.start();
+      unawaited(Community.shared.start().then((_) {
+        AccountLibrary.shared.start();
+        MedalAccount.shared.start();
+        // Open the same entry point as Settings after the desktop identity is
+        // restored. Never accept a TV code or initiate consent from arguments.
+        if (args.contains('--link-tv') &&
+            (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
+          final context = rootNavigatorKey.currentState?.overlay?.context;
+          if (context != null && context.mounted) {
+            unawaited(showDialog<void>(
+              context: context,
+              barrierDismissible: false,
+              builder: (_) => LinkTvDialog(
+                es: JiruHubStorage.getSetting(SettingKey.language) == 'es',
+              ),
+            ));
+          }
+        }
+        return ProfileSync.shared.start();
+      }));
+      unawaited(OfflineAnimeDatabase.startAuto().catchError((Object _){}));
+    } else {
+      TvLibrarySync.shared.start();
+      unawaited(TvAccount.shared.start());
+    }
     unawaited(Future<void>(() => AnimeDiscovery.pruneCache(force: true)));
-    unawaited(OfflineAnimeDatabase.startAuto().catchError((Object _){}));
     unawaited(Future<void>(() async {
       try {
         await ExtensionUtils.ensureInitialized();
@@ -334,7 +377,11 @@ class _MainAppState extends State<MainApp> {
     )..start();
     c = Get.put(ApplicationController());
     _logLifecycle = AppLifecycleListener(
-      onResume: VanguardGuard.shared.refresh,
+      onResume: () {
+        VanguardGuard.shared.refresh();
+        MedalBook.shared.visit();
+        unawaited(MedalAccount.shared.sync.refreshIfStale());
+      },
       onPause: _flushPending,
       onDetach: _flushPending,
       onExitRequested: _requestExit,
@@ -342,6 +389,7 @@ class _MainAppState extends State<MainApp> {
   }
 
   void _flushPending() {
+    unawaited(MedalBook.shared.flush());
     unawaited(MiruRequest.flushCookies());
     unawaited(MiruLog.flush());
   }
@@ -349,8 +397,10 @@ class _MainAppState extends State<MainApp> {
   @override
   void dispose() {
     VanguardGuard.shared.stop();
+    MedalAccount.shared.stop();
     AccountLibrary.shared.stop();
     AccountPreferences.shared.stop();
+    if (isTvEdition) TvLibrarySync.shared.stop();
     Community.shared.stop();
     ProfileSync.shared.stop();
     _resources.dispose();
@@ -372,10 +422,14 @@ class _MainAppState extends State<MainApp> {
     return Obx(()=>GetMaterialApp(
       title: "サメeri",
       debugShowCheckedModeBanner: false,
-      themeMode: c.theme,
+      themeMode: isTvEdition ? ThemeMode.dark : c.theme,
+      locale: isTvEdition ? const Locale('es') : null,
+      supportedLocales: isTvEdition ? const [Locale('es'), Locale('en')] : const [Locale('en', 'US')],
       theme: _buildTheme(Brightness.light, cjkFontFallback),
       darkTheme: _buildTheme(Brightness.dark, cjkFontFallback,black:c.themeText.value=='black'),
-      builder: (_, child) => Obx(() {
+      builder: (_, child) => isTvEdition
+          ? TvFocusFrame(child: child ?? const SizedBox.shrink())
+          : Obx(() {
         final style = Appearance.shared;
         final palette = style.palette;
         final content = CatalogDensity(columns: style.values.value['columns'] as int,
@@ -385,6 +439,11 @@ class _MainAppState extends State<MainApp> {
       }),
       home: const AndroidMainPage(),
       localizationsDelegates: [
+        if (isTvEdition) ...[
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
         I18nUtils.flutterI18nDelegate,
       ],
     ));
@@ -394,6 +453,18 @@ class _MainAppState extends State<MainApp> {
     final base = brightness == Brightness.dark 
         ? ThemeData.dark(useMaterial3: true) 
         : ThemeData.light(useMaterial3: true);
+    if (isTvEdition) {
+      return ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        colorScheme: ColorScheme.fromSeed(seedColor: tvAccent,brightness:Brightness.dark)
+          .copyWith(primary:tvAccent,surface:tvCanvas),
+        scaffoldBackgroundColor: tvCanvas,
+        focusColor: const Color(0x663c3782),
+        appBarTheme: const AppBarTheme(backgroundColor:tvCanvas,toolbarHeight:48),
+        visualDensity: VisualDensity.standard,
+      );
+    }
     return base.copyWith(
       textTheme: _buildTextTheme(brightness, fallback),
       scaffoldBackgroundColor:black?Colors.black:null,

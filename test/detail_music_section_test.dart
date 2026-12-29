@@ -383,8 +383,12 @@ void main() {
       isTrue,
     );
     player.durationEvents.add(const Duration(seconds: 90));
+    await tester.pump();
+    final row = find.byKey(ValueKey('music-theme-wave-${theme.key}'));
+    final before = tester.widget<MusicWaveform>(row);
     player.positionEvents.add(const Duration(seconds: 30));
     await tester.pump();
+    expect(tester.widget<MusicWaveform>(row), same(before));
     expect(find.text('0:30'), findsOneWidget);
     expect(find.text('1:30'), findsOneWidget);
     final controlsContext = tester.element(find.text('0:30'));

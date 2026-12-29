@@ -5,6 +5,10 @@ import 'dart:io';
 import 'cloud.dart';
 import 'destination.dart';
 import 'protocol.dart';
+import 'guild_directory.dart';
+import 'lobby_socket.dart';
+import 'room_link.dart';
+import 'room_lobby.dart';
 import 'relay.dart';
 import 'tempo.dart';
 
@@ -34,6 +38,7 @@ class PartyPlayer {
     required this.pause,
     required this.rate,
     this.temporaryRate,
+    this.completed,
   });
   final PartyFrame? Function() read;
   final bool Function(String) select;
@@ -41,6 +46,7 @@ class PartyPlayer {
   final Future<void> Function() play, pause;
   final Future<void> Function(double) rate;
   final void Function(double?)? temporaryRate;
+  final bool Function()? completed;
 }
 
 class PartySession {
@@ -48,6 +54,7 @@ class PartySession {
     this.player, {
     this.cloudRequest,
     this.cloudListen,
+    this.lobbyConnect,
     this.location,
     this.browse,
     this.prepared,
@@ -82,8 +89,9 @@ class PartySession {
   }
 
   void _holdForGuest() {
-    if (_holding || following || !navigates || _destination?.watching != true)
+    if (_holding || following || !navigates || _destination?.watching != true) {
       return;
+    }
     _resumeAfterWait = player.read()?.playing == true;
     _holding = true;
     if (_resumeAfterWait) player.pause().ignore();
@@ -130,7 +138,7 @@ class PartySession {
     if (_destination?.episode != frame?.episode && _destination != null) {
       return null;
     }
-    if (_holding && frame != null) {
+    if (frame != null && (_holding || prepared?.call() == false)) {
       return PartyFrame(
         frame.episode,
         frame.position,
@@ -189,12 +197,12 @@ class PartySession {
       _events.add(null);
       return;
     }
-    if (target.episode != player.read()?.episode || prepared?.call() == false) {
-      return;
-    }
+    if (target.episode != player.read()?.episode) return;
+    final finished = player.completed?.call() == true;
+    if (!finished && prepared?.call() == false) return;
     _holding = false;
     _events.add(null);
-    if (!_resumeAfterWait) return;
+    if (!_resumeAfterWait || finished) return;
     final current = _revision;
     player.play().then((_) {
       if (_connected && current == _revision && !following) changed();
@@ -328,24 +336,39 @@ class PartySession {
     }
   }
 
+  // Matching releases can differ in duration by a few seconds. Calling
+  // play() on a guest already at EOF makes mpv restart the old episode.
+  // Keep its receipt while the host finishes, but still follow a rewind.
+  bool _finishedTogether(PartyFrame remote, PartyFrame local) {
+    if (player.completed?.call() != true || !remote.matches(local)) return false;
+    final target = remote.target(_age.elapsedMilliseconds + _delay);
+    final end = local.duration < remote.duration ? local.duration : remote.duration;
+    return target >= end - (remote.playing ? 450 : 120);
+  }
+
   void confirmPlayback() {
     if (!navigates ||
         _destination?.watching != true ||
         !following ||
         !_connected ||
-        _opening)
+        _opening) {
       return;
+    }
     final local = player.read(), remote = _latest;
     if (local == null ||
         remote == null ||
         !remote.matches(local) ||
-        local.episode != _destination?.episode ||
-        prepared?.call() == false) {
+        local.episode != _destination?.episode) {
+      _withdraw();
+      return;
+    }
+    final finished = _finishedTogether(remote, local);
+    if (!finished && prepared?.call() == false) {
       _withdraw();
       return;
     }
     _checkReady?.cancel();
-    if (remote.correction(local, _age.elapsedMilliseconds + _delay) != null) {
+    if (!finished && remote.correction(local, _age.elapsedMilliseconds + _delay) != null) {
       _withdraw();
       if (!remote.playing && _seekAttempts >= 3) {
         _set(PartyPhase.mismatch);
@@ -363,9 +386,93 @@ class PartySession {
 
   final PartyRequest? cloudRequest;
   final PartyListen? cloudListen;
+  final LobbyConnect? lobbyConnect;
+  Object? _discordPublisher;
+  GuildBinding? _guild;
+  String? _title;
+  int? _episode;
+  String? get guildLabel => _guild?.label;
+  GuildRoom? _listing() {
+    final activity = discordActivity;
+    final title = _title;
+    if (activity == null ||
+        title == null ||
+        _admissionCode == null ||
+        _guild == null) {
+      return null;
+    }
+    return (
+      link: activity.link,
+      title: title,
+      episode: _episode,
+      people: activity.people,
+    );
+  }
+
+  bool get sharingPlayback => _discordPublisher != null;
+  bool get spaceAvailable => people > 0 && people < 11;
+  String? get _admissionCode =>
+      sharingPlayback &&
+          online &&
+          spaceAvailable &&
+          phase == PartyPhase.hosting &&
+          !_disposed
+      ? invitation
+      : null;
+
+  late final lobby = RoomLobby(
+    connect: lobbyConnect,
+    invitation: () => _admissionCode,
+    directory: () =>
+        _guild == null ? null : (server: _guild!, current: _listing),
+    changed: () {
+      if (!_disposed) _events.add(null);
+    },
+  );
+
+  RoomActivity? get discordActivity {
+    final link = lobby.link;
+    return link == null ? null : (link: link, people: people);
+  }
+
+  /// Only the current player can revoke its advertising lease. Visibility
+  /// belongs to this room and returns to hidden whenever the host leaves.
+  void discordPlayback(
+    Object publisher,
+    bool visible, {
+    GuildBinding? guild,
+    String? title,
+    int? episode,
+  }) {
+    if (_disposed || (!visible && !identical(publisher, _discordPublisher))) {
+      return;
+    }
+    if (visible &&
+        identical(publisher, _discordPublisher) &&
+        identical(guild, _guild) &&
+        title == _title &&
+        episode == _episode) {
+      return;
+    }
+    final rotate = visible && sharingPlayback && !identical(guild, _guild);
+    _discordPublisher = visible ? publisher : null;
+    _guild = visible ? guild : null;
+    _title = visible ? title : null;
+    _episode = visible ? episode : null;
+    if (rotate) {
+      lobby.republish();
+    } else {
+      lobby.refresh();
+    }
+    if (active) _events.add(null);
+  }
+
   PartyCloud? _cloud;
   String? _cloudToken;
   bool get online => _invite?.online ?? false;
+  ({String room, String member})? get medalProof =>
+      online && people >= 2 && (phase == PartyPhase.synced || phase == PartyPhase.hosting)
+          ? _cloud?.medalProof : null;
   bool get realtimeConnected => _cloud?.live ?? false;
   bool get recovering => _cloud?.recovering ?? false;
   bool get localNetwork => _invite?.endpoint.scheme == 'ws';
@@ -413,6 +520,7 @@ class PartySession {
   void _set(PartyPhase next) {
     if (_disposed || _phase == next) return;
     _phase = next;
+    lobby.refresh();
     _events.add(null);
   }
 
@@ -614,6 +722,7 @@ class PartySession {
             _holdForGuest();
           }
           _people = n;
+          lobby.refresh();
           _events.add(null);
         }
       case 'sync':
@@ -834,6 +943,10 @@ class PartySession {
             _set(PartyPhase.mismatch);
             continue;
           }
+          if (_finishedTogether(remote, local)) {
+            if (navigates) confirmPlayback();
+            continue;
+          }
           if (!remote.playing && local.playing) await player.pause();
           if (!current()) continue;
           if ((remote.rate - (_tempo?.base ?? local.rate)).abs() > .01) {
@@ -873,7 +986,7 @@ class PartySession {
           if (!current()) continue;
           final next = player.read();
           if (next == null || !remote.matches(next)) continue;
-          if (remote.playing && !next.playing) {
+          if (remote.playing && !next.playing && !_finishedTogether(remote, next)) {
             await player.play();
             // Measure once the decoder actually starts. Seeking for network-sized
             // errors can take longer than the whole offset, especially on HTTP.
@@ -938,6 +1051,7 @@ class PartySession {
     _delay = 0;
     _liveSample = false;
     _people = 0;
+    lobby.refresh();
     _badges = const [];
     _socket?.close().ignore();
     _socket = null;
@@ -977,6 +1091,7 @@ class PartySession {
   }
 
   Future<void> leave([PartyPhase result = PartyPhase.idle]) async {
+    lobby.close();
     final returnHome =
         following &&
         navigates &&

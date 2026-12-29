@@ -10,6 +10,27 @@ Abre **Ajustes → Cuentas vinculadas**. Para consultar las fichas básicas bast
 | TMDB mediante Eri | Cuando el servicio está disponible, **Usar Eri** comprueba la conexión y la activa. Eri y TMDB reciben los títulos buscados, los identificadores, el idioma y los filtros. | Desactivar. Los permisos de catálogo e imágenes se mantienen independientes. |
 | TMDB personal | En **Ajustes → Avanzado → Integraciones**, guarda una clave v3 o un token de lectura v4 para conectar directamente con TMDB. | Desactivar antes de cambiar al servicio compartido. |
 
+## Qué permisos recibe Sameeri
+
+| Servicio o función | Cómo se autoriza |
+| --- | --- |
+| Iniciar sesión con Google o Discord | OAuth 2.0 mediante Supabase Auth. Sameeri abre el navegador y usa un código con PKCE para terminar el inicio de sesión. La web también usa PKCE. |
+| Vincular AniList | OAuth 2.0 con respuesta de token. En Windows y Linux se vuelve automáticamente desde el navegador. La opción manual sigue disponible. AniList recibe la contraseña en su propia página. |
+| Favoritos de AnimeThemes | Inicio de sesión directo con correo y contraseña en la API GraphQL de AnimeThemes. La biblioteca local y las búsquedas públicas de música no requieren esta cuenta. |
+| TMDB | Servicio de Eri o una clave v3 o token de lectura v4 personal. No requiere que cedas el acceso a tu cuenta de usuario de TMDB. |
+| SauceNAO y Yandex Visual Search | Claves de API. Yandex también requiere el identificador de carpeta. |
+| Jikan (MyAnimeList), Kitsu, AniSkip, trace.moe e IQDB | Consultas sin vincular tu cuenta. Los servicios de identificación reciben la imagen enviada al buscar. |
+| Spotify y YouTube | Enlaces de búsqueda o reproducción. El reproductor integrado de YouTube también puede conectar con YouTube. Sameeri no solicita tus credenciales para esas funciones. |
+| Salas y Discord | La sala usa una invitación privada. Compartir en Discord abre un chat y deja el envío en tus manos. La presencia de Discord se configura aparte y se comunica con el cliente de escritorio. Iniciar sesión con Discord no concede permiso para enviar mensajes. |
+
+### Cómo funciona la conexión con AnimeThemes
+
+Para sincronizar favoritos, el [cliente de Sameeri](../lib/data/providers/anime_themes_account.dart) envía el correo y la contraseña por HTTPS a `rs.animethemes.moe/graphql`. El formulario limpia el campo de contraseña al enviar. [La sincronización](../lib/data/services/anime_themes_sync.dart) guarda la sesión en el almacenamiento seguro del dispositivo. Si usas una cuenta de Sameeri, el acceso puede sincronizarse mediante Supabase Vault. El servidor puede recuperar ese acceso para restaurarlo en otro equipo. La contraseña de AnimeThemes queda fuera del almacenamiento y la sincronización.
+
+La [implementación GraphQL de AnimeThemes](https://github.com/AnimeThemes/animethemes-server-rust/blob/main/src/graphql/mutations/auth.rs) define el inicio de sesión directo. La [documentación de su API JSON](https://github.com/AnimeThemes/animethemes-api-docs/blob/main/docs/jsonapi/intro/authentication/index.md) describe tokens de API de tipo Bearer. Estas fuentes no documentan un flujo OAuth 2.0 para que clientes externos soliciten permisos de lectura y escritura sobre los favoritos de GraphQL.
+
+[Ver el formulario con la paleta de Música](screenshots/salas/animethemes.png) · [Ver el cambio de paleta de las salas](salas-paleta.md)
+
 ## Guardado automático de la cuenta
 
 1. Entra con la misma cuenta de Google o Discord en cada equipo. La app combina tus favoritos, historial y progreso con la biblioteca de la cuenta. Si otra persona usa el equipo, crea un perfil separado para su cuenta.
@@ -32,12 +53,15 @@ Eri comprueba el acceso al llavero antes de abrir el navegador predeterminado. C
 
 Si aparece un aviso sobre el llavero en Linux, desbloquea el llavero de tu sesión y abre Eri desde el menú de aplicaciones. Una sesión de D-Bus aislada puede dejar la aplicación sin acceso al servicio de secretos del escritorio. Si hay otro intento en curso, cancélalo antes de volver a entrar. Evita compartir capturas de la dirección de retorno.
 
-## Preparar la autorización de AniList en escritorio
+## Vincular AniList en escritorio
 
-1. Registra un cliente público en [AniList](https://anilist.co/settings/developer) con la dirección exacta `http://127.0.0.1:49328/eri/anilist`. Mantén el cliente móvil separado.
-2. Compila para Linux o Windows con `--dart-define=SAMEERI_ANILIST_DESKTOP_CLIENT_ID=ID_PUBLICO`. El cliente abre el navegador. Un receptor temporal local valida el origen y el valor aleatorio de `state`. La página limpia el fragmento y lo devuelve en el cuerpo de una petición local.
-3. Comprueba que el servicio acepta la dirección y devuelve el mismo estado. Verifica cancelación, puerto ocupado y expiración. Si el proveedor no devuelve el estado, utiliza el acceso manual. **Pegar y vincular** lee el portapapeles únicamente al pulsarlo.
-4. Sin el identificador adicional sigue disponible el flujo anterior. Android conserva la ventana de autorización integrada. [AniList](https://docs.anilist.co/guide/auth/) requiere volver a autorizar cuando caduca la sesión.
+Pulsa **Conectar AniList** y autoriza **Sameeri Desktop** en el navegador. Sameeri valida la cuenta y cierra el diálogo automáticamente. Si caduca el permiso o el puerto local está ocupado, puedes reintentar o elegir **Vincular manualmente**. Solo **Pegar y vincular** lee el portapapeles.
+
+Windows y Linux usan el [flujo OAuth de AniList](https://docs.anilist.co/guide/auth/implicit) con el cliente público `62151`. AniList toma la dirección de retorno `http://127.0.0.1:49328/eri/anilist` de la configuración del cliente. Incluir también `redirect_uri` en la solicitud provoca el error `unsupported_grant_type` al iniciar sesión.
+
+Durante tres minutos como máximo, un receptor local comprueba la ruta, el origen y el valor de `state` de ese intento. La página borra el fragmento de la URL y lo entrega por POST local. El cliente móvil y el manual siguen separados. Para una compilación propia puedes indicar `--dart-define=SAMEERI_ANILIST_DESKTOP_CLIENT_ID=ID_PUBLICO` y registrar la misma dirección de retorno.
+
+En **Mi biblioteca**, los títulos y portadas de AniList tienen prioridad. Las coincidencias por título agrupan las fuentes en pantalla. Verifica la vinculación antes de sincronizar el progreso de una fuente sin identificar. Las temporadas con identificadores distintos se mantienen separadas.
 
 ## Preparar TMDB en el servidor
 

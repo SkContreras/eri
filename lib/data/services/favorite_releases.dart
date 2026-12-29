@@ -15,12 +15,12 @@ class FavoriteReleases {
   static CatalogSourceKey key(Favorite item) =>
       (package: item.package, url: item.url);
 
-  static Future<FavoriteReleases> load(Iterable<Favorite> rows) async {
-    final keys = rows
+  static Future<FavoriteReleases> load(Iterable<Favorite> rows) => loadSources(rows
         .where((f) => f.type == ExtensionType.bangumi)
-        .map(key)
-        .toSet()
-        .toList(growable: false);
+        .map(key));
+
+  static Future<FavoriteReleases> loadSources(Iterable<CatalogSourceKey> sources) async {
+    final keys = sources.toSet().toList(growable: false);
     final result = <CatalogSourceKey, int>{};
     // Read user links even if the catalog currently knows this URL. It can
     // be invalidated during a session or superseded by a manual correction.

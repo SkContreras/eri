@@ -101,6 +101,28 @@
     }, audioSampleMs);
   }
 
+  function runLimit(session) {
+    if (session.fullPreview || session.limit != null) return;
+    session.limitStart = performance.now();
+    session.limit = setTimeout(() =>
+      finish(session, 'stopped', {reason: 'durationLimit'}), session.limitMs);
+  }
+
+  // Scrolling clips the existing iframe. Keep its playback position and
+  // leave the decision to resume to Flutter, which knows about manual pauses.
+  function pauseOffscreen(session) {
+    if (session.limit != null) {
+      clearTimeout(session.limit);
+      session.limit = null;
+      session.limitMs = Math.max(0, session.limitMs - (performance.now() - session.limitStart));
+    }
+    clearTimeout(session.audioTimer);
+    session.audioTimer = null;
+    const shouldPause = session.playing || session.playIssued;
+    session.playRequested = session.playIssued = session.playing = false;
+    if (shouldPause) invoke(session, () => session.player.pauseVideo());
+  }
+
   function finish(session, type, data = {}) {
     if (!current(session)) return;
     sampleAudio(session);
@@ -167,7 +189,7 @@
             session.playing = state === 1;
             if (!session.playing) session.progressTicks = 0;
             if (state === 1 && !visible(session)) {
-              finish(session, 'stopped', {reason: 'hidden'});
+              checkVisibility();
               return;
             }
             if (state === 1 && !session.started) {
@@ -176,10 +198,7 @@
               viewport.setAttribute('data-started', '');
               clearTimeout(session.deadline);
               scheduleAudioSample(session);
-              if (!session.fullPreview) {
-                session.limit = setTimeout(() =>
-                  finish(session, 'stopped', {reason: 'durationLimit'}), session.limitMs);
-              }
+              runLimit(session);
             }
             if (state === 2 && session.started) {
               sampleAudio(session);
@@ -249,9 +268,17 @@
     const session = active;
     if (!session) return;
     if (!visible(session)) {
-      // Once mounted, never keep a hidden/undersized native player alive.
-      if (session.player) finish(session, 'stopped', {reason: 'hidden'});
+      if (!session.music && session.started && !session.visible && !document.hidden && sized()) {
+        pauseOffscreen(session);
+      } else if (session.player) {
+        // Route/lifecycle loss, an undersized host or an unfinished load.
+        finish(session, 'stopped', {reason: 'hidden'});
+      }
       return;
+    }
+    if (session.started && !session.music) {
+      runLimit(session);
+      scheduleAudioSample(session);
     }
     ensureApi();
     attemptAutoplay(session);
@@ -329,6 +356,7 @@
         checkVisibility();
         return true;
       case 'play':
+        if (session.started && !session.music && !session.visible) return true;
         session.playRequested = true;
         attemptAutoplay(session);
         return true;

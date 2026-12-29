@@ -48,7 +48,7 @@ class _ComicReaderSettingsState extends State<ComicReaderSettings> {
               onSelectionChanged: (value) {
                 if (value.isNotEmpty) {
                   setState(() {
-                    _c.readType.value = value.first;
+                    _c.setReadType(value.first);
                   });
                 }
               },
@@ -78,7 +78,7 @@ class _ComicReaderSettingsState extends State<ComicReaderSettings> {
                   onChanged: (value) {
                     if (value) {
                       setState(() {
-                        _c.readType.value = MangaReadMode.standard;
+                        _c.setReadType(MangaReadMode.standard);
                       });
                     }
                   },
@@ -90,7 +90,7 @@ class _ComicReaderSettingsState extends State<ComicReaderSettings> {
                   onChanged: (value) {
                     if (value) {
                       setState(() {
-                        _c.readType.value = MangaReadMode.rightToLeft;
+                        _c.setReadType(MangaReadMode.rightToLeft);
                       });
                     }
                   },
@@ -102,14 +102,14 @@ class _ComicReaderSettingsState extends State<ComicReaderSettings> {
                   onChanged: (value) {
                     if (value) {
                       setState(() {
-                        _c.readType.value = MangaReadMode.webTonn;
+                        _c.setReadType(MangaReadMode.webTonn);
                       });
                     }
                   },
                   child: Text('comic-settings.web-tonn'.i18n),
-                )
+                ),
               ],
-            )
+            ),
           ],
         ),
       );

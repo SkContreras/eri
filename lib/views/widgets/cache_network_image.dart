@@ -7,7 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:image_gallery_saver/image_gallery_saver.dart';
+import 'package:image_gallery_saver_plus/image_gallery_saver_plus.dart';
 import 'package:jiruhub/data/services/image_disk_cache.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/image_request_identity.dart';
@@ -27,6 +27,7 @@ class CacheNetWorkImagePic extends StatelessWidget {
     this.headers,
     this.placeholder,
     this.canFullScreen = false,
+    this.fullScreenUrl,
     this.mode = ExtendedImageMode.none,
   });
   final String url;
@@ -37,6 +38,8 @@ class CacheNetWorkImagePic extends StatelessWidget {
   final Widget? fallback;
   final Map<String, String>? headers;
   final bool canFullScreen;
+  /// When present, a tap opens and saves the original instead of the preview.
+  final String? fullScreenUrl;
   final Widget? placeholder;
   final ExtendedImageMode mode;
 
@@ -71,13 +74,13 @@ class CacheNetWorkImagePic extends StatelessWidget {
       },
     );
 
-    if (canFullScreen) {
+    if (canFullScreen || fullScreenUrl != null) {
       return MouseRegion(
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
           onTap: () {
             final thumnailPage = _ThumnailPage(
-              url: url,
+              url: fullScreenUrl ?? url,
               headers: headers,
             );
             if (Platform.isAndroid) {
@@ -136,7 +139,7 @@ class _ThumnailPageState extends State<_ThumnailPage> {
       return;
     }
     if (Platform.isAndroid) {
-      final Object? result = await ImageGallerySaver.saveImage(
+      final Object? result = await ImageGallerySaverPlus.saveImage(
         bytes,
         name: fileName,
       );

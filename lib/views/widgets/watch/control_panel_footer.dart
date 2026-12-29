@@ -7,7 +7,8 @@ import 'package:jiruhub/controllers/watch/reader_controller.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/widgets/button.dart';
 
-class ControlPanelFooter<T extends ReaderController> extends StatelessWidget {
+class ControlPanelFooter<T extends ReaderController<Object?>>
+    extends StatelessWidget {
   const ControlPanelFooter(this.tag, {super.key});
   final String tag;
 
@@ -19,7 +20,7 @@ class ControlPanelFooter<T extends ReaderController> extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(
         color: Platform.isAndroid
-            ? Theme.of(context).colorScheme.background.withOpacity(0.9)
+            ? Theme.of(context).colorScheme.surface.withValues(alpha: 0.9)
             : Colors.transparent,
         borderRadius: const BorderRadius.only(
           topLeft: Radius.circular(40),
@@ -30,7 +31,7 @@ class ControlPanelFooter<T extends ReaderController> extends StatelessWidget {
       child: Obx(
         () => Row(
           children: [
-            if (c.index.value > 0)
+            if (c.index.value > 0 && c.index.value < c.playList.length)
               PlatformFilledButton(
                 child: Text('common.previous'.i18n),
                 onPressed: () {
@@ -38,7 +39,7 @@ class ControlPanelFooter<T extends ReaderController> extends StatelessWidget {
                 },
               ),
             const Spacer(),
-            if (c.index.value != c.playList.length - 1)
+            if (c.index.value >= 0 && c.index.value + 1 < c.playList.length)
               PlatformFilledButton(
                 child: Text('common.next'.i18n),
                 onPressed: () {

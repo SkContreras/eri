@@ -2,19 +2,16 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'video_player_subtitles.dart';
 import 'server_choice_panel.dart';
 import 'watch_party_dialog.dart';
 import 'package:jiruhub/controllers/watch/video_controller.dart';
-import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/router.dart';
 import 'package:jiruhub/views/pages/watch/video/video_player_cast.dart';
 import 'package:jiruhub/views/pages/watch/video/video_player_sidebar.dart';
-import 'package:jiruhub/views/widgets/cache_network_image.dart';
-import 'package:jiruhub/views/widgets/progress.dart';
+import 'video_source_status.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:volume_controller/volume_controller.dart';
 
@@ -241,147 +238,9 @@ class _VideoPlayerMobileControlsState extends State<VideoPlayerMobileControls> {
                 child: const SizedBox.expand(),
               ),
             ),
-            // 中间显示
             Positioned.fill(
               child: Center(
-                child: Obx(() {
-                  if (_c.error.value.isNotEmpty) {
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          "video.streamlink-error".i18n,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            FilledButton(
-                              child: Text('common.error-message'.i18n),
-                              onPressed: () {
-                                showDialog<void>(
-                                  context: context,
-                                  builder: (context) => AlertDialog(
-                                    title: Text('common.error-message'.i18n),
-                                    content: SelectableText(_c.error.value),
-                                    actions: [
-                                      FilledButton(
-                                        child: Text('common.close'.i18n),
-                                        onPressed: () {
-                                          Get.back<void>();
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                            const SizedBox(width: 10),
-                            FilledButton(
-                              child: Text('common.retry'.i18n),
-                              onPressed: () {
-                                _c.error.value = '';
-                                _c.play();
-                              },
-                            ),
-                          ],
-                        )
-                      ],
-                    );
-                  }
-                  if (!_c.isGettingWatchData.value) {
-                    return StreamBuilder(
-                      stream: _c.player.stream.buffering,
-                      builder: (context, snapshot) {
-                        if (snapshot.hasData && snapshot.data! ||
-                            _c.player.state.buffering) {
-                          return const ProgressRing();
-                        }
-                        if (_c.dlnaDevice.value != null) {
-                          return Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                FlutterI18n.translate(
-                                  context,
-                                  'video.cast-device',
-                                  translationParams: {
-                                    'device':
-                                        _c.dlnaDevice.value!.info.friendlyName,
-                                  },
-                                ),
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              FilledButton(
-                                onPressed: () {
-                                  _c.disconnectDLNADevice();
-                                },
-                                child: Text(
-                                  'common.disconnect'.i18n,
-                                ),
-                              ),
-                            ],
-                          );
-                        }
-                        return const SizedBox.shrink();
-                      },
-                    );
-                  }
-
-                  return Card(
-                    color: Theme.of(context).colorScheme.surfaceVariant,
-                    elevation: 0,
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_c.runtime.extension.icon != null)
-                            Container(
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              margin: const EdgeInsets.only(right: 10),
-                              child: CacheNetWorkImagePic(
-                                _c.runtime.extension.icon!,
-                                width: 30,
-                                height: 30,
-                              ),
-                            ),
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _c.runtime.extension.name,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(
-                                'video.getting-streamlink'.i18n,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w300,
-                                ),
-                              ),
-                            ],
-                          )
-                        ],
-                      ),
-                    ),
-                  );
-                }),
+                child: VideoSourceStatus(controller: _c, mobile: true),
               ),
             ),
             // 头部控制栏

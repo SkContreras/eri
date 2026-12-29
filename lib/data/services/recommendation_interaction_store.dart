@@ -63,7 +63,7 @@ class RecommendationInteractionStore {
     );
   }
 
-  static Future<Map> read() async =>
+  static Future<Map<Object?, Object?>> read() async =>
       await JiruHubStorage.homeActivity?.readMap(
         HomeActivityStore.recommendationInteractionsKey,
       ) ??

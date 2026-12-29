@@ -13,16 +13,16 @@ class SwitchTileDialog<T> extends StatefulWidget {
   final String title;
   final T? value;
   final Map<String, T> buildOptions;
-  final Function(T) onSelected;
-  final Function onClear;
+  final ValueChanged<T> onSelected;
+  final VoidCallback onClear;
 
   @override
   State<SwitchTileDialog<T>> createState() => _SwitchTileDialogState<T>();
 }
 
 class _SwitchTileDialogState<T> extends State<SwitchTileDialog<T>> {
-  _selectOption(String key) {
-    widget.onSelected(widget.buildOptions[key] as T);
+  void _selectOption(BuildContext context, T value) {
+    widget.onSelected(value);
     Navigator.pop(context);
   }
 
@@ -42,7 +42,7 @@ class _SwitchTileDialogState<T> extends State<SwitchTileDialog<T>> {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        showModalBottomSheet(
+        showModalBottomSheet<void>(
           context: context,
           showDragHandle: true,
           builder: (context) => ListView(
@@ -59,12 +59,12 @@ class _SwitchTileDialogState<T> extends State<SwitchTileDialog<T>> {
                 ),
               ),
               const SizedBox(height: 10),
-              for (final entrie in widget.buildOptions.entries)
+              for (final entry in widget.buildOptions.entries)
                 RadioListTile(
-                  title: Text(entrie.key),
-                  value: entrie.value,
+                  title: Text(entry.key),
+                  value: entry.value,
                   groupValue: widget.value,
-                  onChanged: (value) => _selectOption(entrie.key),
+                  onChanged: (value) => _selectOption(context, entry.value),
                 ),
               Padding(
                 padding: const EdgeInsets.all(20),
@@ -87,9 +87,7 @@ class _SwitchTileDialogState<T> extends State<SwitchTileDialog<T>> {
       },
       child: Container(
         color: Theme.of(context).cardColor,
-        child: Center(
-          child: _buildContent(),
-        ),
+        child: Center(child: _buildContent()),
       ),
     );
   }

@@ -201,11 +201,17 @@ class _Room {
   Map<String, dynamic>? trip;
   void receipts() {
     if (trip == null) return;
-    host.send({
+    final update = {
       't': 'navigation',
       'trip': trip,
       'waiting': guests.values.where((v) => v.ready != trip!['id']).length,
-    });
+    };
+    host.send(update);
+    // A paused host won't emit a play edge when the last guest is ready.
+    // Send the same revision-bound count to guests on readiness changes.
+    for (final guest in guests.values) {
+      guest.send(update);
+    }
   }
 
   void count() {

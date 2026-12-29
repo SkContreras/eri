@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/recommendation_evaluation.dart';
 import 'package:jiruhub/data/services/taste_profile_builder.dart';
+import 'package:jiruhub/models/catalog_media.dart';
 import 'package:jiruhub/models/recommendation_config.dart';
 import 'package:jiruhub/models/user_taste_profile.dart';
 
@@ -10,9 +11,9 @@ import 'package:jiruhub/models/user_taste_profile.dart';
 class RecommendationDiagnosticSnapshot {
   RecommendationDiagnosticSnapshot({
     required this.profile,
-    required Map<String, Map> resolvedTitles,
-    required Iterable<Map> explicitMedia,
-    required Iterable<Map> catalog,
+    required Map<String, CatalogMedia> resolvedTitles,
+    required Iterable<CatalogMedia> explicitMedia,
+    required Iterable<CatalogMedia> catalog,
     required Set<int> knownIds,
     required Set<String> knownTitles,
     required this.community,
@@ -26,8 +27,8 @@ class RecommendationDiagnosticSnapshot {
        knownTitles = Set.unmodifiable(knownTitles);
 
   final TasteProfile profile;
-  final Map<String, Map> resolvedTitles;
-  final List<Map> explicitMedia, catalog;
+  final Map<String, CatalogMedia> resolvedTitles;
+  final List<CatalogMedia> explicitMedia, catalog;
   final Set<int> knownIds;
   final Set<String> knownTitles;
   final Map<int, Map<int, int>> community;

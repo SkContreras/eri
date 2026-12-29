@@ -30,6 +30,48 @@ class _Source extends ExtensionService {
 }
 
 void main() {
+  test('an expired request cancels only its own transport and ignores late errors', () async {
+    final parent = DiscoverCancellation();
+    final pending = Completer<int>();
+    late DiscoverCancellation child;
+    await parent.run(() async {
+      final slow = DiscoverCancellation.runWithTimeout(
+        () {
+          child = DiscoverCancellation.current!;
+          return pending.future;
+        },
+        timeout: Duration.zero,
+        isCurrent: () => true,
+        label: 'slow',
+      );
+      await expectLater(slow, throwsA(isA<TimeoutException>()));
+      expect(child.cancelled, isTrue);
+      expect(parent.cancelled, isFalse);
+      pending.completeError(StateError('late'));
+      await tick();
+      expect(await DiscoverCancellation.runWithTimeout(
+        () async => 42,
+        timeout: const Duration(seconds: 1),
+        isCurrent: () => true,
+        label: 'sibling',
+      ), 42);
+    });
+    parent.cancel();
+  });
+
+  test('a child of a cancelled source never dispatches work', () async {
+    final parent = DiscoverCancellation()..cancel();
+    var calls = 0;
+    final result = parent.run(() => DiscoverCancellation.runWithTimeout(
+      () async => ++calls,
+      timeout: const Duration(seconds: 1),
+      isCurrent: () => true,
+      label: 'obsolete',
+    ));
+    await expectLater(result, throwsA(isA<DiscoverCancelled>()));
+    expect(calls, 0);
+  });
+
   test('optional jobs leave capacity for foreground catalog requests', () async {
     final scheduler=DiscoverRequestScheduler(concurrency:3);
     final scope=DiscoverCancellation();

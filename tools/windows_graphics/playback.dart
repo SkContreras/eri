@@ -13,6 +13,8 @@ import 'package:hive_flutter/adapters.dart';
 import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_video_controller.dart';
 import 'package:jiruhub/services/media/preview_session.dart';
+import 'package:jiruhub/services/media/video_output_status.dart';
+import 'package:jiruhub/services/media/windows_texture_probe.dart';
 import 'package:jiruhub/services/windows_exit_binding.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/theme/artwork_colors.dart';
@@ -104,6 +106,7 @@ Future<void> main(List<String> args) async {
       'preset=${preset.name} uhd=$uhd renderer=${Platform.environment["SAMEERI_WINDOWS_RENDERER"]}',
     );
     checkpoint('begin');
+    if (Platform.isWindows) installWindowsTextureProbe();
     MediaKit.ensureInitialized();
     measure('start');
     final cycles = args.contains('--repeat') ? 4 : 1;
@@ -162,6 +165,8 @@ Future<void> main(List<String> args) async {
         checkpoint('first-frame');
         var verified = 0;
         var changes = 0;
+        var frameChanges = 0;
+        VideoOutputStatus? previous;
         final sizes = <int>{};
         var last = 0;
         final count = args.contains('--long') ? 30 : 12;
@@ -190,11 +195,23 @@ Future<void> main(List<String> args) async {
           final drops = await native.getProperty('frame-drop-count');
           final decDrops = await native.getProperty('decoder-frame-drop-count');
           final rect = video.rect.value;
-          if (rect != null) sizes.add(rect.width.round());
-          final hardware = decoder.isNotEmpty && decoder != 'no';
+          final output = VideoOutputStatus.read(video);
+          final delivered = output != null && output.delivered > 0;
+          if (delivered &&
+              (previous?.id != output.id ||
+                  previous?.delivered != output.delivered)) {
+            frameChanges++;
+          }
+          previous = output;
+          if (rect != null && (legacy || software || delivered)) {
+            sizes.add(rect.width.round());
+          }
+          final hardware =
+              decoder.isNotEmpty && decoder != 'no' && decoder != 'none';
           final correct = legacy || software
-              ? !hardware && shaders.isEmpty && vf.isEmpty
+              ? !hardware && output == null && shaders.isEmpty && vf.isEmpty
               : hardware &&
+                    delivered &&
                     (preset == EpisodeAnime4K.off
                         ? shaders.isEmpty && vf.isEmpty
                         : control.active &&
@@ -215,11 +232,18 @@ Future<void> main(List<String> args) async {
             'timeMs=$time hw=$decoder vfWidth=$width neural=$neural '
             'shaders=${shaders.isNotEmpty} state=${control.state.name} '
             'surface=${rect?.width}x${rect?.height} drops=$drops '
+            'texture=${output?.id} delivered=${output?.delivered} '
+            'budgetLimited=${output?.budgetLimited} '
             'decoderDrops=$decDrops valid=$correct',
           );
         }
         if (verified < 4 || changes < count * .7 || last < count * 350) {
           throw StateError('Playback or requested filter not sustained');
+        }
+        if (!legacy && !software && frameChanges < count * .7) {
+          throw StateError(
+            'The playback clock advanced without new GPU frames',
+          );
         }
         if (args.contains('--textures') && !sizes.containsAll([1280, 1920])) {
           throw StateError('Missing texture transition');

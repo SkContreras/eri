@@ -3,7 +3,7 @@ import 'package:jiruhub/data/services/home_anime_identity.dart';
 import 'package:jiruhub/data/services/recommendation_service.dart';
 import 'package:jiruhub/models/extension.dart';
 
-Map anime(int id, {int year = 2020, int episodes = 12,
+Map<String, Object?> anime(int id, {int year = 2020, int episodes = 12,
     List<String> aliases = const ['Historia en español', '中文名']}) => {
   'id': id,
   'isAdult': false,

@@ -61,7 +61,7 @@ class SettingsExpanderTile extends StatelessWidget {
       title: title,
       buildSubtitle: () => subTitle,
       onTap: () {
-        Get.to(
+        Get.to<void>(
           () => Scaffold(
             appBar: AppBar(
               title: Text(title),

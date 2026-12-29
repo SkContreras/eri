@@ -87,6 +87,14 @@ class EpisodeContext {
         : null;
   }
 
+  /// A confirmed chapter can be from a sequel, or have acquired its
+  /// canonical identity since the detail page opened. Never guess from the
+  /// playlist length or the season currently selected in the UI.
+  OfficialInstallment? releaseForKey(CanonicalEpisodeKey key) =>
+      (_graph ?? structure)?.releases
+          .where((r) => r.id == key.releaseId)
+          .firstOrNull;
+
   OfficialInstallment? releaseAt(int index) {
     final id = keys[index]?.releaseId;
     if (id != null) {

@@ -14,7 +14,7 @@ enum EpisodeRenderMode {
   /// Explicit Hardware on Windows still uses media_kit's native default.
   ({bool hardware, String? hwdec}) desktopConfiguration({
     required bool isLinux,
-    bool? windowsHasHardware,
+    required bool? windowsHasHardware,
   }) {
     if (this == EpisodeRenderMode.software ||
         (this == EpisodeRenderMode.auto &&

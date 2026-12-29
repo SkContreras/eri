@@ -7,6 +7,38 @@ import 'package:jiruhub/services/media/playback_lifecycle.dart';
 import 'package:jiruhub/services/media/torrent_lease.dart';
 
 void main() {
+  test('turning off recommendations removes the taste timer without interrupting quality checks', () {
+    fakeAsync((clock) {
+      var quality = 0, taste = 0;
+      final samples = PlaybackSamplingTimers(
+        onQuality: () { quality++; },
+        onTaste: () { taste++; },
+      );
+      samples.setTasteEnabled(false);
+      samples.setPlaying(true);
+      expect(clock.pendingTimers, hasLength(1));
+      clock.elapse(const Duration(minutes: 1));
+      expect(quality, 60);
+      expect(taste, 0);
+      samples.setTasteEnabled(true);
+      samples.setTasteEnabled(true);
+      expect(clock.pendingTimers, hasLength(2));
+      clock.elapse(const Duration(seconds: 4));
+      expect(taste, 2);
+      samples.setTasteEnabled(false);
+      expect(clock.pendingTimers, hasLength(1));
+      clock.elapse(const Duration(seconds: 4));
+      expect(taste, 2);
+      expect(quality, 68);
+      samples.setPlaying(false);
+      samples.setTasteEnabled(true);
+      expect(clock.pendingTimers, isEmpty);
+      samples.dispose();
+      samples.setTasteEnabled(false);
+      expect(clock.pendingTimers, isEmpty);
+    });
+  });
+
   test('metric sampling has no timers while paused and resumes once', () {
     fakeAsync((clock) {
       var quality = 0;

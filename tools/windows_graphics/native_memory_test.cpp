@@ -100,7 +100,7 @@ void TestResize() {
       rendered = true;
     });
     REQUIRE(rendered);
-    video.Read();
+    REQUIRE(video.Read());
     auto texture = video.shared_texture();
     Microsoft::WRL::ComPtr<ID3D11Device> device;
     texture->GetDevice(&device);
@@ -130,7 +130,18 @@ void TestResize() {
   read(1);
   REQUIRE(!video.SetSize(0, 360, [] { return true; }));
   REQUIRE(!video.SetSize(65536, 360, [] { return true; }));
-  REQUIRE(video.SetSize(640, 360, [] { return true; }));
+  ANGLESurfaceManager::SharedTexture candidate;
+  HANDLE staged = nullptr;
+  bool limited = false;
+  REQUIRE(video.PrepareTarget(640, 360, candidate, staged, limited));
+  REQUIRE(!limited && staged && old_handle != staged);
+  REQUIRE(video.handle() == old_handle && video.width() == 320);
+  read(1);
+  REQUIRE(!video.SetSize(640, 360, [] { return false; }, candidate));
+  REQUIRE(video.handle() == old_handle && video.width() == 320);
+  read(0);
+  REQUIRE(video.SetSize(640, 360, [] { return true; }, candidate));
+  REQUIRE(video.handle() == staged);
   REQUIRE(video.handle() != old_handle && video.height() == 360);
   read(0);
 }

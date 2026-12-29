@@ -8,8 +8,8 @@ import 'package:crypto/crypto.dart';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
-import 'package:jiruhub/services/media/preview_diagnostics.dart';
+import 'package:jiruhub/data/providers/anilist_requests.dart';
+import 'package:jiruhub/data/providers/anilist_catalog.dart';
 import 'package:jiruhub/data/services/featured_session.dart';
 import 'package:jiruhub/data/services/home_activity_store.dart';
 import 'package:jiruhub/data/services/playback_taste_store.dart';
@@ -290,15 +290,12 @@ class AnimeDiscovery {
       {String stage = 'metadata'}) async {
     if (token.isCancelled) return null;
     try {
-      final response = await TrailerProviderBackoff.shared.request(PreviewDiagnosticProvider.anilist,
+      final response = await AniListRequests.shared.request(
         () => _dio.post<dynamic>('https://graphql.anilist.co',
-          cancelToken: token, data: {'query': query, 'variables': variables}));
+          cancelToken: token, data: {'query': query, 'variables': variables}),
+        metadata: true, allowPartial: stage == 'discover');
       final body = response.data;
       final errors = body is Map ? body['errors'] : null;
-      if (errors is List && errors.isNotEmpty && graphQLErrorCategory(errors) == 'rate-limit') {
-        TrailerProviderBackoff.shared.note429(
-          PreviewDiagnosticProvider.anilist, response.headers.value('retry-after'));
-      }
       // A sibling Page may fail while other aliases contain usable results.
       if (stage == 'discover' && body is Map && body['data'] is Map &&
           (body['data'] as Map).values.any((page) => page is Map && page['media'] is List)) {
@@ -423,6 +420,39 @@ class AnimeDiscovery {
       return row is Map<Object?,Object?> && row['idMal'] == id && row['isAdult'] == false ? row : null;
     }, recommendation: false, ttl: const Duration(days: 7));
     return value is Map<Object?,Object?> && metadataEnabled ? await _enrichSeries(value) : null;
+  }
+
+  /// A user-initiated cover search or a batch of up to eight public IDs.
+  /// Never look up a list of untrusted titles received from another profile.
+  static Future<List<Map<Object?, Object?>>> profileArtwork({
+    String? title,
+    Set<int> ids = const {},
+    required CancelToken cancel,
+  }) async {
+    final query = title?.trim() ?? '';
+    if (!metadataEnabled || cancel.isCancelled || ids.length > 8 ||
+        ids.any((id) => id < 1 || id > 99999999) ||
+        ids.isEmpty && (query.isEmpty || query.length > 200)) {
+      return const [];
+    }
+    final permission = _metadataToken;
+    final result = await _query(
+      r'query($q:String,$ids:[Int!]){Page(page:1,perPage:8){'
+      r'media(search:$q,id_in:$ids,type:ANIME,isAdult:false){'
+      'id isAdult seasonYear bannerImage title{romaji english native} '
+      'coverImage{medium large extraLarge}}}}',
+      ids.isEmpty ? {'q': query} : {'ids': ids.toList()},
+      cancel,
+      stage: 'profile-artwork',
+    );
+    if (permission.isCancelled || cancel.isCancelled || !metadataEnabled) {
+      return const [];
+    }
+    final page = result?['Page'];
+    final rows = page is Map ? page['media'] : null;
+    if (rows is! List) throw const FormatException('profile-artwork');
+    return rows.whereType<Map<Object?, Object?>>().where((row) =>
+        row['isAdult'] == false && (ids.isEmpty || ids.contains(row['id']))).toList();
   }
 
   static Future<List<Map<Object?,Object?>>?> _seriesCandidates(String title) async {
@@ -1006,6 +1036,16 @@ class AnimeDiscovery {
 
   static bool get discoverMetadataEnabled =>
       JiruHubStorage.getSetting(SettingKey.discoverOnlineMetadata) == true;
+
+  /// Only the submitted catalogue query is sent. Keep these pages in the
+  /// active screen, outside recommendation history and the disk cache.
+  static Future<AniListPage> browse(AniListFilter filter, int page, CancelToken token) async {
+    if (!discoverMetadataEnabled || token.isCancelled) throw StateError('Discover inactive');
+    final result = await _query(AniListCatalog.query, AniListCatalog.variables(filter, page),
+        token, stage: 'catalog');
+    if (!discoverMetadataEnabled || token.isCancelled) throw StateError('Discover inactive');
+    return AniListCatalog.parse(result?['Page']);
+  }
 
   /// Small, separately authorized batches of public anime titles. Unlike
   /// lookup(), retain all candidate IDs so ambiguity can be checked locally.

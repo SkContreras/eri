@@ -10,6 +10,7 @@ import 'package:jiruhub/controllers/tracking_page_controller.dart';
 import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
 import 'package:jiruhub/data/providers/tmdb_credential.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
+import 'package:jiruhub/data/providers/anime_themes_browser.dart';
 import 'package:jiruhub/services/extension_repository.dart';
 import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/devices.dart';
@@ -268,6 +269,8 @@ class AccountPreferences extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (!_music.busy) {
       final session = await _music.linkedSession();
+      // A WebView2 session only exists in this local profile.
+      if (session?.key == AnimeThemesBrowser.marker) return data;
       data['animethemes'] = session == null
           ? null
           : <String, dynamic>{'key': session.key, 'id': session.id.toString()};

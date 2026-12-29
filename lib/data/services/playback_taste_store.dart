@@ -9,7 +9,7 @@ class PlaybackTasteStore {
   // A reset invalidates accumulated samples in any still-open player.
   static int resetGeneration = 0;
 
-  static Future<Map> read() async {
+  static Future<Map<dynamic, dynamic>> read() async {
     if (!enabled) return {};
     final store = JiruHubStorage.homeActivity;
     final rows = await store?.readPlayback() ?? {};
@@ -34,15 +34,15 @@ class PlaybackTasteStore {
     await store.updatePlayback(key(package, url, group), (old) {
       final row = old is Map && old['count'] == count && old['title'] == title
         ? Map.of(old) : <dynamic,dynamic>{};
-      final eps = row['episodes'] is Map ? Map.of(row['episodes'] as Map) : {};
+      final eps = row['episodes'] is Map ? Map.of(row['episodes'] as Map) : <dynamic, dynamic>{};
       final previous = eps[episode.toString()];
       final prior = previous is Map && previous['duration'] is int &&
           ((previous['duration'] as int) - duration).abs() <= 5
         ? TasteSignalService.readRanges(previous['ranges']) : <List<int>>[];
       final merged = TasteSignalService.mergeRanges([...prior, ...ranges]);
       // Bound fragmented data; dropping excess ranges is conservative.
-      eps[episode.toString()] = {'duration':duration, 'ranges':merged.take(256).toList()};
-      final days = row['days'] is Map ? Map.of(row['days'] as Map) : {};
+      eps[episode.toString()] = {'duration':duration, 'ranges':merged.take(TasteSignalService.maxRanges).toList()};
+      final days = row['days'] is Map ? Map.of(row['days'] as Map) : <dynamic, dynamic>{};
       final day = now.toUtc().toIso8601String().substring(0,10);
       days[day] = ((days[day] is int ? days[day] as int : 0) + watchedSeconds).clamp(0,86400).toInt();
       final cutoff = now.toUtc().subtract(const Duration(days: 90)).toIso8601String().substring(0,10);

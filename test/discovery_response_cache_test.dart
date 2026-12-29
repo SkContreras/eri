@@ -21,8 +21,8 @@ class _Runtime extends ExtensionService{
 void main(){
   test('freshness is separate from retention and null responses are brief',(){
     final now=DateTime.utc(2026,12,10);
-    Map entry(Duration age,Object? data)=>{'at':now.subtract(age).millisecondsSinceEpoch,'data':data};
-    final old=entry(const Duration(hours:2),{'recent':[]});
+    Map<String, Object?> entry(Duration age,Object? data)=>{'at':now.subtract(age).millisecondsSinceEpoch,'data':data};
+    final old=entry(const Duration(hours:2),{'recent':<Object?>[]});
     expect(DiscoveryCachePolicy.usable(old,'home.catalog.v1',now),isFalse);
     expect(DiscoveryCachePolicy.usable(old,'home.catalog.v1',now,stale:true),isTrue);
     expect(DiscoveryCachePolicy.usable(entry(const Duration(days:1),{}),'home.catalog.v1',now,stale:true),isFalse);
@@ -109,5 +109,65 @@ void main(){
     expect(cache.read(source,'/finished'),same(detail));
     cache.retainRuntimes([_Runtime()]);
     expect(cache.read(source,'/finished'),isNull);
+  });
+
+  test('expiry, replacement and clock rollback keep only valid source evidence', () {
+    var now = DateTime.utc(2026, 12, 10);
+    final pages = CatalogPageCache(clock: () => now);
+    final source = _Runtime();
+    final original = ExtensionListItem(title: 'First', url: '/match');
+    final recent = ExtensionListItem(title: 'Recent', url: '/match');
+    pages.put(source, 'search', [original]);
+    now = now.add(const Duration(seconds: 5));
+    pages.put(source, '', [recent]);
+    expect(pages.findByUrl(source, '/match'), same(recent));
+    expect(pages.findByUrl(_Runtime(), '/match'), isNull);
+    now = now.add(const Duration(seconds: 45));
+    expect(pages.findByUrl(source, '/match'), same(original));
+    pages.put(source, 'search', [recent]);
+    now = now.subtract(const Duration(seconds: 2));
+    expect(pages.read(source, 'unknown'), isNull);
+    now = now.add(const Duration(seconds: 2));
+    expect(pages.read(source, 'search'), isNull);
+  });
+
+  test('page budget counts replacements, hits, purge and invalidation', () {
+    final pages = CatalogPageCache();
+    final source = _Runtime();
+    final item = ExtensionListItem(title: 'Title', url: '/show');
+    final rows = List.filled(CatalogPageCache.maxRows ~/ 2, item);
+    pages.put(source, 'first', rows);
+    pages.put(source, 'second', rows);
+    pages.put(source, 'first', rows);
+    expect(pages.read(source, 'first'), rows);
+    expect(pages.read(source, 'second'), rows);
+    pages.put(source, 'third', [item]);
+    expect(pages.read(source, 'first'), isNull);
+    expect(pages.read(source, 'second'), rows);
+    expect(() => pages.read(source, 'third')!.clear(), throwsUnsupportedError);
+    pages.invalidatePackage(source.extension.package);
+    expect(pages.revision, 1);
+    expect(pages.findByUrl(source, '/show'), isNull);
+    pages.put(source, 'one', rows);
+    pages.put(source, 'two', rows);
+    expect(pages.read(source, 'one'), rows);
+    pages.clear();
+    expect(pages.revision, 2);
+    expect(pages.read(source, 'two'), isNull);
+  });
+
+  test('oversized or unavailable detail cannot displace an accepted result', () {
+    final cache = CatalogDetailCache();
+    final source = _Runtime();
+    final detail = ExtensionDetail(title: 'Small');
+    cache.put(source, '/show', detail, finished: true);
+    cache.put(source, '/show', ExtensionDetail(title: 'a' * CatalogDetailCache.maxUnits),
+        finished: true);
+    expect(cache.read(source, '/show'), same(detail));
+    source.isinit = false;
+    expect(cache.read(source, '/show'), isNull);
+    source.isinit = true;
+    cache.invalidatePackage(source.extension.package);
+    expect(cache.read(source, '/show'), isNull);
   });
 }

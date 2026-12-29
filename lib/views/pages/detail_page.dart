@@ -1,3 +1,5 @@
+import 'package:jiruhub/edition.dart';
+import 'package:jiruhub/views/tv/tv_detail.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/watch_party/destination.dart';
 import 'package:jiruhub/services/watch_party/playlist.dart';
@@ -60,6 +62,7 @@ import 'package:jiruhub/controllers/detail_controller.dart';
 import 'package:jiruhub/views/pages/webview_page.dart';
 import 'package:jiruhub/views/widgets/detail/detail_appbar_flexible_space.dart';
 import 'package:jiruhub/views/widgets/detail/detail_appbar_title.dart';
+import 'package:jiruhub/views/widgets/detail/detail_artwork.dart';
 import 'package:jiruhub/views/widgets/detail/detail_background_color.dart';
 import 'package:jiruhub/views/widgets/detail/detail_episodes.dart';
 import 'package:jiruhub/views/widgets/detail/detail_extension_tile.dart';
@@ -1051,7 +1054,7 @@ class _DetailPageState extends State<DetailPage> {
                           },
                         ),
                       ],
-                      expandedHeight: 400,
+                      expandedHeight: isTvEdition ? 224 : 400,
                     ),
                     if(c.type==ExtensionType.bangumi)
                       SliverToBoxAdapter(child:_matches()),
@@ -1088,25 +1091,8 @@ class _DetailPageState extends State<DetailPage> {
                           padding: const EdgeInsets.all(0),
                           itemBuilder: (context, index) {
                             final cast = c.tmdbDetail!.casts[index];
-                            late String url = '';
-                            if (cast.profilePath != null) {
-                              url =
-                                  TmdbApi.getImageUrl(cast.profilePath!) ?? '';
-                            }
-
                             return ListTile(
-                              leading: Container(
-                                decoration: const BoxDecoration(
-                                  shape: BoxShape.circle,
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: CacheNetWorkImagePic(
-                                  url,
-                                  width: 50,
-                                  height: 50,
-                                  headers: c.detail?.headers,
-                                ),
-                              ),
+                              leading: DetailArtwork.portrait(cast.profilePath, 50),
                               title: Text(cast.name),
                               subtitle: Text(cast.character),
                               onTap: () => _openPerson(cast),
@@ -1406,12 +1392,7 @@ class _DetailPageState extends State<DetailPage> {
       return Stack(
         children: [
           Animate(
-            child: Cover(
-              alt: c.detail?.title ?? '',
-              url: c.backgorund,
-              noText: true,
-              headers: c.detail?.headers,
-            ),
+            child: DetailArtwork.background(c.detail, c.tmdbDetail?.backdrop),
           ).blur(begin: const Offset(10, 10), end: const Offset(0, 0)),
           Positioned.fill(
             child: DetailBackgroundColor(controller: c.scrollController),
@@ -1513,44 +1494,13 @@ class _DetailPageState extends State<DetailPage> {
                         DetailEpisodes(tag: _controllerTag),
                       const SizedBox(height: 16),
                       Obx(() {
-                        if (c.tmdbDetail == null ||
-                            c.tmdbDetail!.backdrop == null) {
-                          return const SizedBox();
-                        }
-                        final images = [
-                          c.tmdbDetail!.backdrop!,
-                          ...c.tmdbDetail!.images,
-                        ];
+                        final paths = DetailArtwork.backdrops(c.tmdbDetail);
+                        if (paths.isEmpty) return const SizedBox.shrink();
                         return fluent.Padding(
                           padding: const EdgeInsets.only(bottom: 16),
                           child: CardTile(
                             title: 'tmdb.backdrops'.i18n,
-                            child: SizedBox(
-                              height: 300,
-                              child: ListView.builder(
-                                scrollDirection: Axis.horizontal,
-                                itemBuilder: (context, index) {
-                                  final image = images[index];
-                                  final url = TmdbApi.getImageUrl(image);
-                                  if (url == null) {
-                                    return const SizedBox();
-                                  }
-                                  return Container(
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    clipBehavior: Clip.antiAlias,
-                                    margin: const EdgeInsets.only(right: 8),
-                                    child: CacheNetWorkImagePic(
-                                      url,
-                                      height: 200,
-                                      canFullScreen: true,
-                                    ),
-                                  );
-                                },
-                                itemCount: images.length,
-                              ),
-                            ),
+                            child: DetailBackdropStrip(paths: paths, height: 300),
                           ),
                         );
                       }),
@@ -1569,12 +1519,6 @@ class _DetailPageState extends State<DetailPage> {
                                 scrollDirection: Axis.horizontal,
                                 itemBuilder: (context, index) {
                                   final cast = c.tmdbDetail!.casts[index];
-                                  String? url;
-                                  if (cast.profilePath != null) {
-                                    url = TmdbApi.getImageUrl(
-                                      cast.profilePath!,
-                                    );
-                                  }
                                   return MouseRegion(
                                     cursor: SystemMouseCursors.click,
                                     child: GestureDetector(
@@ -1586,17 +1530,7 @@ class _DetailPageState extends State<DetailPage> {
                                         width: 170,
                                         child: Column(
                                           children: [
-                                            Container(
-                                              decoration: const BoxDecoration(
-                                                shape: BoxShape.circle,
-                                              ),
-                                              clipBehavior: Clip.antiAlias,
-                                              child: CacheNetWorkImagePic(
-                                                url ?? '',
-                                                width: 100,
-                                                height: 100,
-                                              ),
-                                            ),
+                                            DetailArtwork.portrait(cast.profilePath, 100),
                                             const SizedBox(height: 8),
                                             Text(
                                               cast.name,
@@ -1695,6 +1629,26 @@ class _DetailPageState extends State<DetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (isTvEdition) {
+      return Obx(() {
+        final loading = c.isLoading.value;
+        final detail = c.detail;
+        final history = c.history.value;
+        return TvDetail(
+          loading: loading,
+          detail: c.error.value.isEmpty && c.sourceAvailable ? detail : null,
+          source: c.extension?.name ?? '',
+          saved: c.isFavorite.value,
+          groupIndex: c.selectEpGroup.value,
+          lastGroup: history?.episodeGroupId,
+          lastIndex: history?.episodeId,
+          retry: c.onRefresh,
+          save: _favorite,
+          selectGroup: (group) => c.selectEpGroup.value = group,
+          play: _playEpisode,
+        );
+      });
+    }
     return PlatformBuildWidget(
       androidBuilder: _buildAndroidDetail,
       desktopBuilder: _buildDesktopDetail,

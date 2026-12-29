@@ -65,6 +65,7 @@ add_executable(${BINARY_NAME}
   "main.cc"
   "my_application.cc"
   "episode_web.cc"
+  "scene_search_web.cc"
   "flutter_terminal_shutdown.cc"
   "terminal_shutdown_registry.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
@@ -160,6 +161,7 @@ install(CODE "
 
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
+include(character_lookup.cmake)
 
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)

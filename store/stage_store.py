@@ -15,6 +15,8 @@ def stage(destination: Path):
     names = subprocess.check_output([
         'git', 'ls-files', '-z', '--', '.fvmrc', '.metadata', 'LICENSE',
         'assets', 'lib', 'third_party/media_kit', 'windows', 'pubspec.lock',
+        'desktop/preview_health.cmake', 'desktop/episode_web_media.h',
+        'desktop/video_output_status.cc', 'desktop/video_output_status.h',
         'scripts/build-windows.ps1', 'test/store_sources_test.dart',
         'test/user_repository_test.dart',
         'test/public_video_resolver_test.dart', 'test/extension_attachment_test.dart',
@@ -29,13 +31,14 @@ def stage(destination: Path):
             raise ValueError(f'Entrada de compilación no válida: {name}')
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True)
+        # Keep the declared artwork directory, but leave its instructions out
+        # of the packaged app. Future artwork still goes through validation.
+        if name == 'assets/community/showcase/README.md':
+            continue
         shutil.copyfile(source, target)
 
     # Share origin checks and HTML media controls, without the desktop site's
     # frame scripts. The Windows runner includes these paths relative to itself.
-    (destination / 'desktop').mkdir()
-    shutil.copyfile(ROOT / 'desktop/preview_health.cmake', destination / 'desktop/preview_health.cmake')
-    shutil.copyfile(ROOT / 'desktop/episode_web_media.h', destination / 'desktop/episode_web_media.h')
     shutil.copyfile(ROOT / 'store/episode_web_policy.h', destination / 'desktop/episode_web_policy.h')
 
     # The news section uses a static configuration, unrelated to playback.

@@ -2,6 +2,54 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/data/services/taste_signal_service.dart';
 
 void main() {
+  test('continuous playback extends one range, seeking back can bridge earlier ranges', () {
+    final ranges = <List<int>>[];
+    TasteSignalService.recordRange(ranges, 0, 2);
+    final first = ranges.single;
+    for (var i = 2; i < 600; i += 2) {
+      TasteSignalService.recordRange(ranges, i, i + 2);
+    }
+    expect(ranges.single, same(first));
+    expect(ranges, [[0, 600]]);
+    TasteSignalService.recordRange(ranges, 810, 900);
+    TasteSignalService.recordRange(ranges, 720, 750);
+    TasteSignalService.recordRange(ranges, 580, 850);
+    TasteSignalService.recordRange(ranges, 40, 45);
+    expect(ranges, [[0, 900]]);
+  });
+
+  test('fragmented samples stay bounded and match a full merge after each seek', () {
+    final recorded = <List<int>>[];
+    var expected = <List<int>>[];
+    void check(int start, int end) {
+      TasteSignalService.recordRange(recorded, start, end);
+      expected = TasteSignalService.mergeRanges([...expected, [start, end]])
+          .take(256).toList();
+      expect(recorded, expected);
+    }
+
+    for (var i = 0; i < 300; i++) {
+      check(i * 5, i * 5 + 2);
+    }
+    expect(recorded, hasLength(256));
+    check(13, 1300);
+    check(3, 14);
+    check(0, 4);
+    check(5000, 5000);
+    check(-1, 10000);
+    expect(recorded, [[0, 1300]]);
+  });
+
+  test('coverage clips unordered input without changing cached rows or trusting malformed pairs', () {
+    final ranges = [[70, 110], [35, 45], [-1, 30], [30, 60], [20, 10]];
+    final original = [for (final pair in ranges) List<int>.of(pair)];
+    expect(TasteSignalService.coveredSeconds(ranges, duration: 100), 90);
+    expect(TasteSignalService.episodeComplete(ranges, 100), isTrue);
+    expect(TasteSignalService.episodeComplete(ranges, 0), isFalse);
+    expect(ranges, original);
+    expect(TasteSignalService.readRanges([null, [1], ['10', 22], [1, 2, 3], [7, 10]]), [[7, 10]]);
+  });
+
   final now = DateTime.utc(2026,12,6);
   test('recent signals weigh more than older ones', () {
     expect(TasteSignalService.recency(4, now, now), 12);

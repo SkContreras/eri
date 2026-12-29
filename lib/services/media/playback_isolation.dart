@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'playback_shutdown.dart';
-import 'serial_task_queue.dart';
+import 'package:jiruhub/utils/serial_task_queue.dart';
 
 /// Process-local coordination only. Never stores history, progress or volume.
 class PlaybackIsolation extends ChangeNotifier {

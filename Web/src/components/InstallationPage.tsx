@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { motion } from 'motion/react';
 import { Copy, Check } from 'lucide-react';
+import BackgroundVideo from './BackgroundVideo';
 import Navbar from './Navbar';
 
 type InstallationPageProps = {
@@ -40,15 +41,7 @@ export default function InstallationPage({
   return (
     <div className="w-full h-screen flex items-center justify-center p-3 md:p-5 bg-[#f0f0f0]">
       <section className="relative w-full max-w-[1536px] h-full rounded-[1.5rem] md:rounded-[3rem] overflow-hidden shadow-none flex flex-col items-center bg-white/10 group">
-        <video
-          autoPlay
-          muted
-          loop
-          playsInline
-          className="absolute inset-0 w-full h-full object-cover object-[65%] lg:object-center z-0 blur-xl opacity-40"
-        >
-          <source src="/JiruHub/assets/media/jiruhub.mp4" type="video/mp4" />
-        </video>
+        <BackgroundVideo />
         <div className="relative z-10 w-full h-full flex flex-col items-center">
           <Navbar light />
           <div className="flex-1 flex items-center justify-center px-6 w-full">

@@ -102,8 +102,8 @@ void main() {
   });
 
   test('numbered season variants normalize with evidence but preserve the release boundary', () {
-    final first={...anime(1),'title':{'romaji':'Héroe Season 2'},'synonyms':[]};
-    final second={...anime(2),'title':{'romaji':'Héroe Season 3'},'synonyms':[]};
+    final first={...anime(1),'title':{'romaji':'Héroe Season 2'},'synonyms':<String>[]};
+    final second={...anime(2),'title':{'romaji':'Héroe Season 3'},'synonyms':<String>[]};
     final index=DiscoverIdentityIndex([first,second]);
     final ext=_Source('test').extension;
     expect(index.resolve(ext,item('Heroe Temporada 02',count:12),null).id,1);
@@ -137,7 +137,7 @@ void main() {
   test('conflicting cached detail and search aliases do not merge different works', () {
     final media=[
       anime(1),
-      {...anime(2),'title':{'romaji':'Other work'},'synonyms':[]},
+      {...anime(2),'title':{'romaji':'Other work'},'synonyms':<String>[]},
     ];
     final index=DiscoverIdentityIndex(media);
     final ext=_Source('test').extension;

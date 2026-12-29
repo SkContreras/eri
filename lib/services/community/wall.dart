@@ -34,9 +34,30 @@ class WallPrefs {
   final savedPosts = <int>{};
   final savedNews = <Uri, NewsStory>{};
   final disabled = <String>{};
+  final _read = <String>{};
+  static const _limit = 500;
+  bool unreadFirst = true;
+
+  // Keep the current card in place when the reader is closed. Use the
+  // latest read state when the user next refreshes or changes filters.
+  Set<String>? _readAtOpen;
+  void holdOrder() => _readAtOpen ??= Set.of(_read);
+  void resumeOrder() => _readAtOpen = null;
+
+  bool hasRead(NewsStory story) => _read.contains(story.readId);
+  void markRead(NewsStory story, {bool read = true}) {
+    _read.remove(story.readId);
+    if (read) _read.add(story.readId);
+    if (_read.length > _limit) _read.remove(_read.first);
+  }
 
   void restore(Object? raw, List<NewsExtension> sources) {
     if (raw is! Map) return;
+    unreadFirst = raw['unreadFirst'] != false;
+    if (raw['read'] case final List<dynamic> ids) {
+      _read.addAll(ids.reversed.whereType<String>().where((s) => s.length == 64)
+          .take(_limit).toList().reversed);
+    }
     if (raw['authors'] case final Map<dynamic,dynamic> map) {
       for (final e in map.entries) {
         if (e.key is String && e.value is String) following[e.key as String] = e.value as String;
@@ -52,22 +73,73 @@ class WallPrefs {
         final uri = source.resolve(row['url'] as String);
         if (uri == null || uri.path == '/') continue;
         savedNews[uri] = NewsStory(source, row['title'] as String, uri, null,
-            DateTime.tryParse(row['date']?.toString() ?? ''));
+            DateTime.tryParse(row['date']?.toString() ?? ''), dayOnly: row['dayOnly'] == true);
       }
     }
   }
 
   Json toJson() => {
+    'read': _read.toList(),
+    'unreadFirst': unreadFirst,
     'authors': Map<String, String>.of(following),
     'posts': savedPosts.toList(),
     'disabled': disabled.toList(),
     'links': [for (final story in savedNews.values)
       {'host': story.source.home.host, 'url': story.url.toString(),
-        'title': story.title, 'date': story.date?.toIso8601String()}],
+        'title': story.title, 'date': story.date?.toIso8601String(), 'dayOnly': story.dayOnly}],
   };
 
   bool enabled(NewsExtension source) => !disabled.contains(source.home.host);
   bool follows(WallPost p) => p.authorKey != null && following.containsKey(p.authorKey);
+
+  // Pool downloaded headlines before applying the combined page size.
+  // Otherwise an old outlet can displace newer items hidden on page one.
+  List<NewsStory> _ordered(Iterable<NewsFeed> sources, bool Function(String) matches) {
+    var limit = 0;
+    final candidates = <NewsStory>[];
+    for (final feed in sources) {
+      limit += feed.visible;
+      for (final story in feed.articles.values) {
+        if (matches([story.source.name, story.title, story.summary, story.category].join(' '))) {
+          candidates.add(story);
+        }
+      }
+    }
+    final ordered = candidates.indexed.toList();
+    ordered.sort((a, b) {
+      final x = a.$2.date, y = b.$2.date;
+      if (x == null && y != null) return 1;
+      if (x != null && y == null) return -1;
+      final byTime = x == null || y == null ? 0 : y.compareTo(x);
+      return byTime != 0 ? byTime : a.$1.compareTo(b.$1);
+    });
+
+    // Keep the newest copy even if an older duplicate is still unread.
+    final links = <String>{}, headlines = <String>{};
+    final result = <NewsStory>[], readToday = <NewsStory>[];
+    final read = _readAtOpen ?? _read;
+    DateTime? day;
+    for (final (_, story) in ordered) {
+      if (!links.add(story.linkKey)) continue;
+      if (story.headlineKey.isNotEmpty && !headlines.add(story.headlineKey)) continue;
+      final date = story.date?.toLocal();
+      final nextDay = date == null ? null : DateTime(date.year, date.month, date.day);
+      if (day != nextDay) {
+        result.addAll(readToday);
+        readToday.clear();
+        day = nextDay;
+      }
+      if (result.length >= limit) break;
+      if (unreadFirst && read.isNotEmpty && read.contains(story.readId)) {
+        readToday.add(story);
+      } else {
+        result.add(story);
+      }
+    }
+    result.addAll(readToday);
+    if (result.length > limit) result.length = limit;
+    return result;
+  }
 
   List<Object> mix(Iterable<WallPost> posts, List<NewsFeed> feeds,
       WallFilter filter, String query, NewsExtension? only) {
@@ -85,22 +157,13 @@ class WallPrefs {
     }
     final stories = <NewsStory>[];
     if (filter == WallFilter.saved) {
-      stories.addAll(savedNews.values.toList().reversed);
+      stories.addAll(savedNews.values.toList().reversed.where((s) =>
+          matches([s.source.name, s.title, s.summary, s.category].join(' '))));
     } else if (filter == WallFilter.all || filter == WallFilter.news) {
-      final queues = feeds.where((f) => enabled(f.source) &&
-          (only == null || only == f.source)).map((f) => f.items.iterator).toList();
-      while (queues.isNotEmpty) {
-        for (final it in queues.toList()) {
-          if (it.moveNext()) {
-            stories.add(it.current);
-          } else {
-            queues.remove(it);
-          }
-        }
-      }
+      stories.addAll(_ordered(feeds.where((f) => enabled(f.source) &&
+          (only == null || only == f.source)), matches));
     }
-    final news = stories.where((s) =>
-        matches([s.source.name, s.title, s.summary, s.category].join(' '))).iterator;
+    final news = stories.iterator;
     final social = recent.followedBy(public).iterator;
     final result = <Object>[];
     while (true) {

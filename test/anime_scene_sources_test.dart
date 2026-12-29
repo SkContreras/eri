@@ -54,6 +54,44 @@ void main() {
         throwsA(isA<SceneLookupFailure>()));
   });
 
+  test(
+    'IQDB turns a corroborated series tag into an editable catalog hint',
+    () {
+      final hits = AnimeSceneSources.parse(SceneSource.iqdb, '''
+      <div id="pages">
+        <table><tr><td><a href="https://example.org/1">
+          <img title="Rating: s Tags: smile person_(hello_world) hello_world girl"></a>
+        </td></tr><tr><td>91% similarity</td></tr></table>
+        <table><tr><td><a href="https://example.org/2">
+          <img title="Rating: s Tags: person_(guess) other_title"></a>
+        </td></tr><tr><td>82% similarity</td></tr></table>
+        <table><tr><td><a href="https://example.org/3">
+          <img title="Rating: e Tags: hidden"></a>
+        </td></tr><tr><td>90% similarity</td></tr></table>
+      </div>''');
+      expect(hits, hasLength(2));
+      expect(hits.first.suggestedTitle, 'hello world');
+      expect(hits.first.title, 'hello world');
+      expect(hits.last.title, isNot(contains('Rating:')));
+      expect(hits.last.suggestedTitle, isNull);
+    },
+  );
+
+  test('IQDB accepts an empty safe set and never suggests ambiguous tags', () {
+    String page(String tags) => '''
+      <div id="pages"><table><tr><td><a href="https://example.org/1">
+      <img alt="$tags"></a></td></tr><tr><td>95% similarity</td></tr></table></div>''';
+    expect(
+      AnimeSceneSources.parse(SceneSource.iqdb, page('Rating: q Tags: hide')),
+      isEmpty,
+    );
+    final hits = AnimeSceneSources.parse(
+      SceneSource.iqdb,
+      page('Rating: s Tags: x_(series_a) series_a y_(series_b) series_b'),
+    );
+    expect(hits.single.suggestedTitle, isNull);
+  });
+
   test('requests send one normalized frame only to the chosen provider', () async {
     final png = Uint8List.fromList([137, 80, 78, 71]);
     final calls = <RequestOptions>[];

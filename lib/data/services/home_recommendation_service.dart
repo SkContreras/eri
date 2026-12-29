@@ -7,6 +7,7 @@ import 'package:jiruhub/data/services/home_recommendation_sources.dart';
 import 'package:jiruhub/data/services/recommendation_service.dart';
 import 'package:jiruhub/data/services/recommendation_diagnostics.dart';
 import 'package:jiruhub/data/services/taste_profile_builder.dart';
+import 'package:jiruhub/models/catalog_media.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/models/featured.dart';
 import 'package:jiruhub/models/recommendation_config.dart';
@@ -22,7 +23,7 @@ typedef HomeRecommendationPlan = ({
   String? notice,
 });
 typedef RecommendationFeatureBuilder =
-    Featured Function(Map media, String reason, {int? match});
+    Featured Function(CatalogMedia media, String reason, {int? match});
 typedef HomeCandidatePool = ({
   List<Map<dynamic, dynamic>> media,
   Map<int, Map<int, int>> links,
@@ -186,10 +187,10 @@ class HomeRecommendationService {
     required bool adultAllowed,
     required DateTime now,
     required bool Function() isCurrent,
-    required Map playbackRows,
-    required Map feedback,
-    required Map rawRatings,
-    required Map picks,
+    required Map<Object?, Object?> playbackRows,
+    required Map<Object?, Object?> feedback,
+    required Map<Object?, Object?> rawRatings,
+    required Map<Object?, Object?> picks,
     required int count,
     required void Function(List<Featured>, Map<String, HomeAnimeSource>)
     onHeroReady,
@@ -278,7 +279,7 @@ class HomeRecommendationService {
             .add(id);
       }
     }
-    final lookupMedia = <int, Map>{};
+    final lookupMedia = <int, CatalogMedia>{};
     void exclude(
       KnownAnimeDestination observation,
       int id,
@@ -313,7 +314,7 @@ class HomeRecommendationService {
     final newlyLinked = <AnimeDestination>{};
     Future<void> reconcile(
       KnownAnimeDestination observation,
-      Iterable<Map> candidates,
+      Iterable<CatalogMedia> candidates,
     ) async {
       if (!current() ||
           observation.id != null ||
@@ -346,7 +347,7 @@ class HomeRecommendationService {
     }
 
     final sample = profile.sampleTitleKeys;
-    final resolvedTitles = <String, Map>{};
+    final resolvedTitles = <String, CatalogMedia>{};
     final completed = <int>{};
 
     final selected = <String>[];
@@ -376,7 +377,7 @@ class HomeRecommendationService {
         }.toList();
       }
     }
-    final hydrated = <int, Map>{};
+    final hydrated = <int, CatalogMedia>{};
     if (online) {
       final ids = {...linkedIds, ...extraIds}.toList();
       // Resolve known IDs in bounded batches; title matching is only for unresolved identities.
@@ -403,7 +404,7 @@ class HomeRecommendationService {
             episodeCounts: evidenceCounts,
             aliases: evidenceAliases,
           )
-        : <String, Map>{};
+        : <String, CatalogMedia>{};
     if (!current()) return empty();
     for (final key in selected) {
       final bound = linkedId(key);
@@ -421,9 +422,9 @@ class HomeRecommendationService {
       resolvedTitles[key] = media;
     }
 
-    final extra = <Map>[
+    final extra = <CatalogMedia>[
       for (final id in extraIds)
-        if (hydrated[id] ?? localById[id]?.media case final Map media) media,
+        if (hydrated[id] ?? localById[id]?.media case final CatalogMedia media) media,
     ];
     if (!current()) return empty();
     for (final item in extra) {
@@ -516,7 +517,7 @@ class HomeRecommendationService {
       }
     }
     if (!current()) return empty();
-    final reusable = <int, Map>{
+    final reusable = <int, CatalogMedia>{
       for (final media in [
         ...pool.media,
         ...hydrated.values,
@@ -581,7 +582,7 @@ class HomeRecommendationService {
       final relations = seeds[id]?.media['relations'];
       final edges = relations is Map ? relations['edges'] : null;
       if (edges is! List) continue;
-      for (final edge in edges.whereType<Map>()) {
+      for (final edge in edges.whereType<Map<Object?, Object?>>()) {
         final node = edge['node'];
         if (edge['relationType'] == 'SEQUEL' &&
             node is Map &&
@@ -592,8 +593,8 @@ class HomeRecommendationService {
           sequelIds.add(node['id'] as int);
       }
     }
-    Future<List<Map>> loadSequels() async {
-      final sequelMedia = <int, Map>{
+    Future<List<CatalogMedia>> loadSequels() async {
+      final sequelMedia = <int, CatalogMedia>{
         for (final item in pool.media)
           if (sequelIds.contains(item['id'])) item['id'] as int: item,
       };
@@ -701,7 +702,7 @@ class HomeRecommendationService {
       match: percentiles[entry.media['id']],
     );
 
-    LocalCatalogAnime? localFor(Map media) =>
+    LocalCatalogAnime? localFor(CatalogMedia media) =>
         localById[media['id']] ??
         AnimeDiscovery.titles(media)
             .map((title) => localByTitle[AnimeDiscovery.normalize(title)])
@@ -762,8 +763,8 @@ class HomeRecommendationService {
 
   Future<List<VerifiedHomeFeature>> _verifyHomePlan(
     List<RankedAnime> heroCandidates,
-    Future<List<Map>> Function() loadSequels,
-    LocalCatalogAnime? Function(Map) localFor, {
+    Future<List<CatalogMedia>> Function() loadSequels,
+    LocalCatalogAnime? Function(CatalogMedia) localFor, {
     required bool adultAllowed,
     required bool Function() current,
     required Featured Function(RankedAnime) feature,
@@ -774,7 +775,7 @@ class HomeRecommendationService {
     final confirmed = <VerifiedHomeFeature>[];
 
     Future<HomeAnimeSource?> verify(
-      Map media,
+      CatalogMedia media,
       Duration remaining,
       bool Function() active,
     ) {

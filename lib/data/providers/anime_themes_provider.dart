@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:jiruhub/utils/serial_task_queue.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
@@ -214,7 +215,7 @@ class AnimeThemesProvider {
   final TrailerProviderBackoff _backoff;
   final _memory = <String, ({int at, AnimeThemesResult result})>{};
   final _flights = <(String, int, int?), _ThemeRequest>{};
-  Future<void> _cacheTail = Future<void>.value();
+  final _cacheWrites = SerialTaskQueue();
   int _epoch = 0;
   int? _lastGlobalEpoch;
   DateTime? _skipRestUntil;
@@ -228,7 +229,7 @@ class AnimeThemesProvider {
     }
     _flights.clear();
     final cleanup = clearDisk
-        ? _serialCache(() async {
+        ? _cacheWrites.run(() async {
             try {
               await _clearCache();
             } catch (_) {
@@ -238,12 +239,6 @@ class AnimeThemesProvider {
         : Future<void>.value();
     if (identical(this, shared)) _permissionChanges.value = _epoch;
     return cleanup;
-  }
-
-  Future<void> _serialCache(Future<void> Function() action) {
-    final next = _cacheTail.then((_) => action());
-    _cacheTail = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
-    return next;
   }
 
   static String cacheKey(int aniListId, {required bool allowNsfw}) =>
@@ -356,9 +351,9 @@ class AnimeThemesProvider {
     bool active() => request.active && permitted();
     // Await pending revocation cleanup before reading a newly enabled cache.
     if (_usesGlobalPermission && !identical(this, shared)) {
-      await shared._cacheTail;
+      await shared._cacheWrites.idle;
     }
-    await _cacheTail;
+    await _cacheWrites.idle;
     if (!active()) return disabled;
     if (!request.refresh) {
       Map<Object?, Object?>? saved;
@@ -420,7 +415,7 @@ class AnimeThemesProvider {
         ? AnimeThemesStatus.empty
         : AnimeThemesStatus.ready;
     AnimeThemesCacheIssue? cacheIssue;
-    await _serialCache(() async {
+    await _cacheWrites.run(() async {
       if (!active()) return;
       try {
         await _writeCache(

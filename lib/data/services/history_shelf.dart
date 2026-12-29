@@ -1,3 +1,5 @@
+import 'package:jiruhub/data/services/anilist_library_sync.dart';
+import 'package:jiruhub/data/services/history_anime_index.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/episode_progress_store.dart';
 import 'package:jiruhub/data/services/history_playback.dart';
@@ -18,6 +20,13 @@ class HistoryEntry {
         sources = {(package: history.package, url: history.url)};
 
   final History history;
+  int? _displayId;
+  AniListLibraryEntry? _media;
+  String get title => _media?.title ?? history.title;
+  String? get cover {
+    final image = _media?.cover?.trim();
+    return image == null || image.isEmpty ? history.cover : image;
+  }
   final Set<CatalogSourceKey> sources;
   // Only groups with multiple distinct sources need extra projections.
   List<HistoryEntry>? _copies;
@@ -31,7 +40,7 @@ class HistoryEntry {
   late final double? fraction =
       remaining == null ? null : (total! - remaining!) / total!;
   late final String _search =
-      '${history.title} ${history.episodeTitle}'.toLowerCase();
+      '$title ${history.title} ${history.episodeTitle}'.toLowerCase();
 
   static int? _value(History h, String text) {
     final value = h.type == ExtensionType.bangumi
@@ -42,7 +51,10 @@ class HistoryEntry {
 
   static List<HistoryEntry> group(Iterable<History> rows, {
     int? Function(History)? rootFor,
+    HistoryAnimeIndex anime = const HistoryAnimeIndex(),
+    Iterable<AniListLibraryEntry> library = const [],
   }) {
+    final names = HistoryAnimeNames(library);
     final index = rootFor == null ? UnifiedCatalogStore.destinationIndex() : null;
     final groups = <Object, HistoryEntry>{};
     final seen = <(ExtensionType, CatalogSourceKey)>{};
@@ -54,15 +66,29 @@ class HistoryEntry {
           ? null
           : rootFor == null
               ? (h is RestoredPlaybackHistory ? h.timeline?.key.releaseId : null)
+                  ?? anime.links[source]
                   ?? index![source]?.release
               : rootFor(h);
       final Object key = release != null && release > 0 ? release : (h.type, source);
+      final entry = HistoryEntry(h);
+      if (entry.video) {
+        entry._displayId = release != null && release > 0
+            ? release : anime.offline[h.title];
+      }
       final previous = groups[key];
       if (previous == null) {
-        groups[key] = HistoryEntry(h);
+        groups[key] = entry;
       } else {
         previous.sources.add(source);
-        (previous._copies ??= []).add(HistoryEntry(h));
+        (previous._copies ??= []).add(entry);
+      }
+    }
+    for (final entry in groups.values) {
+      if (!entry.video) continue;
+      entry._displayId ??= names.unique(entry.history.title);
+      entry._media = names.media[entry._displayId];
+      for (final copy in entry._copies ?? const <HistoryEntry>[]) {
+        copy._media = entry._media;
       }
     }
     return groups.values.toList();
@@ -103,18 +129,23 @@ class HistoryEntry {
       HistoryEntry? match;
       for (final candidate in selected) {
         final h = candidate.history;
-        match ??= HistoryEntry(h);
+        match ??= HistoryEntry(h)
+          .._displayId = candidate._displayId
+          .._media = candidate._media;
         match.sources.add((package: h.package, url: h.url));
       }
       if (match != null) matches.add(match);
     }
+    // The most recent matching viewing wins, even when sorting the cards by
+    // progress. Keep the other sources intact for filters, resume and removal.
+    if (filter != null || search.isNotEmpty) matches.sort(_recent);
+    final seen = <int>{};
+    matches.removeWhere((entry) => entry._displayId != null && !seen.add(entry._displayId!));
     if (byProgress) {
       matches.sort((a, b) {
         final order = (b.fraction ?? -1).compareTo(a.fraction ?? -1);
         return order == 0 ? _recent(a, b) : order;
       });
-    } else if (filter != null || search.isNotEmpty) {
-      matches.sort(_recent);
     }
     return matches;
   }

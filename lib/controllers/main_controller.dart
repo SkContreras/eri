@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
@@ -39,12 +40,12 @@ class MainController extends GetxController {
   @override
   void onReady() {
     super.onReady();
-    BTServerUtils.checkServer();
+    if (!isTvEdition) BTServerUtils.checkServer();
   }
 
   @override
   void onClose() {
-    BTServerUtils.stopMonitoring(this);
+    if (!isTvEdition) BTServerUtils.stopMonitoring(this);
     super.onClose();
   }
 

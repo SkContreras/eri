@@ -10,10 +10,9 @@ abstract final class DiscoverGlassTheme {
   static const pink = Color(0xFFFF82D9);
   static const violet = Color(0xFFB0A0FF);
   static const muted = Color(0xFFD7D2E8);
-  static const panelRadius = 20.0;
   static const posterRadius = 13.0;
   static const posterInset = 2.0;
-  static const pillRadius = 28.0;
+  static const pillRadius = 13.0;
   static const _accents = [cyan, pink, violet];
 
   /// Stable, inexpensive accents until artwork palette extraction in H3.
@@ -25,27 +24,19 @@ abstract final class DiscoverGlassTheme {
     return _accents[hash % _accents.length];
   }
 
-  static const panelGradient = LinearGradient(
-    begin: Alignment.topLeft, end: Alignment.bottomRight,
-    colors: [Color(0x177F7886), Color(0x660D0C16), Color(0x41151220)],
-    stops: [0, .53, 1],
-  );
-  static final panelShadow = BoxDecoration(
-    borderRadius: BorderRadius.circular(panelRadius),
-    boxShadow: const [
-      BoxShadow(color: Color(0x292ABDEB), blurRadius: 18, spreadRadius: -4),
-      BoxShadow(color: Color(0x25EF64CE), blurRadius: 15, spreadRadius: -5),
-    ],
-  );
-
-  static ShapeDecoration pill(bool selected, {ColorScheme? scheme}) => ShapeDecoration(
-    shape: StadiumBorder(side: BorderSide(
-      color: selected ? const Color(0xDCF0E7FF) : const Color(0x44FFFFFF))),
-    gradient: selected
-      ? LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight,
-          colors: [scheme?.primary ?? cyan, scheme?.secondary ?? pink])
-      : const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-          colors: [Color(0x66262432), Color(0x800F0E18)]),
+  // Only tint the backdrop. The shell owns the pattern, and poster images
+  // are painted above this layer at full opacity.
+  static LinearGradient panelGradient(ColorScheme scheme) => LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: scheme.brightness == Brightness.dark
+        ? [
+            scheme.surface.withValues(alpha: .25),
+            scheme.surface.withValues(alpha: .12),
+            scheme.surface.withValues(alpha: .22),
+          ]
+        // Standalone light scaffolds need a dark base for white labels.
+        : const [Color(0xFF15121F), Color(0xFF100F1A), Color(0xFF181329)],
   );
 
   static BoxDecoration pillHalo(bool selected, {bool shadows = true, ColorScheme? scheme}) => BoxDecoration(
@@ -57,15 +48,15 @@ abstract final class DiscoverGlassTheme {
   );
 
   static final searchSurface = BoxDecoration(
-    borderRadius: BorderRadius.circular(pillRadius),
+    borderRadius: BorderRadius.circular(10),
     gradient: const LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight,
       colors: [Color(0x562E2939), Color(0x730E0D17), Color(0x4D272330)]),
   );
 
   static OutlineInputBorder searchBorder({bool focused = false, Color focusColor = cyan}) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(pillRadius),
+    borderRadius: BorderRadius.circular(10),
     borderSide: BorderSide(
-      color: focused ? focusColor : const Color(0xAA8C91BF),
+      color: focused ? focusColor : const Color(0x578C91BF),
       width: focused ? 1.5 : 1,
     ),
   );
@@ -211,30 +202,17 @@ class DiscoverGlassPanel extends StatelessWidget {
   final ValueListenable<DiscoverLight>? ambient;
 
   Widget _paint(DiscoverLight light, Widget content, DiscoverEffects effects, bool active,
-      BoxDecoration glass) => CustomPaint(
-    foregroundPainter: DiscoverGlassRim(
-      radius: DiscoverGlassTheme.panelRadius, accent: light.accent,
-      alternate: light.alternate, panel: true,
-      highlights: !effects.dynamicLighting || !active ? 0 : effects.fullLighting ? 2 : 1),
-    // Clip just the glass. A viewport-sized rounded clip around every
-    // glyph, shadow and poster forces the rasterizer to mask the whole grid.
-    child: Stack(fit: StackFit.expand, children: [
-      Positioned.fill(child: IgnorePointer(child: RepaintBoundary(
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(DiscoverGlassTheme.panelRadius),
-          child: DecoratedBox(
-            decoration: glass,
-            child: effects.dynamicLighting && active
-                ? CustomPaint(painter: DiscoverAmbientPainter(light, full: effects.fullLighting))
-                : const SizedBox.expand(),
-          ),
-        ),
-      ))),
-      // The scroll view clips vertically. Its 12+ px horizontal insets
-      // keep cards inside the 20 px corners at either scroll limit.
-      Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: content),
-    ]),
-  );
+      BoxDecoration glass) => Stack(fit: StackFit.expand, children: [
+    Positioned.fill(child: IgnorePointer(child: RepaintBoundary(
+      child: DecoratedBox(
+        decoration: glass,
+        child: effects.dynamicLighting && active
+          ? CustomPaint(painter: DiscoverAmbientPainter(light, full: effects.fullLighting))
+          : const SizedBox.expand(),
+      ),
+    ))),
+    content,
+  ]);
 
   @override
   Widget build(BuildContext context) {
@@ -246,22 +224,13 @@ class DiscoverGlassPanel extends StatelessWidget {
     final animate = active && (scope?.animations ?? true) &&
         !MediaQuery.disableAnimationsOf(context) && TickerMode.valuesOf(context).enabled;
     final scheme = Theme.of(context).colorScheme;
-    // White labels need a dark base when the mobile scaffold is light.
-    final glass = scheme.brightness == Brightness.light
-        ? const BoxDecoration(color: Color(0xff151525))
-        : const BoxDecoration(gradient: DiscoverGlassTheme.panelGradient);
+    final glass = BoxDecoration(gradient: DiscoverGlassTheme.panelGradient(scheme));
     final home = scheme.brightness == Brightness.dark
         ? (accent: scheme.primary, alternate: scheme.secondary)
         : DiscoverArtworkColors.fallback;
     DiscoverLight visibleLight(DiscoverLight light) =>
         effects.dynamicLighting && light != DiscoverArtworkColors.fallback ? light : home;
-    final decoration = effects.shadows && active
-      ? effects.fullLighting ? DiscoverGlassTheme.panelShadow
-        : BoxDecoration(borderRadius: BorderRadius.circular(DiscoverGlassTheme.panelRadius),
-            boxShadow: const [BoxShadow(color: Color(0x252ABDEB), blurRadius: 10, spreadRadius: -3)])
-      : const BoxDecoration();
-    return DecoratedBox(
-      decoration: decoration,
+    return SizedBox.expand(
       child: controller == null ? _paint(home, content, effects, active, glass) :
           ValueListenableBuilder<DiscoverLight>(
             valueListenable: controller, child: content,

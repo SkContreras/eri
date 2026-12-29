@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:async';
 
 import 'package:jiruhub/data/services/anime_title_evidence.dart';
@@ -289,10 +290,10 @@ class EpisodeSources {
               !tried.contains(e.package) && (!manual || e.package == package),
         )
         .take(manual ? 1 : (4 - tried.length).clamp(0, 3));
-    SourcePlayback? web = manual ? null : prior?.web;
+    SourcePlayback? web = isTvEdition || manual ? null : prior?.web;
     if (web != null && !valid(web)) web = null;
     final currentRuntime = ExtensionUtils.runtimes[source.package];
-    if (!manual &&
+    if (!isTvEdition && !manual &&
         web == null &&
         currentRuntime != null &&
         episodePage(page) != null) {

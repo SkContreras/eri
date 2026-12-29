@@ -59,7 +59,7 @@ class _HistoryTileState extends State<HistoryTile> {
       useSafeArea: true,
       builder: (sheet) => SafeArea(child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: Text(entry.history.title, maxLines: 2,
+          ListTile(title: Text(entry.title, maxLines: 2,
               overflow: TextOverflow.ellipsis), subtitle: Text(entry.episodeLabel(es))),
           for (final action in _actions)
             ListTile(leading: Icon(_icon(action)), title: Text(_label(action, es)),
@@ -101,7 +101,7 @@ class _HistoryTileState extends State<HistoryTile> {
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Expanded(child: RepaintBoundary(
                   child: HomeMediaPoster(
-                    title: h.title, cover: h.cover,
+                    title: entry.title, cover: entry.cover,
                     sourcePackage: h.package, sourceUrl: h.url,
                     storedArtwork: true, onTap: widget.onResume,
                     thumbnailFallback: DecoratedBox(
@@ -114,7 +114,7 @@ class _HistoryTileState extends State<HistoryTile> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(13, 9, 13, 12),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(h.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    Text(entry.title, maxLines: 2, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.white, fontSize: 16,
                           height: 1.2, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),

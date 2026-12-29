@@ -137,9 +137,8 @@ class SettingsController extends GetxController {
           late final String result;
           try {
             result = await command.run(() => extension.runExtension(() async {
-              final runtime = extension.runtime;
-              final jsResult = await runtime.handlePromise(
-                await runtime.evaluateAsync('stringify(()=>{return $method})'),
+              final jsResult = await extension.evaluateScript(
+                'stringify(()=>{return $method})',
                 timeout: deadline,
               );
               return ExtensionDiagnostics.preview(

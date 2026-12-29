@@ -19,6 +19,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/featured_media_controller.dart';
 import 'package:jiruhub/controllers/main_controller.dart';
+import 'package:jiruhub/controllers/music_controller.dart';
+import 'package:jiruhub/views/widgets/music/music_workspace.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:jiruhub/data/services/detail_trailer.dart';
@@ -105,7 +107,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   late final _visibilityObserver = PreviewVisibilityObserver(_checkGeometry);
   Size? _visibilityLayoutSize;
   bool _geometryFits = false;
-  bool _layoutFits = false;
+  Rect? _playerBounds;
+  bool _autoplayInView = false;
   ScrollPosition? _homeScroll;
   bool _scrollPaused = false;
 
@@ -121,22 +124,49 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void _scheduleScrollCheck() => _visibilityObserver.request();
 
   void _checkGeometry() {
-    if (!mounted) return;
-    final position = _homeScroll;
-    // Preserve the existing hysteresis and preview/carousel pause behavior.
-    final distance = position != null && position.hasContentDimensions
-      ? position.pixels-position.minScrollExtent : 0.0;
-    final paused = distance > (_scrollPaused ? 4 : 12);
+    if (!mounted || !_visible || !_windowVisible) return;
+    final hero = _heroBounds.currentContext;
+    final bounds = _playerBounds;
+    final fits = bounds != null;
+    final nativeBox = _youtubeBounds.currentContext;
+    final visible = PreviewVisibility.visibleFraction(hero) > 0;
+    // The player is centered on wide screens, but at the top in stacked
+    // layouts. Use its real clip, not the distance from the start of Home.
+    final fraction = !visible || !fits ? 0.0
+        : nativeBox != null
+            ? PreviewVisibility.visibleFraction(nativeBox, youtube: true)
+            : PreviewVisibility.visibleFraction(hero, area: bounds, youtube: true);
+    final paused = !visible || (fits && fraction == 0);
     final changed = paused != _scrollPaused;
+    final autoplay = fraction > .5;
+    final geometryChanged = fits != _geometryFits || autoplay != _autoplayInView;
+    _geometryFits = fits;
+    _autoplayInView = autoplay;
+    final native = nativeBox != null && fraction > 0 &&
+        (autoplay || _manualPreview || _mediaController.hasStarted);
+    final visibilityChanged = visible != _heroVisible;
+    if (visibilityChanged || native != _nativeVisible) {
+      PreviewDiagnostics.trace(PreviewTraceStage.visibility, visible: visible,
+        nativeVisible: native, active: _visible, focused: _windowVisible);
+    }
+    if (visibilityChanged || changed) {
+      setState(() {
+        _heroVisible = visible;
+        _scrollPaused = paused;
+        if (!visible) _invalidateTrailer();
+      });
+    }
+    // Pause before hiding. On return, restore native visibility before play.
+    if (changed && paused) _mediaController.setScrollPaused(true);
+    if (native != _nativeVisible) {
+      _nativeVisible = native;
+      _mediaController.setSurfaceVisible(native);
+    }
     if (changed) {
-      setState(() => _scrollPaused = paused);
-      _mediaController.setScrollPaused(paused);
+      if (!paused) _mediaController.setScrollPaused(false);
       widget.onScrollPauseChanged?.call(paused);
     }
-    final geometryChanged = _geometryFits != _layoutFits;
-    _geometryFits = _layoutFits;
-    _checkVisibility();
-    if (geometryChanged || changed && !paused) _syncPreview();
+    if (geometryChanged || changed || visibilityChanged) _syncPreview();
     _syncVisibilityWatchdog();
   }
 
@@ -149,31 +179,6 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   bool _blockedUntilSelection = false;
   bool get _canEmbed => embeddedYouTubeAvailable && widget.youtubeAllowed;
   Duration get _previewLimit => HomeMediaPreferences.effectiveLimit(widget.profile, widget.previewSeconds);
-
-  void _checkVisibility() {
-    if (!mounted) return;
-    final visible = _visible && _windowVisible && PreviewVisibility.check(_heroBounds.currentContext);
-    final native = visible && _geometryFits && _youtubeSurface &&
-        PreviewVisibility.check(_youtubeBounds.currentContext, youtube: true);
-    if (native != _nativeVisible || visible != _heroVisible) {
-      PreviewDiagnostics.trace(PreviewTraceStage.visibility, visible: visible,
-        nativeVisible: native, active: _visible, focused: _windowVisible);
-    }
-    if (native != _nativeVisible) {
-      _nativeVisible = native;
-      _mediaController.setSurfaceVisible(native);
-    }
-    if (visible != _heroVisible) {
-      setState(() => _heroVisible = visible);
-      if (!visible) { _manualPreview = false; _invalidateTrailer(); }
-      _syncPreview();
-    }
-    if (visible && _geometryFits && _youtubeSurface && _youtubeBounds.currentContext != null && !native) {
-      _manualPreview = false;
-      if (!_scrollPaused) _blockedUntilSelection = true;
-      _mediaController.suspend();
-    }
-  }
 
   void _windowUnavailable() {
     ++_windowEpoch;
@@ -365,6 +370,23 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     finally { if (mounted && generation == _trailerGeneration) setState(() => _openingTrailer = false); }
   }
 
+  MusicController? _music;
+  MusicPlaybackState? _musicState;
+
+  MusicPlaybackState? get _activeMusic =>
+      _music?.usesPlayback == true ? _music?.state : null;
+
+  void _musicChanged() {
+    final next = _activeMusic;
+    if (!mounted || next == _musicState) return;
+    final changedOwner = (next == null) != (_musicState == null);
+    setState(() => _musicState = next);
+    if (!changedOwner) return;
+    if (next != null) _manualPreview = false;
+    _previewKey = null;
+    _syncPreview();
+  }
+
   void _mediaChanged() {
     if (!mounted) return;
     setState(() {});
@@ -403,6 +425,13 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   void didChangeDependencies() {
     super.didChangeDependencies();
     _observeHomeScroll();
+    final music = MusicWorkspace.playerOf(context);
+    if (!identical(music, _music)) {
+      _music?.removeListener(_musicChanged);
+      _music = music;
+      _musicState = _activeMusic;
+      _music?.addListener(_musicChanged);
+    }
     _systemReduceMotion = MediaQuery.of(context).disableAnimations;
     final wasVisible = _visible;
     _routeVisible = (ModalRoute.isCurrentOf(context) ?? true) && TickerMode.of(context);
@@ -427,22 +456,27 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   @override
   void didUpdateWidget(covariant FeaturedHero oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.item.identity != widget.item.identity || oldWidget.autoplay != widget.autoplay ||
+    final selectionChanged = oldWidget.item.identity != widget.item.identity ||
+        oldWidget.item.adult != widget.item.adult ||
+        oldWidget.item.youtubeId != widget.item.youtubeId ||
+        oldWidget.item.malId != widget.item.malId ||
+        oldWidget.item.trailerAniListId != widget.item.trailerAniListId ||
+        oldWidget.item.trailerSeasonNumber != widget.item.trailerSeasonNumber ||
+        oldWidget.item.trailerHasPrequel != widget.item.trailerHasPrequel ||
+        oldWidget.item.artworkYear != widget.item.artworkYear ||
+        oldWidget.item.artworkFormat != widget.item.artworkFormat;
+    final previewChanged = selectionChanged || oldWidget.autoplay != widget.autoplay ||
         oldWidget.profile != widget.profile || oldWidget.youtubeAllowed != widget.youtubeAllowed ||
         oldWidget.previewSeconds != widget.previewSeconds || oldWidget.fullPreview != widget.fullPreview ||
-        oldWidget.active != widget.active) {
-      // A changed selection or profile must not retain an obsolete paused
-      // session while the user browses farther down the Home page.
-      if (_scrollPaused) { _mediaController.suspend(); _previewKey = null; }
+        oldWidget.active != widget.active;
+    if (previewChanged) {
+      // Never resume an old title or stale permission after scrolling back.
+      if (_scrollPaused) _mediaController.suspend();
+      _previewKey = null;
       _manualPreview = false;
       _blockedUntilSelection = false;
       _invalidateTrailer();
     }
-    if (oldWidget.item.identity != widget.item.identity ||
-        oldWidget.item.youtubeId != widget.item.youtubeId ||
-        oldWidget.item.malId != widget.item.malId ||
-        oldWidget.item.trailerSeasonNumber != widget.item.trailerSeasonNumber ||
-        oldWidget.active != widget.active) _invalidateTrailer();
     if (oldWidget.item.identity != widget.item.identity && !_reduceMotion) {
       _entrance.forward(from: 0);
     }
@@ -460,18 +494,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       if (_reduceMotion) { _entrance.stop(); _entrance.value = 1; }
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && _visible) _updatePalette(); });
     }
-    if (oldWidget.autoplay != widget.autoplay || oldWidget.profile != widget.profile || oldWidget.active != widget.active ||
-        oldWidget.youtubeAllowed != widget.youtubeAllowed ||
-        oldWidget.previewSeconds != widget.previewSeconds || oldWidget.item.youtubeId != widget.item.youtubeId ||
-        oldWidget.item.malId != widget.item.malId ||
-        oldWidget.item.trailerAniListId != widget.item.trailerAniListId ||
-        oldWidget.item.trailerSeasonNumber != widget.item.trailerSeasonNumber ||
-        oldWidget.item.trailerHasPrequel != widget.item.trailerHasPrequel ||
-        oldWidget.item.artworkYear != widget.item.artworkYear ||
-        oldWidget.item.artworkFormat != widget.item.artworkFormat ||
-        oldWidget.item.identity != widget.item.identity) {
-      _syncPreview();
-    }
+    if (previewChanged) _syncPreview();
     _resolveArtwork();
     _visibilityObserver.request();
     _syncVisibilityWatchdog();
@@ -504,15 +527,24 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   }
 
   void _syncPreview() {
-    if (VanguardGuard.shared.protected) {
-      // Cancel pending provider lookups and retire retained surfaces too.
+    if (VanguardGuard.shared.protected || _musicState != null) {
+      // Autoplay must not interrupt a song or race it for the playback lease.
       _mediaController.suspend();
       return;
     }
-    // Keep a paused, safe native session in place. Visibility/lifecycle
-    // loss still releases it and prevents background audio.
-    if (_scrollPaused && _geometryFits && _previewVisible && !PlaybackIsolation.shared.episodeReserved &&
-        widget.profile.autoplay && widget.youtubeAllowed && (widget.autoplay || _manualPreview)) return;
+    // Scroll is reversible. A route change, a new episode, revoked permission
+    // or an undersized window must still release the native session.
+    if (_visible && _windowVisible && _geometryFits &&
+        !PlaybackIsolation.shared.episodeReserved && widget.profile.autoplay &&
+        widget.youtubeAllowed && (widget.autoplay || _manualPreview)) {
+      if (_scrollPaused) return;
+      // Keep the initial autoplay threshold. Once started, a partially
+      // visible player stays usable, including after a user-initiated pause.
+      if (!_autoplayInView && !_manualPreview && !_mediaController.hasStarted) {
+        if (_mediaController.state.holdsCarousel) _mediaController.suspend();
+        return;
+      }
+    }
     final enabled = !PlaybackIsolation.shared.episodeReserved && widget.profile.autoplay &&
         (_manualPreview || (widget.autoplay && !_systemReduceMotion && !_blockedUntilSelection)) &&
         _previewVisible && _geometryFits && !_scrollPaused;
@@ -533,14 +565,15 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
 
   String? _previewUnavailable(Featured item) {
     if (VanguardGuard.shared.protected) {
-      return 'Avances integrados pausados por compatibilidad con Vanguard.';
+      return VanguardGuard.shared.state == VanguardState.unknown
+          ? 'Avances en pausa. No se pudo consultar el estado de Vanguard.'
+          : 'Avances en pausa. Se detectó el servicio o el controlador de Vanguard.';
     }
     if (!widget.profile.autoplay) return 'El perfil de rendimiento desactiva los avances.';
     if (PlaybackIsolation.shared.episodeReserved) return 'Hay otra reproducción activa.';
     if (!_visible) return 'El avance no está en la pantalla activa.';
     if (!_windowVisible) return 'Activa la ventana de Sameeri para reproducir.';
-    if (_scrollPaused) return 'Vuelve al inicio de la página para reproducir el avance.';
-    if (!_heroVisible) return 'Muestra más de la mitad del área destacada.';
+    if (_scrollPaused || !_heroVisible) return 'El reproductor está fuera de la vista.';
     if (!_geometryFits) return 'Amplía la ventana para reproducir el avance.';
     if (!_allowsTrailerLookup(item)) return _previewPermissionRequired;
     if (!_hasYouTube(item)) return 'No hay una fuente de avance disponible.';
@@ -563,8 +596,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       PreviewFailureReason.autoplayBlocked => 'YouTube bloqueó el inicio de la reproducción.',
       PreviewFailureReason.rateLimited => 'El proveedor limitó temporalmente las consultas.',
       PreviewFailureReason.circuitOpen => 'Reproducción suspendida temporalmente por fallos repetidos.',
+      PreviewFailureReason.playerBusy => 'El reproductor está ocupado. Inténtalo de nuevo en un momento.',
       PreviewFailureReason.unsupported => 'La fuente no es compatible con el reproductor integrado.',
-      PreviewFailureReason.invalidReference || PreviewFailureReason.unavailableReference || PreviewFailureReason.unavailable => 'No se encontró un avance disponible.',
+      PreviewFailureReason.invalidReference => 'El enlace del avance no es válido.',
+      PreviewFailureReason.unavailableReference => 'YouTube ya no tiene disponible este avance.',
+      PreviewFailureReason.unavailable => 'No se encontró un avance disponible.',
       _ => 'No se pudo reproducir el avance.',
     };
   }
@@ -577,6 +613,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     _manualPreview = true;
     _blockedUntilSelection = false;
     _previewKey = null;
+    if (_musicState != null) {
+      // _musicChanged synchronizes this same selection after queuing release.
+      _music!.pauseForPreview();
+      return;
+    }
     _syncPreview();
   }
 
@@ -614,9 +655,14 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     WidgetsBinding.instance.removeObserver(this);
     PlaybackIsolation.shared.removeListener(_episodeReservationChanged);
     VanguardGuard.shared.removeListener(_compatibilityChanged);
+    _music?.removeListener(_musicChanged);
     _mediaController.removeListener(_mediaChanged);
-    if (widget.mediaController == null) _mediaController.dispose();
-    else _mediaController.suspend();
+    if (widget.mediaController == null) {
+      _mediaController.dispose();
+    } else {
+      _mediaController.suspend();
+      _mediaController.setScrollPaused(false);
+    }
     _entrance.dispose();
     super.dispose();
   }
@@ -625,7 +671,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   Widget build(BuildContext context) {
     final it = widget.item;
     return KeyedSubtree(key: _heroBounds, child: Obx(() {
-      final c = _pc.palette.value;
+      final c = _pc.current;
       return LayoutBuilder(builder: (context, constraints) {
         final compact = constraints.maxWidth < 650;
         final scale = (MediaQuery.textScalerOf(context).scale(16) / 16).clamp(1.0, 3.0).toDouble();
@@ -641,11 +687,13 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         final geometry = YouTubePreviewGeometry.calculate(
           constraints.maxWidth, math.min(heroHeight, viewportHeight),
         );
-        if (_layoutFits != geometry.fits) {
-          _layoutFits = geometry.fits;
+        final bounds = geometry.fits ? geometry.playerBounds(layoutSize) : null;
+        if (_playerBounds != bounds) {
+          _playerBounds = bounds;
           _visibilityObserver.request();
         }
-        final youtube = _previewVisible && _youtubeSurface && geometry.fits
+        // Keep the native widget mounted and clipped by the scroll viewport.
+        final youtube = _visible && _windowVisible && _youtubeSurface && geometry.fits
             ? _mediaController.surface : null;
         final backdrop = AnimatedContainer(
           duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
@@ -716,13 +764,15 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
     final image = current == null ? const SizedBox.expand() : HeroArtwork(
       key: ValueKey(identity), gapless: true,
       provider: _provider(current.source),
-      onDecoded: !_visible || VanguardGuard.shared.protected ||
-          widget.profile == HomePerformanceProfile.economy ? null : (frame) {
+      onDecoded: !_visible ? null : (frame) {
         if (!mounted || !_visible || identity != widget.item.identity ||
             imageIndex != _imageIndex || imageIndex >= _images.length ||
             _images[imageIndex].source != current.source) return;
         _updatePalette();
-        unawaited(_pc.sampleFeatured(identity, _imageKey(current.source), frame));
+        final cacheOnly = VanguardGuard.shared.protected ||
+            widget.profile == HomePerformanceProfile.economy;
+        unawaited(_pc.sampleFeatured(identity, _imageKey(current.source),
+            cacheOnly ? null : frame, aspect: _visibilityLayoutSize?.aspectRatio ?? 2));
       },
       alignment: current.poster ? Alignment.center : Alignment.centerRight,
       onFailure: () {
@@ -775,7 +825,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
                 child: TextButton.icon(
                   onPressed: _previewUnavailable(it) == null ? _manualPlay : null,
                   icon: const Icon(Icons.play_circle_outline),
-                  label: const Text('Reproducir avance'),
+                  label: Text(_musicState == MusicPlaybackState.playing ||
+                      _musicState == MusicPlaybackState.loading
+                      ? 'Pausar música y ver avance' : 'Reproducir avance'),
                 ),
               ),
             if (widget.showPreviewActions && _hasYouTube(it))
@@ -791,7 +843,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   );
 
   Widget _previewStatus(Featured item) {
-    final message = _previewFailure ?? _previewUnavailable(item);
+    final message = _previewFailure ?? _previewUnavailable(item) ??
+        (_musicState != null ? 'Puedes retomar la canción desde donde la dejaste.' : null);
     if (message == null) return const SizedBox.shrink();
     final description = Text(message,
       style: const TextStyle(color: Colors.white70, fontSize: 12));

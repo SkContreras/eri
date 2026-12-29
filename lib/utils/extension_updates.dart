@@ -10,6 +10,12 @@ import 'package:jiruhub/utils/url_source.dart' show buildUrlSourceScript;
 /// Use the new bundled reader in memory, without writing to the profile.
 /// Only known, unedited releases are eligible. A version string is insufficient.
 const _previous = <String, Set<String>>{
+  'animed23.com': {
+    '592d77c23d4674dac3f6beb419b0b6399b59e5780da9a68c15953579fe0a6a52', // v0.1.2
+  },
+  'kotomare.com': {
+    'c71e13294f844c58e6679658f1fc8499b771cd62e2a8eaaff4962fc04a27dc22', // v1.0.1
+  },
   'animeav1.com': {
     'ff36e4e365208049cbc382474669e1ff27a63aba561dfc1a8bb952f10b3d3b95', // v0.1.2
     '2ef4a719c1bf78da47bc87fdba7f5ff93575701d2d26f56883f26403fd133ccf', // v0.1.0

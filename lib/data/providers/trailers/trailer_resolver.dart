@@ -8,7 +8,7 @@ import 'package:jiruhub/services/media/trailer_cache.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/services/media/preview_diagnostics.dart';
 import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
-import 'package:jiruhub/services/media/serial_task_queue.dart';
+import 'package:jiruhub/utils/serial_task_queue.dart';
 import 'jikan_trailer_provider.dart';
 import 'trailer_provider.dart';
 import 'tmdb_trailer_provider.dart';

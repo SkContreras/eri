@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:isolate';
 
+import 'package:jiruhub/utils/serial_task_queue.dart';
 import 'package:crypto/crypto.dart';
 import 'package:hive/hive.dart';
 
@@ -56,13 +57,7 @@ class DiscoveryResponseCache {
   final _pendingDeletes = <String>{};
   int _bytes = 0;
   int? _expiry, _latest;
-  Future<void> _tail = Future<void>.value();
-
-  Future<T> _serial<T>(Future<T> Function() action) {
-    final future = _tail.then((_) => action());
-    _tail = future.then<void>((_) {}, onError: (Object _, StackTrace __) {});
-    return future;
-  }
+  final _operations = SerialTaskQueue();
 
   static String _id(String key) =>
       '${key.startsWith('sameeri.discovery.v3.rec.') ? 'r' : 'm'}|${sha256.convert(utf8.encode(key))}';
@@ -90,7 +85,7 @@ class DiscoveryResponseCache {
       Isolate.run(() => jsonDecode(raw));
 
   Future<Map<dynamic, dynamic>?> read(String key, DateTime now) =>
-      _serial(() async {
+      _operations.run(() async {
         final id = _id(key), entry = _entries[id];
         if (entry == null) return null;
         final time = now.millisecondsSinceEpoch;
@@ -123,7 +118,7 @@ class DiscoveryResponseCache {
     Map<dynamic, dynamic> saved,
     Duration retention, {
     bool Function()? allowed,
-  }) => _serial(() async {
+  }) => _operations.run(() async {
     if (allowed?.call() == false) return false;
     final at = saved['at'];
     if (at is! int || retention.inMilliseconds <= 0) return false;
@@ -173,12 +168,12 @@ class DiscoveryResponseCache {
     _pendingDeletes.clear();
   }
 
-  Future<void> prune() => _serial(() async {
+  Future<void> prune() => _operations.run(() async {
     _trim(DateTime.now().millisecondsSinceEpoch);
     await _flush();
   });
 
-  Future<void> clearScope(bool recommendation) => _serial(() async {
+  Future<void> clearScope(bool recommendation) => _operations.run(() async {
     final prefix = recommendation ? 'r|' : 'm|';
     for (final id
         in _entries.keys.where((id) => id.startsWith(prefix)).toList()) {

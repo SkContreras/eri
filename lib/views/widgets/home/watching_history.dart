@@ -12,14 +12,21 @@ import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
+import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/pages/search/discover_motion.dart';
 import 'history_tile.dart';
+import 'history_rows.dart';
 import 'home_collapsed_rows.dart';
 import 'home_media_poster.dart';
 
 Future<void> resumeHistory(BuildContext context, History history) async {
+  // The setting can change while the history route closes or a cached season
+  // is being read. Do not open a replacement or expose the old title.
+  bool hidden() => ExtensionUtils.savedSourceIsAdult(history.package) == true &&
+      !SearchSourceAccess.adultAllowed();
+  if (hidden()) return;
   final origin = (package: history.package, url: history.url);
   CatalogSourceKey destination() => history.type != ExtensionType.bangumi
       ? origin
@@ -39,7 +46,7 @@ Future<void> resumeHistory(BuildContext context, History history) async {
     } catch (_) {
       // An unavailable cache leaves the exact season open for manual selection.
     }
-    if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    if (!context.mounted || ModalRoute.of(context)?.isCurrent == false || hidden()) return;
     target = destination();
   }
   if (!SearchSourceAccess.canOpen(target.package, requireAvailable: true)) {
@@ -126,7 +133,7 @@ class WatchingHistory extends StatefulWidget {
 }
 
 class _WatchingHistoryState extends State<WatchingHistory>
-    with HomeCatalogRowsState<WatchingHistory> {
+    with HomeCatalogRowsState<WatchingHistory>, HistoryRowsState<WatchingHistory> {
   final _query = TextEditingController();
   final _searchFocus = FocusNode();
   final _scroll = ScrollController();
@@ -140,7 +147,7 @@ class _WatchingHistoryState extends State<WatchingHistory>
 
   @override
   void refreshRows({bool force = false}) {
-    _all = HistoryEntry.group(widget.histories);
+    _all = groupHistory(widget.histories);
     _apply();
   }
 
@@ -200,7 +207,7 @@ class _WatchingHistoryState extends State<WatchingHistory>
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: Text(entry.history.title),
+          title: Text(entry.title),
           content: Text(es
               ? 'Se eliminarán el historial y el progreso de este título '
                 'en $count ${count == 1 ? "entrada" : "entradas"} de origen. Esta acción no se puede deshacer.'

@@ -240,34 +240,15 @@ class HomeRecommendationSources {
     }
   }
 
-  // Future.timeout alone only stops waiting. Give each request its own scope
-  // so a slow alias is cancelled without cancelling the remaining aliases.
-  static Future<T> _request<T>(Future<T> Function() work,
-      bool Function() active) async {
-    final operation = DiscoverCancellation(isCurrent: active);
-    final result = Completer<T>();
-    final stop = operation.onCancel((reason) {
-      if (!result.isCompleted) result.completeError(reason);
-    });
-    final detach = DiscoverCancellation.current?.onCancel(operation.cancel);
-    final timer = Timer(_requestTimeout, () => operation.cancel(
-      TimeoutException('Home source request timed out', _requestTimeout)));
-    try {
-      if (!operation.cancelled) {
-        unawaited(Future<T>.sync(() => operation.run(work)).then((value) {
-          if (!result.isCompleted) result.complete(value);
-        }, onError: (Object error, StackTrace stack) {
-          if (!result.isCompleted) result.completeError(error, stack);
-        }));
-      }
-      return await result.future;
-    } finally {
-      timer.cancel();
-      detach?.call();
-      stop();
-      operation.cancel('Home source request completed');
-    }
-  }
+  static Future<T> _request<T>(
+    Future<T> Function() work,
+    bool Function() active,
+  ) => DiscoverCancellation.runWithTimeout(
+    work,
+    timeout: _requestTimeout,
+    isCurrent: active,
+    label: 'Home source request',
+  );
 
   static Future<String?> _search(ExtensionService runtime, Map<String, String> aliases,
       bool Function() active, {Future<bool> Function(String)? accept,
@@ -382,7 +363,9 @@ class HomeRecommendationSources {
                 await _request<ExtensionDetail>(() => runtime.detail(url), active);
             if (!active() || !titleMatches(detail.title) || !_hasEpisodes(detail)) return false;
             final coverId = DiscoverIdentityIndex.artworkAniListId(detail.cover);
-            if (id != null && coverId != null && coverId != id) return false;
+            final detailId = HomeAnimeIdentity.positiveId(detail.anilistId);
+            if (id != null && (coverId != null && coverId != id ||
+                detailId != null && detailId != id)) return false;
             final source = (package: package, url: url);
             if (rememberIdentity && id != null &&
                 !await HomeAnimeIdentityStore.compatible(source, id)) return false;

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ChevronDown } from 'lucide-react';
+import BackgroundVideo from '../components/BackgroundVideo';
 import Navbar from '../components/Navbar';
 
 const faqs = [
@@ -71,15 +72,7 @@ export default function Faq() {
   return (
     <div className="w-full min-h-screen flex items-center justify-center p-3 md:p-5 bg-[#f0f0f0]">
       <section className="relative w-full max-w-[1536px] min-h-[calc(100vh-1.5rem)] rounded-[1.5rem] md:rounded-[3rem] overflow-hidden shadow-none flex flex-col items-center bg-white/10">
-        <video
-          autoPlay
-          muted
-          loop
-          playsInline
-          className="absolute inset-0 w-full h-full object-cover object-[65%] lg:object-center z-0 blur-xl opacity-40"
-        >
-          <source src="/JiruHub/assets/media/jiruhub.mp4" type="video/mp4" />
-        </video>
+        <BackgroundVideo />
         <div className="relative z-10 w-full h-full flex flex-col items-center">
           <Navbar light />
           <div className="flex-1 w-full max-w-2xl px-6 pb-12">

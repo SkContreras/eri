@@ -63,9 +63,11 @@ class DetailWork {
 
   static String text(Object? value) => value is String ? value.trim() : '';
 
+  static final _imagePath = RegExp(r'^/[A-Za-z0-9_.-]+$');
+  static bool isImagePath(String path) => _imagePath.hasMatch(path);
+
   static String? image(Object? value, {String size = 'w780'}) {
-    if (value is! String || !RegExp(r'^/[A-Za-z0-9_.-]+$').hasMatch(value))
-      return null;
+    if (value is! String || !isImagePath(value)) return null;
     return 'https://image.tmdb.org/t/p/$size$value';
   }
 }

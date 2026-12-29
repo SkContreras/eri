@@ -4,8 +4,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/controllers/music_controller.dart';
+import 'package:jiruhub/views/widgets/music/music_position_builder.dart';
 import 'package:jiruhub/data/providers/anime_themes_provider.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
+import 'package:jiruhub/views/widgets/detail/music_artwork_thumbnail.dart';
+import 'music_glass.dart';
 import 'music_share.dart';
 
 /// Lives above the tab navigator. A route or a memory-pressure eviction can
@@ -65,6 +69,7 @@ class _MusicWorkspaceState extends State<MusicWorkspace> {
       JiruHubStorage.settings.listenable(
         keys: [
           SettingKey.musicFloating,
+          SettingKey.homePerformanceProfile,
           SettingKey.enableNSFW,
           SettingKey.animeThemesEnabled,
         ],
@@ -93,7 +98,7 @@ class _MusicWorkspaceState extends State<MusicWorkspace> {
       _player.setQueue(_player.queue.where((t) => !t.nsfw).toList());
     }
     final next = _readMode();
-    if (_mode != next) setState(() => _mode = next);
+    setState(() => _mode = next);
     _sync();
   }
 
@@ -171,14 +176,19 @@ class _MusicWorkspaceState extends State<MusicWorkspace> {
                     if (bounds.maxWidth < 180 || bounds.maxHeight < 96) {
                       return const SizedBox.shrink();
                     }
-                    final inset = bounds.maxWidth < 420 ? 6.0 : 18.0;
+                    final inset = math.min(
+                      bounds.maxWidth < 420 ? 6.0 : 18.0,
+                      math.max(0.0, (bounds.maxHeight - 100) / 2),
+                    );
                     final width = math.min(342.0, bounds.maxWidth - inset * 2);
                     final allowVideo =
                         _mode == 'video' &&
                         _player.source == MusicSource.video &&
                         _player.surface != null &&
                         bounds.maxHeight > 160 + width * 9 / 16;
-                    final height = allowVideo ? width * 9 / 16 + 100.0 : 100.0;
+                    final height =
+                        (allowVideo ? width * 9 / 16 : 0.0) +
+                        math.min(bounds.maxHeight, 100.0);
                     final range = Offset(
                       math.max(0, bounds.maxWidth - width - inset * 2),
                       math.max(0, bounds.maxHeight - height - inset * 2),
@@ -251,43 +261,24 @@ class _MusicMiniPlayer extends StatelessWidget {
         : track.artists.join(', ');
     final scheme = Theme.of(context).colorScheme;
     final title = t('Volver a Música', 'Return to Music');
-    Widget button(
-      String id,
-      String hint,
-      IconData icon,
-      VoidCallback? onTap, {
-      bool primary = false,
-    }) => IconButton(
-      key: ValueKey('music-mini-$id'),
-      tooltip: hint,
-      visualDensity: VisualDensity.compact,
-      style: IconButton.styleFrom(
-        backgroundColor: primary ? scheme.primary : null,
-        foregroundColor: primary ? scheme.onPrimary : Colors.white,
-        disabledForegroundColor: Colors.white38,
-        minimumSize: const Size.square(37),
-        padding: const EdgeInsets.all(6),
-      ),
-      icon: Icon(icon, size: primary ? 24 : 20),
-      onPressed: onTap,
-    );
+    final economy =
+        HomePerformanceProfile.parse(
+          JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
+        ) ==
+        HomePerformanceProfile.economy;
+    final accent = scheme.brightness == Brightness.dark
+        ? scheme.primary
+        : const Color(0xffffa5bb);
 
-    return Material(
+    return Column(
       key: const ValueKey('music-mini'),
-      color: const Color(0xff182131),
-      elevation: 14,
-      shadowColor: Colors.black,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-          color: Color.lerp(Colors.white24, scheme.primary, .48)!,
-        ),
-      ),
-      child: Column(
-        children: [
-          if (video)
-            Expanded(
+      children: [
+        if (video)
+          Expanded(
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(15),
+              ),
               child: GestureDetector(
                 onTap: openLibrary,
                 child: ColoredBox(
@@ -298,124 +289,240 @@ class _MusicMiniPlayer extends StatelessWidget {
                 ),
               ),
             ),
-          SizedBox(
-            height: 49,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 10, right: 4),
-              child: Row(
-                children: [
-                  const MouseRegion(
-                    cursor: SystemMouseCursors.grab,
-                    child: Icon(
-                      Icons.drag_indicator_rounded,
-                      size: 17,
-                      color: Colors.white38,
+          ),
+        SizedBox(
+          height: video ? 100 : null,
+          child: MusicGlass(
+            key: const ValueKey('music-mini-glass'),
+            accent: accent,
+            floating: true,
+            blur: !economy && TickerMode.valuesOf(context).enabled,
+            radius: video ? 9 : 15,
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final tight = box.maxWidth < 260;
+                final size = math.min(36.0, (box.maxWidth - 12) / 6);
+                Widget button(
+                  String id,
+                  String hint,
+                  IconData icon,
+                  VoidCallback? onTap, {
+                  bool primary = false,
+                }) => IconButton(
+                  key: ValueKey('music-mini-$id'),
+                  tooltip: hint,
+                  onPressed: onTap,
+                  style: IconButton.styleFrom(
+                    backgroundColor: primary
+                        ? Colors.white.withValues(alpha: .17)
+                        : null,
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white38,
+                  ),
+                  icon: Icon(
+                    icon,
+                    size: primary
+                        ? 23
+                        : tight
+                        ? 17
+                        : 19,
+                  ),
+                );
+                final muted = player.muted;
+                return IconButtonTheme(
+                  data: IconButtonThemeData(
+                    style: IconButton.styleFrom(
+                      minimumSize: Size.square(size),
+                      fixedSize: Size.square(size),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: Colors.white,
                     ),
                   ),
-                  const SizedBox(width: 5),
-                  Expanded(
-                    child: Tooltip(
-                      message: title,
-                      child: InkWell(
-                        onTap: openLibrary,
-                        key: const ValueKey('music-mini-open'),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              track.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                height: 1.25,
-                              ),
-                            ),
-                            if (artist != null && artist.isNotEmpty)
-                              Text(
-                                artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 11,
-                                  height: 1.3,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        height: 51,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 5, 4, 3),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.grab,
+                                  child: Tooltip(
+                                    message: title,
+                                    child: InkWell(
+                                      key: const ValueKey('music-mini-open'),
+                                      onTap: openLibrary,
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Row(
+                                        children: [
+                                          if (!video) ...[
+                                            SizedBox.square(
+                                              dimension: tight ? 31 : 39,
+                                              child: MusicArtworkThumbnail(
+                                                key: ValueKey(
+                                                  'music-mini-artwork-${track.key}',
+                                                ),
+                                                theme: track,
+                                                accent: accent,
+                                                allowNetwork: player.enabled,
+                                                cachedFramesOnly: true,
+                                              ),
+                                            ),
+                                            SizedBox(width: tight ? 6 : 10),
+                                          ],
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                Text(
+                                                  track.title,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.w600,
+                                                    fontSize: 13,
+                                                    height: 1.24,
+                                                  ),
+                                                ),
+                                                if (artist != null &&
+                                                    artist.isNotEmpty &&
+                                                    MediaQuery.textScalerOf(
+                                                          context,
+                                                        ).scale(12) <
+                                                        18)
+                                                  Text(
+                                                    artist,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      color: Colors.white70,
+                                                      fontSize: 11.5,
+                                                      height: 1.4,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
+                              if (player.source == MusicSource.video)
+                                button(
+                                  'mode',
+                                  audioOnly
+                                      ? t('Mostrar vídeo', 'Show video')
+                                      : t(
+                                          'Ocultar vídeo · Solo audio',
+                                          'Hide video · Audio only',
+                                        ),
+                                  audioOnly
+                                      ? Icons.ondemand_video_rounded
+                                      : Icons.headphones_rounded,
+                                  switchMode,
+                                ),
+                              button(
+                                'close',
+                                t(
+                                  'Cerrar y conservar la cola',
+                                  'Close and keep queue',
+                                ),
+                                Icons.close_rounded,
+                                player.stop,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      MusicPositionBuilder(
+                        player: player,
+                        builder: (position) => LinearProgressIndicator(
+                          minHeight: 2,
+                          color: accent,
+                          backgroundColor: Colors.white12,
+                          value: player.loading
+                              ? null
+                              : total == 0
+                              ? 0
+                              : position / total,
+                        ),
+                      ),
+                      SizedBox(
+                        height: 43,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            MusicShareButton(
+                              key: const ValueKey('music-mini-share'),
+                              track: track,
+                              es: es,
+                            ),
+                            button(
+                              'previous',
+                              t('Anterior', 'Previous'),
+                              Icons.skip_previous_rounded,
+                              player.canPrevious ? player.previous : null,
+                            ),
+                            button(
+                              'play',
+                              playing
+                                  ? t('Pausar', 'Pause')
+                                  : t('Reproducir', 'Play'),
+                              playing
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              player.loading ? null : () => player.toggle(),
+                              primary: true,
+                            ),
+                            button(
+                              'next',
+                              t('Siguiente', 'Next'),
+                              Icons.skip_next_rounded,
+                              player.canNext ? player.next : null,
+                            ),
+                            button(
+                              'repeat',
+                              player.repeat
+                                  ? t('Desactivar repetición', 'Disable repeat')
+                                  : t('Repetir tema', 'Repeat track'),
+                              player.repeat
+                                  ? Icons.repeat_one_rounded
+                                  : Icons.repeat_rounded,
+                              () => player.setRepeat(!player.repeat),
+                            ),
+                            button(
+                              'mute',
+                              muted
+                                  ? t('Activar sonido', 'Unmute')
+                                  : t('Silenciar', 'Mute'),
+                              muted
+                                  ? Icons.volume_off_outlined
+                                  : Icons.volume_up_outlined,
+                              player.toggleMute,
+                            ),
                           ],
                         ),
                       ),
-                    ),
+                    ],
                   ),
-                  MusicShareButton(
-                    key: const ValueKey('music-mini-share'),
-                    track: track,
-                    es: es,
-                  ),
-                  if (player.source == MusicSource.video)
-                    button(
-                      'mode',
-                      audioOnly
-                          ? t('Mostrar vídeo', 'Show video')
-                          : t('Solo audio', 'Audio only'),
-                      audioOnly
-                          ? Icons.ondemand_video_rounded
-                          : Icons.headphones_rounded,
-                      switchMode,
-                    ),
-                  button(
-                    'close',
-                    t('Cerrar y conservar la cola', 'Close and keep queue'),
-                    Icons.close_rounded,
-                    player.stop,
-                  ),
-                ],
-              ),
+                );
+              },
             ),
           ),
-          LinearProgressIndicator(
-            minHeight: 2.5,
-            backgroundColor: Colors.white12,
-            value: player.loading
-                ? null
-                : total == 0
-                ? 0
-                : (player.position.inMilliseconds / total).clamp(0, 1),
-          ),
-          SizedBox(
-            height: 48.5,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                button(
-                  'previous',
-                  t('Anterior', 'Previous'),
-                  Icons.skip_previous_rounded,
-                  player.canPrevious ? player.previous : null,
-                ),
-                const SizedBox(width: 10),
-                button(
-                  'play',
-                  playing ? t('Pausar', 'Pause') : t('Reproducir', 'Play'),
-                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  player.loading ? null : () => player.toggle(),
-                  primary: true,
-                ),
-                const SizedBox(width: 10),
-                button(
-                  'next',
-                  t('Siguiente', 'Next'),
-                  Icons.skip_next_rounded,
-                  player.canNext ? player.next : null,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

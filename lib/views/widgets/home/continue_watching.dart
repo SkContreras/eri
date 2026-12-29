@@ -3,13 +3,14 @@ import 'package:get/get.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/models/history.dart';
-import 'package:jiruhub/data/services/unified_catalog_store.dart';
+import 'package:jiruhub/data/services/history_shelf.dart';
 import 'package:jiruhub/data/services/unified_episode_catalog.dart';
 import 'package:jiruhub/data/services/history_playback.dart';
 import 'package:jiruhub/data/services/home_playback_history.dart';
 import 'package:jiruhub/views/widgets/home/home_section_header.dart';
 import 'home_media_poster.dart';
 import 'home_collapsed_rows.dart';
+import 'history_rows.dart';
 import 'watching_history.dart';
 
 /// VideoController stores integer seconds; also accept legacy clock strings.
@@ -28,7 +29,8 @@ class ContinueWatching extends StatefulWidget {
 }
 
 class _ContinueWatchingState extends State<ContinueWatching>
-    with HomeCatalogRowsState<ContinueWatching> {
+    with HomeCatalogRowsState<ContinueWatching>, HistoryRowsState<ContinueWatching> {
+  List<HistoryEntry> _cards = const [];
   final _rows = HomeCollapsedRows<History>();
   final _scroll = ScrollController();
 
@@ -40,27 +42,23 @@ class _ContinueWatchingState extends State<ContinueWatching>
 
   @override
   void refreshRows({bool force = false}) {
-    _rows.update(
-      widget.histories.where((h) => h.type == ExtensionType.bangumi).toList(),
+    final rows = widget.histories.where((h) => h.type == ExtensionType.bangumi).toList();
+    if (_rows.changed(
+      rows,
       signature: (h) => (h.id, h.package, h.url, h.type, h.title, h.cover,
         h.date, h.episodeGroupId, h.episodeId, h.episodeTitle,
         h.progress, h.totalProgress,
         h is RestoredPlaybackHistory ? h.episodeUrl : null,
         h is RestoredPlaybackHistory ? h.timeline?.scope : null),
-      project: (rows) {
-        final sorted = List<History>.of(rows)
-          ..sort((a, b) => b.date.compareTo(a.date));
-        final sources = <(String, String)>{};
-        return UnifiedCatalogStore.collapse(sorted.where((h) => sources.add((h.package, h.url))),
-          type: (h) => h.type, source: (h) => (package: h.package, url: h.url));
-      },
       force: force,
-    );
+    )) {
+      _cards = HistoryEntry.select(groupHistory(rows));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final items = _rows.items;
+    final items = _cards;
     final onRate = widget.onRate;
     if (items.isEmpty) return const SizedBox.shrink();
     final pc = Get.find<PaletteController>();
@@ -72,19 +70,19 @@ class _ContinueWatchingState extends State<ContinueWatching>
       const SizedBox(height:14),
       HomePosterRail(key:const ValueKey('continue-watching-rail'),
         itemCount:items.length,progress:true,controller:_scroll,navigation:true,
-        itemBuilder:(context,index)=>_ContinueCard(history:items[index],onRate:onRate)),
+        itemBuilder:(context,index)=>_ContinueCard(entry:items[index],onRate:onRate)),
     ]);
   }
 }
 
 class _ContinueCard extends StatelessWidget {
-  const _ContinueCard({required this.history,this.onRate});
-  final History history;
+  const _ContinueCard({required this.entry,this.onRate});
+  final HistoryEntry entry;
   final ValueChanged<History>? onRate;
 
   @override
   Widget build(BuildContext context) {
-    final h=history;
+    final h=entry.history;
     final canonicalNumber = h is RestoredPlaybackHistory && h.timeline != null
         ? EpisodeOrdinal.fromKey(h.timeline!.key.number)?.label : null;
     final episodeLabel = canonicalNumber == null ? h.episodeTitle
@@ -100,7 +98,7 @@ class _ContinueCard extends StatelessWidget {
       : '${(remaining/60).ceil()} min restantes';
     return Stack(fit:StackFit.expand,children:[HomeMediaPoster(key:ValueKey((h.package,h.url)),
       sourcePackage:h.package,sourceUrl:h.url,
-      title:h.title,subtitle:episodeLabel,cover:h.cover,storedArtwork:true,
+      title:entry.title,subtitle:episodeLabel,cover:entry.cover,storedArtwork:true,
       progress:fraction,progressLabel:fraction==null ? label : '${(fraction*100).round()}% · $label',
       onRate:onRate==null ? null : ()=>onRate!(h),
       onTap:()=>resumeHistory(context, h)),

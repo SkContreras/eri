@@ -1,3 +1,5 @@
+import 'package:jiruhub/services/achievements/medal_book.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/services/media/episode_sources.dart';
 import 'package:jiruhub/views/pages/watch/episode_source_host.dart';
 import 'package:dio/dio.dart' show CancelToken;
@@ -57,6 +59,7 @@ import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/data/services/episode_playback_options.dart';
 import 'package:jiruhub/utils/external_player.dart';
+import 'package:jiruhub/services/media/desktop_players.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/widgets/messenger.dart';
@@ -196,16 +199,6 @@ class DetailPageController extends GetxController {
   set tmdbDetail(TMDBDetail? value) {
     tmdb.value=value;
     if(officialStructure.value!=null&&_catalogSources.isNotEmpty)_publishCatalog();
-  }
-
-  String? get backgorund {
-    String? bg;
-    if (tmdbDetail != null && tmdbDetail!.backdrop != null) {
-      bg = TmdbApi.getImageUrl(tmdbDetail!.backdrop!) ?? '';
-    } else {
-      bg = detail?.cover;
-    }
-    return bg;
   }
 
   JiruHubDetail? _miruDetail;
@@ -919,6 +912,7 @@ class DetailPageController extends GetxController {
     return EpisodeDownloadRequest(
       allowPresence: !rt.extension.nsfw,
       identity: ids.first, aliasIdentities: ids.skip(1),
+      medalId: episodeStamp(package:package, detail:url, group:group, locator:ep.url),
       seriesIdentity: ['source-series',package,url],
       title: selected.title, group: g.title, episode: ep.name,
       candidates: [DownloadCandidate(package, rt.extension.version, ep.url,
@@ -968,6 +962,10 @@ class DetailPageController extends GetxController {
         if(first.audio==CatalogAudio.other||first.audio==CatalogAudio.unknown)first.audioLabel.trim().toLowerCase(),
         first.edition.name,if(unknown)[first.source.package,first.source.url,first.group,first.episode.url]],
       canonical:true, aliasIdentities:aliases,
+      finishedRelease: FinishedRelease.fromCatalog(episode.release.id, episode.release.count,
+        finished:episode.release.finished),
+      medalId: episodeStamp(package:first.source.package, detail:first.source.url,
+        group:first.group, locator:first.episode.url, canonical:episode.key),
       seriesIdentity:['canonical-series',unifiedCatalog.value?.structure.root.id??episode.release.id],
       title: unifiedCatalog.value?.structure.root.title ?? episode.release.title,
       group: [episode.release.title,first.audioLabel,
@@ -1441,9 +1439,17 @@ class DetailPageController extends GetxController {
       SearchSourceAccess.canOpen(targetPackage)&&(destination==null||_destinationAvailable(destination));
     if (!targetAvailable()) return null;
     if (type == ExtensionType.bangumi) {
-      final player = JiruHubStorage.getSetting(SettingKey.videoPlayer).toString();
-
-      if (player != 'built-in'&&playbackWindow==null&&!DesktopRoom.shared.session.active) {
+      final player = isTvEdition ? 'built-in' : JiruHubStorage.getSetting(SettingKey.videoPlayer).toString();
+      final external = player != 'built-in' && playbackWindow == null &&
+          !DesktopRoom.shared.session.active;
+      // Resolve before asking the extension for a stream or showing “Launching”.
+      // A missing external player must not change the stored preference.
+      final executable = external && DesktopPlayers.supported
+          ? await DesktopPlayers.executable(player)
+          : null;
+      if (!targetAvailable() || !current()) return null;
+      if (external && !DesktopRoom.shared.session.active &&
+          (!DesktopPlayers.supported || executable != null)) {
         showPlatformSnackbar(
           context: currentContext,
           content: FlutterI18n.translate(
@@ -1491,14 +1497,17 @@ class DetailPageController extends GetxController {
             return null;
           }
           await launchDesktopExternalPlayer(watchData.url, player,
-              watchData.headers ?? {}, watchData.subtitles ?? []);
+              watchData.headers ?? {}, watchData.subtitles ?? [],
+              executable: executable);
           return null;
-        } catch (e) {
+        } catch (_) {
           if (!current() || !targetAvailable()) return null;
+          prepared ??= watchData;
           showPlatformSnackbar(
             context: currentContext,
-            content: e.toString().split('\n')[0],
-            severity: fluent.InfoBarSeverity.error,
+            content: Localizations.localeOf(context).languageCode == 'es'
+                ? 'No se pudo abrir el reproductor externo. Se usará el incorporado.'
+                : 'Could not open the external player. Using the built-in player.',
           );
         }
       }
@@ -1572,7 +1581,8 @@ class DetailPageController extends GetxController {
                 discordEpisodeFor:(i) => DiscordEpisode.online(
                   title:selectedDetail.title,cover:selectedDetail.cover,source:rows[i],
                   group:groups != null && group >= 0 && group < groups.length ? groups[group] : null,
-                  catalog:catalog,key:keys[i],window:playbackWindow,
+                  catalog:unifiedCatalog.value ?? catalog,key:keyAt(i),window:playbackWindow,
+                  animeId:releaseNeedsConfirmation ? null : bound,
                 ),
                 cover:selectedDetail.cover,playList:rows,package:selectedPackage,
                 playerIndex:start,title:selectedDetail.title,episodeGroupId:group,detailUrl:selectedUrl,

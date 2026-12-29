@@ -12,6 +12,7 @@ class SettingsRadiosTile<T> extends StatefulWidget {
     required this.title,
     this.buildSubtitle,
     required this.itemNameValue,
+    this.disabledValues = const <Never>{},
     required this.applyValue,
     required this.buildGroupValue,
     this.trailing = const Icon(Icons.chevron_right),
@@ -23,6 +24,7 @@ class SettingsRadiosTile<T> extends StatefulWidget {
   final String Function()? buildSubtitle;
   final FutureOr<void> Function(T value) applyValue;
   final Map<String, T> itemNameValue;
+  final Set<T> disabledValues;
   final T Function() buildGroupValue;
   final Widget trailing;
   final bool isCard, enabled;
@@ -45,6 +47,7 @@ class _SettingsRadiosTileState<T> extends State<SettingsRadiosTile<T>> {
     if (_saving ||
         !widget.enabled ||
         !widget.itemNameValue.containsValue(value) ||
+        widget.disabledValues.contains(value) ||
         value == widget.buildGroupValue()) {
       return;
     }
@@ -77,7 +80,11 @@ class _SettingsRadiosTileState<T> extends State<SettingsRadiosTile<T>> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (final item in _items)
-                  RadioListTile<T>(title: Text(item.key), value: item.value),
+                  RadioListTile<T>(
+                    title: Text(item.key),
+                    value: item.value,
+                    enabled: !widget.disabledValues.contains(item.value),
+                  ),
               ],
             ),
           ),
@@ -149,6 +156,7 @@ class _SettingsRadiosTileState<T> extends State<SettingsRadiosTile<T>> {
                   for (final item in items)
                     fluent.ComboBoxItem<T>(
                       value: item.value,
+                      enabled: !widget.disabledValues.contains(item.value),
                       child: Tooltip(
                         message: item.key,
                         child: Text(

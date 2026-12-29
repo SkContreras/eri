@@ -150,9 +150,7 @@ class MusicTrackCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
       ),
       clipBehavior: Clip.antiAlias,
-      color: active
-          ? Color.lerp(const Color(0xff142430), accent, .12)
-          : const Color(0xe0182531),
+      color: active ? accent.withValues(alpha: .14) : const Color(0x12ffffff),
       child: InkWell(
         onTap: play,
         hoverColor: accent.withValues(alpha: .08),
@@ -300,7 +298,7 @@ class MusicLinkCard extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Material(
-    color: const Color(0xef1b2a36),
+    color: const Color(0x12ffffff),
     borderRadius: BorderRadius.circular(14),
     clipBehavior: Clip.antiAlias,
     child: InkWell(

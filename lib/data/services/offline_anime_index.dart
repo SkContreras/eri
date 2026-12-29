@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 
+import 'anime_title_evidence.dart';
+
 enum IdentityConfidence { weak, probable, strong, confirmed }
 
 /// Manami identifies releases. Its airing season and untyped relationships
@@ -23,9 +25,7 @@ class OfflineAnimeIdentity {
   int? get mal=>id('mal');
   int? get anidb=>id('anidb');
 
-  static String key(String value)=>value.trim().toLowerCase()
-    .replaceAll(RegExp(r'\s+'),' ').replaceAll(RegExp('[‘’＇]'),"'")
-    .replaceAll(RegExp('[‐‑‒–—−]'),'-').replaceAll('：',':');
+  static String key(String value) => AnimeTitleEvidence.catalogKey(value);
   static String? providerKey(String value){
     final u=Uri.tryParse(value);
     if(u==null||!const {'https','http'}.contains(u.scheme)||u.userInfo.isNotEmpty)return null;

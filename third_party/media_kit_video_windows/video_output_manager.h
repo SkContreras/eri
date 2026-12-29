@@ -25,6 +25,9 @@ class VideoOutputManager {
   VideoOutputManager(flutter::TextureRegistrar* registrar,
                      Microsoft::WRL::ComPtr<IDXGIAdapter> adapter = nullptr);
 
+  // Check the adapter owned by this engine, including hybrid GPU systems.
+  bool HasHardwareAdapter() const;
+
   // Create one output per handle. The callback reports the texture ID and size.
   // It runs on a background thread at registration and after a resize.
   // Send platform messages from the Flutter platform thread.

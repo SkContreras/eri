@@ -8,6 +8,77 @@ final _openFailure = RegExp(
   caseSensitive: false,
 );
 
+/// A paused open can return before mpv publishes the duration. In particular
+/// don't seek an already finished download straight back to EOF. Bound the
+/// wait and release the listener even when the route closes during startup.
+Future<Duration> offlineResumePosition(
+  int savedSeconds,
+  Duration duration,
+  Stream<Duration> updates, {
+  Duration timeout = const Duration(seconds: 2),
+  Future<void>? closing,
+}) async {
+  if (savedSeconds <= 0) return Duration.zero;
+  if (duration.inSeconds <= 0) {
+    final ready = Completer<Duration>();
+    void finish(Duration value) {
+      if (!ready.isCompleted) ready.complete(value);
+    }
+    final subscription = updates.listen((value) {
+      if (value.inSeconds > 0) finish(value);
+    }, onDone: () => finish(Duration.zero), onError: (Object _) => finish(Duration.zero));
+    try {
+      duration = await Future.any([
+        ready.future,
+        if (closing != null) closing.then((_) => Duration.zero),
+      ]).timeout(timeout, onTimeout: () => Duration.zero);
+    } finally {
+      await subscription.cancel();
+    }
+  }
+  if (duration.inSeconds > 0 && savedSeconds >= duration.inSeconds - 2) {
+    return Duration.zero;
+  }
+  return Duration(seconds: savedSeconds);
+}
+
+/// mpv also signals EOF when a server stops sending data mid-episode.
+/// Keep the longest duration advertised by this stream in case its final
+/// update only describes the bytes that made it through.
+class EpisodeEndGuard {
+  Duration _duration = Duration.zero;
+
+  void reset(Duration duration) {
+    _duration = Duration.zero;
+    observe(duration);
+  }
+
+  void observe(Duration duration) {
+    if (duration > _duration) _duration = duration;
+  }
+
+  Duration expected(Duration reported) =>
+      reported > _duration ? reported : _duration;
+
+  bool reached(PlayerState state) {
+    final total = expected(state.duration);
+    if (!state.completed || total <= Duration.zero || state.position <= Duration.zero) {
+      return false;
+    }
+    // Allow a late position sample, but never a large part of a short clip.
+    final gap = (total - state.position).abs();
+    return gap <= const Duration(seconds: 3) && gap <= total ~/ 20;
+  }
+
+  bool allowCreditCountdown(PlayerState state) {
+    final total = expected(state.duration);
+    final remaining = total - state.position;
+    return remaining > Duration.zero &&
+        remaining <= const Duration(minutes: 3) &&
+        remaining <= total ~/ 5;
+  }
+}
+
 /// Sampled by the existing one-second playback timer. A paused player,
 /// seek or episode change must never contribute to a stall.
 class EpisodeStallMonitor {

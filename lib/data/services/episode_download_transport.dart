@@ -56,6 +56,10 @@ class DownloadMedia {
   final bool Function()? allowed;
 }
 
+final _downloadHash = RegExp(r'^[a-f0-9]{64}$');
+bool validDownloadHash(Object? value) =>
+    value is String && _downloadHash.hasMatch(value);
+
 typedef DownloadFileStamp = ({int size, DateTime modified, DateTime changed});
 
 DownloadFileStamp downloadFileStamp(FileStat stat) =>
@@ -92,12 +96,11 @@ class Mp4Resume {
 
   static Mp4Resume? fromCheckpoint(Object? raw) {
     if (raw is! Map) return null;
-    bool hash(Object? value) => value is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(value);
     final total = raw['total'], bytes = raw['bytes'];
     if (total is! int || bytes is! int || bytes <= 0 || bytes >= total ||
         total > 8 * 1024 * 1024 * 1024 ||
-        !hash(raw['media']) || !hash(raw['effective']) ||
-        !hash(raw['etag']) || !hash(raw['digest'])) return null;
+        !validDownloadHash(raw['media']) || !validDownloadHash(raw['effective']) ||
+        !validDownloadHash(raw['etag']) || !validDownloadHash(raw['digest'])) return null;
     return Mp4Resume(mediaHash: raw['media'] as String,
       effectiveHash: raw['effective'] as String, etagHash: raw['etag'] as String,
       total: total)

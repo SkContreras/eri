@@ -126,6 +126,7 @@ void main(){
     expect(DetailEpisodeLayout.number(ExtensionEpisode(name:'Special 12.5',url:'/special')),isNull);
     expect(DetailEpisodeLayout.number(ep(4)),4);
     expect(DetailEpisodeLayout.time(1422),'23:42');
+    expect(DetailEpisodeLayout.columns(1142,1),5);
     expect(DetailEpisodeLayout.columns(1458,1),5);
     expect(DetailEpisodeLayout.columns(320,2),1);
     expect(DetailEpisodeLayout.columns(2500,1),5);
@@ -184,9 +185,51 @@ void main(){
     expect(bars,contains(0.0));
     await tester.tap(find.byTooltip('detail.ascending'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('order-descending')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Episodio 12').first);
     expect(opened.last,(group:0,index:11));
     expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('filters preserve source indices and resume independently of the grid', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 1050);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final played = <int>[];
+    await tester.pumpWidget(fixture(scroll, anime(count: 4),
+      onPlay: (_, index) => played.add(index),
+      history: latest(),
+      progress: {
+        EpisodeProgressStore.episodeKey(0, 'Episodio 2', '/episode/2'):
+            const EpisodeProgress(0, 0, completed: true, manual: true),
+      },
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(DecoratedSliver), findsNothing);
+    expect(find.byKey(const ValueKey('detail-poster')), findsOneWidget);
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+    await tap('detail-episode-options');
+    await tap('filter-watched');
+    expect(find.byKey(const ValueKey('detail-episode-title')), findsOneWidget);
+    await tester.tap(find.text('Episodio 2'));
+    await tap('detail-resume');
+    expect(played, [1, 3]);
+    await tap('filter-started');
+    expect(find.byKey(const ValueKey('detail-episode-title')), findsOneWidget);
+    await tester.tap(find.text('Episodio 4'));
+    expect(played.last, 3);
+    await tap('filter-pending');
+    expect(find.byKey(const ValueKey('detail-episode-title')), findsNWidgets(3));
+    await tap('filter-all');
+    expect(find.byKey(const ValueKey('detail-episode-title')), findsNWidgets(4));
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -513,10 +556,12 @@ void main(){
     await tester.tap(find.text('Temporada 2 (2)').last);
     await tester.pumpAndSettle();
     expect(selected,1);
-    await tester.tap(find.byTooltip('detail.toggle-layout'));
+    await tester.tap(find.byKey(const ValueKey('detail-list')));
     await tester.pumpAndSettle();
     expect(list,isTrue);
     await tester.tap(find.byTooltip('detail.ascending'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('order-descending')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Episodio 2').first);
     expect(opened.last,(group:1,index:1));

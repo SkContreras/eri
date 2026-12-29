@@ -128,7 +128,9 @@ jobs:
             test/discover_network_test.dart
       - name: Probar la compatibilidad de fuentes y reproducción web
         if: success() || failure()
-        run: node --test test/*.test.cjs
+        run: |
+          npm install --prefix "$RUNNER_TEMP/eri-sql" --no-save --ignore-scripts @electric-sql/pglite@0.6.4
+          NODE_PATH="$RUNNER_TEMP/eri-sql/node_modules" node --test test/*.test.cjs
       - name: Contrato del puente de previews
         if: success() || failure()
         run: node --test tools/youtube_preview_probe/bridge.test.cjs

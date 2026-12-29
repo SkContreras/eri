@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'preview_diagnostics.dart';
@@ -14,6 +15,9 @@ class TrailerProviderBackoff {
     final until = _until[provider];
     return until != null && _clock().isBefore(until) ? until : null;
   }
+
+  @visibleForTesting
+  void clearForTesting(PreviewDiagnosticProvider provider) => _until.remove(provider);
 
   bool allows(PreviewDiagnosticProvider provider) => retryAt(provider) == null;
 

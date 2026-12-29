@@ -31,6 +31,7 @@ class _NovelReaderSettingsState extends State<NovelReaderSettings> {
               onChanged: (value) {
                 _c.fontSize.value = value;
               },
+              onChangeEnd: _c.saveFontSize,
               min: 12,
               max: 24,
             ),
@@ -57,6 +58,7 @@ class _NovelReaderSettingsState extends State<NovelReaderSettings> {
                 onChanged: (value) {
                   _c.fontSize.value = value;
                 },
+                onChangeEnd: _c.saveFontSize,
                 min: 12,
                 max: 24,
               ),

@@ -3,8 +3,10 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:jiruhub/services/media/episode_anime4k.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
+import 'package:jiruhub/services/media/tv_video_policy.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/log.dart';
 import 'package:media_kit/media_kit.dart';
@@ -40,6 +42,9 @@ VideoController createEpisodeVideoController(
   Anime4KControl? anime4K,
   void Function(Anime4KNotice)? onAnime4KNotice,
 }) {
+  if (isTvEdition && Platform.isAndroid) {
+    return VideoController(player, configuration: TvVideoPolicy.video);
+  }
   if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
   final protected = VanguardGuard.shared.blockNow || requireSoftware;
   final mode = resolveEpisodeRenderMode(

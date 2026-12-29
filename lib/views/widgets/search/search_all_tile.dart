@@ -18,7 +18,7 @@ class SearchAllTile extends StatefulWidget {
 
   final String kw;
   final SearchResult searchResult;
-  final Function() onClickMore;
+  final VoidCallback onClickMore;
 
   @override
   State<SearchAllTile> createState() => _SearchAllTileState();

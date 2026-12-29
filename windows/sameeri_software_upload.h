@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <memory>
 
+#include "video_texture_marker.h"
+
 // mpv still decodes and renders in software. Only the last copy into the
 // Flutter compositor uses D3D. Keep a single staging allocation per size
 // instead of redefining the raster thread's GL texture on every frame.
@@ -55,6 +57,10 @@ class SoftwareUpload {
 
   HANDLE handle() const { return handle_; }
   Ptr<ID3D11Texture2D> shared_texture() const { return texture_; }
+
+  bool PrepareMarker() {
+    return sameeri::PrepareMarker(device_.Get(), context_.Get(), texture_.Get());
+  }
 
   bool Write(const uint8_t* rgb) {
     D3D11_MAPPED_SUBRESOURCE map{};

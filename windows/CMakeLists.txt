@@ -59,6 +59,27 @@ include(flutter/generated_plugins.cmake)
 
 include(media_kit_video.cmake)
 
+# AnimeThemes uses a native browser window, not an InAppWebView texture.
+# Avoid creating the plugin's second Windows compositor / dispatcher queue.
+# Adapt the pinned dependency in the build directory, never in the pub cache.
+set(themes_plugin flutter_inappwebview_windows_plugin)
+get_target_property(themes_dir ${themes_plugin} SOURCE_DIR)
+get_target_property(themes_src ${themes_plugin} SOURCES)
+set(themes_entry "flutter_inappwebview_windows_plugin.cpp")
+file(READ "${themes_dir}/${themes_entry}" themes_code)
+set(themes_manager "inAppWebViewManager = std::make_unique<InAppWebViewManager>(this);")
+string(FIND "${themes_code}" "${themes_manager}" themes_pos)
+if(themes_pos EQUAL -1 OR NOT "${themes_entry}" IN_LIST themes_src)
+  message(FATAL_ERROR "Review the InAppBrowser window-only adapter for this plugin version")
+endif()
+string(REPLACE "${themes_manager}" "" themes_code "${themes_code}")
+set(themes_window "${CMAKE_CURRENT_BINARY_DIR}/themes_window_plugin.cpp")
+file(WRITE "${themes_window}" "${themes_code}")
+list(REMOVE_ITEM themes_src "${themes_entry}")
+list(APPEND themes_src "${themes_window}")
+set_property(TARGET ${themes_plugin} PROPERTY SOURCES "${themes_src}")
+target_include_directories(${themes_plugin} PRIVATE "${themes_dir}")
+
 include(../desktop/preview_health.cmake)
 get_target_property(wv_dir webview_core_plugin SOURCE_DIR)
 get_target_property(wv_src webview_core_plugin SOURCES)
