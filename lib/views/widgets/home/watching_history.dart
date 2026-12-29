@@ -134,8 +134,6 @@ class WatchingHistory extends StatefulWidget {
 
 class _WatchingHistoryState extends State<WatchingHistory>
     with HomeCatalogRowsState<WatchingHistory>, HistoryRowsState<WatchingHistory> {
-  @override
-  List<History> get histories => widget.histories;
   final _query = TextEditingController();
   final _searchFocus = FocusNode();
   final _scroll = ScrollController();

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show protected;
+import 'package:flutter/foundation.dart' show protected, ValueNotifier, setEquals;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
@@ -9,6 +9,8 @@ import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/home_playback_history.dart';
+import 'package:jiruhub/data/services/history_anime_index.dart';
+import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/search_source_access.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -18,6 +20,10 @@ class HomePageController extends GetxController {
   // Keep original rows out of the UI, including restored episode progress.
   final RxList<History> resents = <History>[].obs;
   List<History> _allHistory = const [];
+  final historyAnime = ValueNotifier(const HistoryAnimeIndex());
+  StreamSubscription<({String package, String url, int? id})>? _links;
+  Set<(String, String, String)>? _indexedSources;
+  int _indexGeneration = 0;
   final _adultPackages = <String>{};
   late final Future<void> _bundledSources = _readBundledSources();
   final RxMap<ExtensionType, List<Favorite>> favorites =
@@ -28,6 +34,13 @@ class HomePageController extends GetxController {
 
   @override
   void onInit() {
+    _links = DatabaseService.bindingChanges.listen((change) {
+      if (!isClosed && _allHistory.any((h) =>
+          h.package == change.package && h.url == change.url)) {
+        _invalidateIndex();
+      }
+    });
+    OfflineAnimeDatabase.status.addListener(_invalidateIndex);
     _permissionChanges = JiruHubStorage.settings
         .watch(key: SettingKey.enableNSFW)
         .listen((_) => _publishHistory());
@@ -98,6 +111,28 @@ class HomePageController extends GetxController {
     _allHistory = rows;
     // Read the permission at publication time, even for an older in-flight load.
     _publishHistory();
+    await _indexHistory();
+  }
+
+  void _invalidateIndex() {
+    if (isClosed || _allHistory.isEmpty) return;
+    _indexedSources = null;
+    unawaited(_indexHistory());
+  }
+
+  // Keep native reads in the controller's refresh lifecycle. The rail and
+  // View all can be mounted, filtered and dismissed without opening queries.
+  Future<void> _indexHistory() async {
+    final sources = {
+      for (final h in _allHistory)
+        if (h.type == ExtensionType.bangumi) (h.package, h.url, h.title),
+    };
+    if (setEquals(sources, _indexedSources)) return;
+    _indexedSources = sources;
+    final generation = ++_indexGeneration;
+    bool current() => !isClosed && generation == _indexGeneration;
+    final next = await HistoryAnimeIndex.load(_allHistory, current: current);
+    if (current()) historyAnime.value = next;
   }
 
   @protected
@@ -152,6 +187,10 @@ class HomePageController extends GetxController {
 
   @override
   void onClose() {
+    ++_indexGeneration;
+    unawaited(_links?.cancel());
+    OfflineAnimeDatabase.status.removeListener(_invalidateIndex);
+    historyAnime.dispose();
     ++_historyGeneration;
     ++_favoritesGeneration;
     _historyRefreshTimer?.cancel();

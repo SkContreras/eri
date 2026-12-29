@@ -30,8 +30,6 @@ class ContinueWatching extends StatefulWidget {
 
 class _ContinueWatchingState extends State<ContinueWatching>
     with HomeCatalogRowsState<ContinueWatching>, HistoryRowsState<ContinueWatching> {
-  @override
-  List<History> get histories => widget.histories;
   List<HistoryEntry> _cards = const [];
   final _rows = HomeCollapsedRows<History>();
   final _scroll = ScrollController();
@@ -44,7 +42,7 @@ class _ContinueWatchingState extends State<ContinueWatching>
 
   @override
   void refreshRows({bool force = false}) {
-    final rows = histories.where((h) => h.type == ExtensionType.bangumi).toList();
+    final rows = widget.histories.where((h) => h.type == ExtensionType.bangumi).toList();
     if (_rows.changed(
       rows,
       signature: (h) => (h.id, h.package, h.url, h.type, h.title, h.cover,
