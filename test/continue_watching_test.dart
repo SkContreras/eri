@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -185,10 +187,19 @@ void main() {
     final rows = [regular, episode('tiohentai'), episode('hentaila.com', restored: true),
       episode('custom.fixture')];
     final home = _Home(rows);
-    await tester.runAsync(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    // Use the real bundled index while keeping both history loads and the
+    // settings subscription in the widget test's fake-async zone.
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final index = ByteData.sublistView(File('index.json').readAsBytesSync());
+    messenger.setMockMessageHandler('flutter/assets', (_) async => index);
+    try {
       Get.put<HomePageController>(home);
+      await tester.pump();
       await home.initial;
-    });
+    } finally {
+      messenger.setMockMessageHandler('flutter/assets', null);
+    }
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Obx(() =>
         ContinueWatching(histories: home.resents.toList())))));
     int count() => tester.widget<HomePosterRail>(
@@ -229,5 +240,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(count(), 1);
     await tester.pumpWidget(const SizedBox.shrink());
-  });
+    await Get.delete<HomePageController>(force: true);
+  }, timeout: const Timeout(Duration(seconds: 45)));
 }
