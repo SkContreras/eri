@@ -11,6 +11,13 @@ import 'package:jiruhub/views/widgets/cover.dart';
 import 'discover_catalog_test.dart' show result;
 
 void main() {
+  test('the shell stays visible behind Discover and light scaffolds keep contrast', () {
+    final dark = DiscoverGlassTheme.panelGradient(const ColorScheme.dark());
+    expect(dark.colors.every((color) => color.a > 0 && color.a < .3), isTrue);
+    final light = DiscoverGlassTheme.panelGradient(const ColorScheme.light());
+    expect(light.colors.every((color) => color.a == 1), isTrue);
+  });
+
   test('stable palette and glow keep two-pixel frame geometry', () {
     final accent = DiscoverGlassTheme.posterAccent('Demons\' Crest');
     expect(DiscoverGlassTheme.posterAccent('Demons\' Crest'), accent);

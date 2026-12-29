@@ -24,9 +24,19 @@ abstract final class DiscoverGlassTheme {
     return _accents[hash % _accents.length];
   }
 
-  static const panelGradient = LinearGradient(
-    begin: Alignment.topLeft, end: Alignment.bottomRight,
-    colors: [Color(0xFF15121F), Color(0xFF100F1A), Color(0xFF181329)],
+  // Only tint the backdrop. The shell owns the pattern, and poster images
+  // are painted above this layer at full opacity.
+  static LinearGradient panelGradient(ColorScheme scheme) => LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: scheme.brightness == Brightness.dark
+        ? [
+            scheme.surface.withValues(alpha: .25),
+            scheme.surface.withValues(alpha: .12),
+            scheme.surface.withValues(alpha: .22),
+          ]
+        // Standalone light scaffolds need a dark base for white labels.
+        : const [Color(0xFF15121F), Color(0xFF100F1A), Color(0xFF181329)],
   );
 
   static BoxDecoration pillHalo(bool selected, {bool shadows = true, ColorScheme? scheme}) => BoxDecoration(
@@ -214,8 +224,7 @@ class DiscoverGlassPanel extends StatelessWidget {
     final animate = active && (scope?.animations ?? true) &&
         !MediaQuery.disableAnimationsOf(context) && TickerMode.valuesOf(context).enabled;
     final scheme = Theme.of(context).colorScheme;
-    // White labels need a dark base when the mobile scaffold is light.
-    const glass = BoxDecoration(gradient: DiscoverGlassTheme.panelGradient);
+    final glass = BoxDecoration(gradient: DiscoverGlassTheme.panelGradient(scheme));
     final home = scheme.brightness == Brightness.dark
         ? (accent: scheme.primary, alternate: scheme.secondary)
         : DiscoverArtworkColors.fallback;
