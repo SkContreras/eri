@@ -2,7 +2,7 @@ import 'package:jiruhub/data/providers/anilist_requests.dart';
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/tracking_page_controller.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -53,10 +53,7 @@ class AniListProvider {
     return (type == AnilistType.anime) ? "ANIME" : "MANGA";
   }
 
-  static String mediaListStatusToQuery(
-    AnilistMediaListStatus status, {
-    bool firstLetterUpperCase = false,
-  }) {
+  static String mediaListStatusToQuery(AnilistMediaListStatus status) {
     switch (status) {
       case AnilistMediaListStatus.current:
         return "CURRENT";
@@ -145,12 +142,16 @@ class AniListProvider {
                 .toString()
                 .toLowerCase()
                 .contains("invalid token")) {
-          Get.put(TrackingPageController()).anilistIsLogin.value = false;
-          // ignore: use_build_context_synchronously
-          showPlatformSnackbar(
-            context: currentContext,
-            content: "Anilist not login",
-          );
+          if (Get.isRegistered<TrackingPageController>()) {
+            Get.find<TrackingPageController>().anilistIsLogin.value = false;
+          }
+          final context = maybeCurrentContext;
+          if (context != null && context.mounted) {
+            showPlatformSnackbar(
+              context: context,
+              content: "Anilist not login",
+            );
+          }
         }
       }
       rethrow;
@@ -313,47 +314,27 @@ class AniListProvider {
     return true;
   }
 
-  //use their name to query anime or manga id
-  //save anilist: use mediaQueryPage to get id then go to editlist
-  static Future<List<dynamic>> mediaQuerypage({
+  /// Only request the poster and label needed to select a binding.
+  static Future<Map<String, dynamic>> bindingPage({
     required String searchString,
     required AnilistType type,
-    int? page,
-    CancelToken? cancelToken,
+    required int page,
+    required CancelToken cancelToken,
   }) async {
-    final String nameQuery = """query(\$title:String!){Page(page:${page ?? 1}){
-    media(search:\$title,type:${_typeToQuery(type)}){
+    final query = """query(\$title:String!){Page(page:$page){
+      pageInfo{hasNextPage}
+      media(search:\$title,type:${_typeToQuery(type)}){
         id
-        type
-        seasonYear
-        isAdult
-        description
-        status
-        season
-        startDate{
-            year
-            month
-            day
-        }
-        endDate{
-            year
-            month
-            day
-        }
-        coverImage{
-            large
-        }
-        title{
-            romaji
-            english
-            native
-            userPreferred 
-        }
-    }
-  }}
-  """;
-    final res = await postRequest(queryString: nameQuery, varibale:{'title':searchString},cancelToken: cancelToken);
-    return res["data"]["Page"]["media"] as List<dynamic>;
+        coverImage{large}
+        title{userPreferred romaji english native}
+      }
+    }}""";
+    final res = await postRequest(
+      queryString: query,
+      varibale: {'title': searchString},
+      cancelToken: cancelToken,
+    );
+    return res['data']['Page'] as Map<String, dynamic>;
   }
 
   static Future<String> editList({

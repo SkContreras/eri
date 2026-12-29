@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'dart:io';
 
 import 'package:android_intent_plus/android_intent.dart';
@@ -8,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
 Future<void> launchMobileExternalPlayer(String playUrl, String player) async {
+  if (isTvEdition) return;
   switch (player) {
     case "vlc":
       await _launchExternalPlayer("vlc://$playUrl");

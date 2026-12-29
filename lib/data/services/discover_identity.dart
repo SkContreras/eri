@@ -1,10 +1,12 @@
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/anime_title_evidence.dart';
+import 'package:jiruhub/models/catalog_media.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 
+export 'package:jiruhub/models/catalog_media.dart';
+
 typedef CatalogDestination = ({String package, String url});
-typedef CatalogMedia = Map<dynamic, dynamic>;
 
 class CatalogEvidence {
   const CatalogEvidence({
@@ -63,11 +65,7 @@ class DiscoverIdentityIndex {
   final _variants = <String, Set<int>>{};
   static final _yearSuffix = RegExp(r'\s*[\[(](19\d{2}|20\d{2})[\])]\s*$');
 
-  // Keep punctuation and season/part numbers significant. No fuzzy matching.
-  static String titleKey(String value) =>
-      value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ')
-      .replaceAll(RegExp('[‘’＇]'), "'")
-      .replaceAll(RegExp('[‐‑‒–—−]'), '-').replaceAll('：', ':');
+  static String titleKey(String value) => AnimeTitleEvidence.catalogKey(value);
   /// CDN artwork is corroboration, not an authoritative identity.
   static String? artworkKey(String? value) {
     final address = PublicCoverRequest.url(value);
@@ -90,6 +88,17 @@ class DiscoverIdentityIndex {
   static int? artworkAniListId(String? value) {
     final key = artworkKey(value);
     return key != null && key.startsWith('anilist:') ? int.tryParse(key.substring(8)) : null;
+  }
+
+  /// The URL must corroborate the selected release, not just its series.
+  String? coverFor(int release) {
+    final artwork = _byId[release]?['coverImage'];
+    if (artwork is! Map) return null;
+    for (final size in const ['extraLarge', 'large', 'medium']) {
+      final url = artwork[size];
+      if (url is String && artworkAniListId(url) == release) return url.trim();
+    }
+    return null;
   }
 
   static String visualTitleKey(ExtensionListItem item) {

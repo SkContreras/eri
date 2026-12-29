@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -12,6 +11,7 @@ import 'package:jiruhub/services/profiles/community.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/pages/main_page.dart';
 import 'package:jiruhub/views/pages/news_page.dart';
+import 'support/preview_fonts.dart';
 
 class _Preview extends Community {
   _Preview() {
@@ -45,13 +45,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     late ui.Image scene;
     await tester.runAsync(() async {
-      final fonts=FontLoader('PreviewSans');
-      for(final file in ['DejaVuSans.ttf','DejaVuSans-Bold.ttf']) {
-        fonts.addFont(Future.value(ByteData.sublistView(File('/usr/share/fonts/truetype/dejavu/$file').readAsBytesSync())));
-      }
-      await fonts.load();
-      final icons=FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-      await icons.load();
+      await loadPreviewFonts();
       final codec=await ui.instantiateImageCodec(File('assets/images/scene-example.webp').readAsBytesSync());
       scene=(await codec.getNextFrame()).image;
       codec.dispose();

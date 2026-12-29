@@ -8,10 +8,15 @@ import 'package:jiruhub/views/pages/downloads_page.dart';
 /// Only idle desktop actions fade. Existing downloads, keyboard focus and
 /// touch controls remain visible even when the pointer leaves the episode.
 class EpisodeDownloadVisibility extends InheritedWidget {
-  const EpisodeDownloadVisibility({super.key, required this.visible, required super.child});
+  const EpisodeDownloadVisibility({
+    super.key,
+    required this.visible,
+    required super.child,
+  });
   final bool visible;
   @override
-  bool updateShouldNotify(EpisodeDownloadVisibility oldWidget) => visible != oldWidget.visible;
+  bool updateShouldNotify(EpisodeDownloadVisibility oldWidget) =>
+      visible != oldWidget.visible;
 }
 
 class EpisodeDownloadButton extends StatefulWidget {
@@ -32,9 +37,15 @@ class _EpisodeDownloadButtonState extends State<EpisodeDownloadButton> {
     final entry = manager.lookupRequest(request);
     // All visible buttons receive a cheap notification, but only the button
     // whose state actually changes rebuilds.
-    return (entry?.id,entry?.state,entry?.fraction,entry?.error,
-      manager.ready,manager.storageError,
-      entry!=null && manager.isPlaying(entry.id));
+    return (
+      entry?.id,
+      entry?.state,
+      entry?.fraction,
+      entry?.error,
+      manager.ready,
+      manager.storageError,
+      entry != null && manager.isPlaying(entry.id),
+    );
   }
 
   void _changed() {
@@ -45,23 +56,33 @@ class _EpisodeDownloadButtonState extends State<EpisodeDownloadButton> {
     setState(() {});
   }
 
+  void _listen() {
+    manager.addListener(_changed);
+    if (!manager.ready) unawaited(manager.initialize());
+  }
+
   @override
   void initState() {
     super.initState();
     _last = _snapshot();
-    manager.addListener(_changed);
-    unawaited(manager.initialize());
+    if (widget.request != null) _listen();
   }
 
   @override
   void didUpdateWidget(covariant EpisodeDownloadButton oldWidget) {
     super.didUpdateWidget(oldWidget);
     _last = _snapshot();
+    if (widget.request == null && oldWidget.request != null) {
+      manager.removeListener(_changed);
+      _focused = false;
+    } else if (widget.request != null && oldWidget.request == null) {
+      _listen();
+    }
   }
 
   @override
   void dispose() {
-    manager.removeListener(_changed);
+    if (widget.request != null) manager.removeListener(_changed);
     super.dispose();
   }
 
@@ -72,39 +93,58 @@ class _EpisodeDownloadButtonState extends State<EpisodeDownloadButton> {
     final entry = manager.lookupRequest(request);
     final completed = entry?.state == DownloadState.completed;
     final running = entry?.running == true;
-    final label = !manager.ready && manager.storageError!=null
-      ? downloadErrorLabel(context,manager.storageError)
-      : entry == null
+    final label = !manager.ready && manager.storageError != null
+        ? downloadErrorLabel(context, manager.storageError)
+        : entry == null
         ? downloadsText(context, 'Descargar episodio', 'Download episode')
         : downloadStateLabel(context, entry.state);
-    final visible = context.dependOnInheritedWidgetOfExactType<EpisodeDownloadVisibility>()?.visible ?? true;
-    final show = visible || _focused || entry != null || MediaQuery.accessibleNavigationOf(context);
+    final visible =
+        context
+            .dependOnInheritedWidgetOfExactType<EpisodeDownloadVisibility>()
+            ?.visible ??
+        true;
+    final show =
+        visible ||
+        _focused ||
+        entry != null ||
+        MediaQuery.accessibleNavigationOf(context);
     final button = IconButton(
       key: ValueKey('episode-download-' + request.id),
       constraints: const BoxConstraints.tightFor(width: 34, height: 34),
       padding: EdgeInsets.zero,
       iconSize: 20,
       tooltip: label,
-      icon: running ? SizedBox(width:18,height:18,
-        child:CircularProgressIndicator(strokeWidth:2,value:entry?.fraction))
-        : Icon(completed ? Icons.download_done : Icons.download_outlined),
-      onPressed: running || !manager.ready || (entry!=null && manager.isPlaying(entry.id))
-        ? null : () async {
-          if (entry != null && entry.canOpen) {
-            manager.reconcile(request);
-            await openDownloadedEpisode(context, entry, repairRequest: request);
-          } else {
-            try { await manager.enqueue(request); }
-            catch (_) {
-              if (context.mounted) {
-                await showDialog<void>(context:context,builder:(c)=>AlertDialog(
-                  title:Text(downloadErrorLabel(c,'storageError')),
-                  actions:[TextButton(onPressed:()=>Navigator.of(c).pop(),
-                    child:Text(downloadsText(c,'Cerrar','Close')))]));
+      icon: running
+          ? SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                value: entry?.fraction,
+              ),
+            )
+          : Icon(completed ? Icons.download_done : Icons.download_outlined),
+      onPressed:
+          running ||
+              !manager.ready ||
+              (entry != null && manager.isPlaying(entry.id))
+          ? null
+          : () async {
+              if (entry != null && entry.canOpen) {
+                manager.reconcile(request);
+                await openDownloadedEpisode(
+                  context,
+                  entry,
+                  repairRequest: request,
+                );
+              } else {
+                try {
+                  await manager.enqueue(request);
+                } catch (_) {
+                  if (context.mounted) await showDownloadStorageError(context);
+                }
               }
-            }
-          }
-        },
+            },
     );
     return Focus(
       canRequestFocus: false,
@@ -112,13 +152,19 @@ class _EpisodeDownloadButtonState extends State<EpisodeDownloadButton> {
         if (mounted && value != _focused) setState(() => _focused = value);
       },
       child: AnimatedOpacity(
-      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 130),
-      opacity: show ? 1 : 0,
-      alwaysIncludeSemantics: true,
-      child: IgnorePointer(
-        ignoring: !show,
-        child: Material(color: const Color(0xCC19212D), shape: const CircleBorder(), child: button),
-      ),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 130),
+        opacity: show ? 1 : 0,
+        alwaysIncludeSemantics: true,
+        child: IgnorePointer(
+          ignoring: !show,
+          child: Material(
+            color: const Color(0xCC19212D),
+            shape: const CircleBorder(),
+            child: button,
+          ),
+        ),
       ),
     );
   }

@@ -52,12 +52,13 @@ class DiscoverPosterVisualTween extends Tween<DiscoverPosterVisual> {
 /// InkWell supplies pointer, touch, keyboard activation and focus feedback.
 class DiscoverMotionPill extends StatefulWidget {
   const DiscoverMotionPill({super.key, required this.label, required this.selected,
-    required this.onTap, this.icon});
+    required this.onTap, this.icon, this.accent = false});
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final IconData? icon;
+  final bool accent;
 
   @override
   State<DiscoverMotionPill> createState() => _DiscoverMotionPillState();
@@ -98,10 +99,10 @@ class _DiscoverMotionPillState extends State<DiscoverMotionPill> {
       child: Material(
         type: MaterialType.transparency,
         child: Ink(
-          decoration: DiscoverGlassTheme.pill(selected, scheme: scheme),
+          decoration: DiscoverGlassTheme.pill(selected, scheme: scheme, accent: widget.accent),
           child: InkWell(
             onTap: widget.onTap,
-            customBorder: const StadiumBorder(),
+            borderRadius: BorderRadius.circular(DiscoverGlassTheme.pillRadius),
             splashFactory: DiscoverMotion.enabled(context) ? null : NoSplash.splashFactory,
             onHover: (v) => _change(hover: v),
             onFocusChange: (v) => _change(focus: v),
@@ -109,12 +110,13 @@ class _DiscoverMotionPillState extends State<DiscoverMotionPill> {
             hoverColor: selected ? const Color(0x1475689C) : scheme.primary.withValues(alpha: .12),
             focusColor: selected ? const Color(0x2461678C) : scheme.primary.withValues(alpha: .20),
             highlightColor: selected ? const Color(0x30505F87) : scheme.primary.withValues(alpha: .25),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 44),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (widget.icon != null) ...[
-                  Icon(widget.icon, size: 16,
-                    color: selected ? foreground : DiscoverGlassTheme.muted),
+                  Icon(widget.icon, size: 18,
+                    color: selected ? foreground : widget.accent ? scheme.primary : DiscoverGlassTheme.muted),
                   const SizedBox(width: 6),
                 ],
                 Flexible(child: Text(widget.label, style: TextStyle(

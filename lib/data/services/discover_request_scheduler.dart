@@ -8,8 +8,14 @@ class DiscoverCancelled implements Exception {
 
 /// A generation or individual operation can be cancelled without waiting for JS.
 class DiscoverCancellation {
-  DiscoverCancellation({bool Function()? isCurrent, this.background = false})
-      : _isCurrent = isCurrent;
+  DiscoverCancellation({
+    bool Function()? isCurrent,
+    this.background = false,
+    this.useDiscoveryLimits = true,
+  }) : _isCurrent = isCurrent;
+
+  /// Reader navigation uses the same cancellation queue with playback timeouts.
+  final bool useDiscoveryLimits;
 
   /// Nested parsing inherits the priority of the request that produced it.
   final bool background;
@@ -51,6 +57,48 @@ class DiscoverCancellation {
     _listeners.clear();
     for (final listener in listeners) {
       listener(reason);
+    }
+  }
+
+  /// Cancel the underlying request on timeout without exhausting the parent's
+  /// budget for other sources. A late completion cannot settle the result twice.
+  static Future<T> runWithTimeout<T>(
+    Future<T> Function() work, {
+    required Duration timeout,
+    required bool Function() isCurrent,
+    required String label,
+  }) async {
+    final operation = DiscoverCancellation(isCurrent: isCurrent);
+    final result = Completer<T>();
+    final stop = operation.onCancel((reason) {
+      if (!result.isCompleted) result.completeError(reason);
+    });
+    final detach = DiscoverCancellation.current?.onCancel(operation.cancel);
+    final timer = Timer(
+      timeout,
+      () => operation.cancel(
+        TimeoutException('$label timed out', timeout),
+      ),
+    );
+    try {
+      if (!operation.cancelled) {
+        unawaited(
+          Future<T>.sync(() => operation.run(work)).then(
+            (value) {
+              if (!result.isCompleted) result.complete(value);
+            },
+            onError: (Object error, StackTrace stack) {
+              if (!result.isCompleted) result.completeError(error, stack);
+            },
+          ),
+        );
+      }
+      return await result.future;
+    } finally {
+      timer.cancel();
+      detach?.call();
+      stop();
+      operation.cancel('$label completed');
     }
   }
 

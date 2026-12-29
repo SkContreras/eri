@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:jiruhub/data/services/discover_cover.dart';
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/services/community/extension_share.dart';
@@ -20,6 +21,23 @@ import 'package:jiruhub/utils/url_source_template.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const known = 'https://tioanime.com/';
+
+  test('only desktop applies source-specific thumbnail sizes', () {
+    const cover =
+        'https://uploads.mangadex.org/covers/'
+        '2164c67f-75ec-42aa-b7a8-3e48d280366f/'
+        '92fae668-9e23-4c7c-97aa-a41aec54ffe4.jpg.256.jpg';
+    final selected = DiscoverCover.select(
+      [ExtensionListItem(title: 'Example', url: '/example', cover: cover)],
+      pixelWidth: 384,
+      economy: false,
+    )!;
+    expect(
+      selected.primary.url,
+      isStoreEdition ? cover : cover.replaceFirst('.256.jpg', '.512.jpg'),
+    );
+    expect(selected.fallback?.url, isStoreEdition ? isNull : cover);
+  });
 
   if (!isStoreEdition) {
     test('the desktop edition retains its bundled readers', () async {

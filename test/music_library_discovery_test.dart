@@ -450,8 +450,11 @@ void main() {
       await settleFrames();
       final backend = backends.single;
       backend.durationEvents.add(const Duration(seconds: 90));
+      await settleFrames();
       backend.positionEvents.add(const Duration(seconds: 38));
       await settleFrames();
+      final progress = find.byKey(const ValueKey('music-library-progress'));
+      expect(tester.widget<Slider>(progress).value, 38000);
       final surface = find.byKey(
         const ValueKey('test-video'),
         skipOffstage: false,
@@ -479,6 +482,15 @@ void main() {
       expect(player.playing, isTrue);
       expect(player.currentIndex, 1);
       expect(player.position.inSeconds, 38);
+      final miniProgress = find.descendant(
+        of: mini,
+        matching: find.byType(LinearProgressIndicator),
+      );
+      backend.positionEvents.add(const Duration(seconds: 45));
+      await tester.pump();
+      expect(tester.widget<LinearProgressIndicator>(miniProgress).value, 0.5);
+      backend.positionEvents.add(const Duration(seconds: 38));
+      await tester.pump();
       final start = tester.getTopLeft(mini);
       await tester.drag(mini, const Offset(-120, -50));
       await settleFrames();

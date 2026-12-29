@@ -160,6 +160,64 @@ class _ExtensionCardState extends State<ExtensionCard> {
     }
   }
 
+  Future<void> _uninstall() async {
+    if (isLoading) return;
+    setState(() => isLoading = true);
+    try {
+      await ExtensionUtils.uninstall(widget.package);
+      isInstall = hasUpgrade = false;
+    } catch (_) {
+      if (mounted) {
+        showPlatformSnackbar(
+          context: context,
+          title: 'common.error'.i18n,
+          content: '${'common.uninstall'.i18n} · ${widget.name}',
+          severity: fluent.InfoBarSeverity.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => isLoading = false);
+    }
+  }
+
+  Widget _metadata(Color? color, {bool showVersion = false}) {
+    return DefaultTextStyle(
+      style: TextStyle(fontSize: 12, color: color),
+      child: Wrap(
+        spacing: 8,
+        children: [
+          if (showVersion) Text(widget.version),
+          Text(ExtensionUtils.typeToString(widget.type)),
+          Text(widget.lang),
+          if (widget.nsfw)
+            const Text('18+', style: TextStyle(color: Colors.redAccent)),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _actions({required bool desktop}) {
+    if (isLoading) {
+      return const [SizedBox(width: 25, height: 25, child: ProgressRing())];
+    }
+    Widget button(String label, VoidCallback action, {bool primary = false}) {
+      final text = Text(label.i18n);
+      if (desktop) return fluent.FilledButton(onPressed: action, child: text);
+      return primary
+          ? FilledButton(onPressed: action, child: text)
+          : TextButton(onPressed: action, child: text);
+    }
+
+    if (!isInstall) return [button('common.install', _install)];
+    return [
+      if (hasUpgrade) ...[
+        button('extension-repo.upgrade', _install, primary: true),
+        const SizedBox(width: 8),
+      ],
+      button('common.uninstall', _uninstall),
+    ];
+  }
+
   Widget _buildAndroid(BuildContext context) {
     return ListTile(
       leading: SizedBox(
@@ -174,59 +232,13 @@ class _ExtensionCardState extends State<ExtensionCard> {
         ),
       ),
       title: Text(widget.name),
-      subtitle: DefaultTextStyle(
-        style: TextStyle(
-          fontSize: 12,
-          color: Theme.of(context).textTheme.bodySmall!.color,
-        ),
-        child: Row(
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Text(widget.version),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Text(ExtensionUtils.typeToString(widget.type)),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Text(widget.lang),
-            ),
-            if (widget.nsfw)
-              const Padding(
-                padding: EdgeInsets.only(right: 8),
-                child: Text('18+', style: TextStyle(color: Colors.redAccent)),
-              ),
-          ],
-        ),
+      subtitle: _metadata(
+        Theme.of(context).textTheme.bodySmall?.color,
+        showVersion: true,
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
-        children: [
-          if (isLoading)
-            const SizedBox(width: 25, height: 25, child: ProgressRing())
-          else if (isInstall) ...[
-            if (hasUpgrade)
-              FilledButton(
-                child: Text('extension-repo.upgrade'.i18n),
-                onPressed: _install,
-              ),
-            const SizedBox(width: 8),
-            if (isInstall)
-              TextButton(
-                child: Text('common.uninstall'.i18n),
-                onPressed: () async {
-                  await ExtensionUtils.uninstall(widget.package);
-                  if (!mounted) return;
-                  setState(() {
-                    isInstall = false;
-                  });
-                },
-              ),
-          ] else
-            TextButton(onPressed: _install, child: Text('common.install'.i18n)),
-        ],
+        children: _actions(desktop: false),
       ),
     );
   }
@@ -256,32 +268,7 @@ class _ExtensionCardState extends State<ExtensionCard> {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 17),
           ),
-          DefaultTextStyle(
-            style: TextStyle(
-              fontSize: 12,
-              color: fluent.FluentTheme.of(context).inactiveColor,
-            ),
-            child: Wrap(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Text(ExtensionUtils.typeToString(widget.type)),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Text(widget.lang),
-                ),
-                if (widget.nsfw)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 8),
-                    child: Text(
-                      '18+',
-                      style: TextStyle(color: Colors.redAccent),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          _metadata(fluent.FluentTheme.of(context).inactiveColor),
           Wrap(
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -293,31 +280,7 @@ class _ExtensionCardState extends State<ExtensionCard> {
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
-              if (isLoading)
-                const SizedBox(width: 25, height: 25, child: ProgressRing())
-              else if (isInstall) ...[
-                if (hasUpgrade)
-                  fluent.FilledButton(
-                    child: Text('extension-repo.upgrade'.i18n),
-                    onPressed: _install,
-                  ),
-                const SizedBox(width: 8),
-                if (isInstall)
-                  fluent.FilledButton(
-                    child: Text('common.uninstall'.i18n),
-                    onPressed: () async {
-                      await ExtensionUtils.uninstall(widget.package);
-                      if (!mounted) return;
-                      setState(() {
-                        isInstall = false;
-                      });
-                    },
-                  ),
-              ] else
-                fluent.FilledButton(
-                  onPressed: _install,
-                  child: Text('common.install'.i18n),
-                ),
+              ..._actions(desktop: true),
             ],
           ),
         ],

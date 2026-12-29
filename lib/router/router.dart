@@ -36,12 +36,10 @@ import 'package:jiruhub/views/pages/tracking/anilist_tracking_page.dart';
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 final _shellNavigatorKey = GlobalKey<NavigatorState>();
 
-BuildContext get currentContext {
-  if (Platform.isAndroid) {
-    return Get.context!;
-  }
-  return _shellNavigatorKey.currentContext!;
-}
+BuildContext? get maybeCurrentContext =>
+    Platform.isAndroid ? Get.context : _shellNavigatorKey.currentContext;
+
+BuildContext get currentContext => maybeCurrentContext!;
 
 final router = GoRouter(
   navigatorKey: rootNavigatorKey,

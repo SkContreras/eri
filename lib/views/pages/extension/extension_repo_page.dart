@@ -73,7 +73,6 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
                     ],
                     selected: <ExtensionType?>{c.searchType.value},
                     onSelectionChanged: (value) {
-                      debugPrint(value.first.toString());
                       c.searchType.value = value.first;
                       Get.back<void>();
                     },
@@ -87,6 +86,8 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
       },
     );
   }
+
+  static final _types = ExtensionType.values.asNameMap();
 
   Widget _content() {
     if (c.isLoading.value) {
@@ -118,83 +119,82 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
       );
     }
 
-    final extensionCards = c.extensions
-        .where(
-          (e) =>
-              e['package'] != null &&
-              e['name'] != null &&
-              e['version'] != null &&
-              e['lang'] != null,
-        )
-        .map((e) {
-          final type = ExtensionType.values.firstWhere(
-            (element) => element.toString() == 'ExtensionType.${e['type']}',
-            orElse: () => ExtensionType.bangumi,
-          );
-          return ExtensionCard(
-            key: ValueKey((
-              e['package'],
-              e['version'],
-              e['url'],
-              e['sha256'],
-              c.bundled,
-              c.officialIndex,
-            )),
-            name: e['name'] ?? '',
-            icon: e['icon'],
-            version: e['version'] ?? '',
-            package: e['package'] ?? '',
-            lang: e['lang'] ?? 'all',
-            url: e['url'],
-            digest: e['sha256'],
-            bundled: c.bundled,
-            officialIndex: c.officialIndex,
-            webSite: e['webSite'],
-            license: e['license'],
-            description: e['description'],
-            nsfw: e['nsfw'] == 'true',
-            type: type,
-          );
-        })
-        .toList();
-    // 过滤
-    if (c.search.value.isNotEmpty) {
-      extensionCards.removeWhere(
-        (element) =>
-            !element.name.toLowerCase().contains(c.search.value.toLowerCase()),
-      );
-    }
-    if (c.searchType.value != null) {
-      extensionCards.removeWhere(
-        (element) => element.type != c.searchType.value,
-      );
-    }
-    if (c.searchLang.value != 'all') {
-      extensionCards.removeWhere(
-        (element) => element.lang != c.searchLang.value,
-      );
+    // Read the reactive filters once, even when no records currently match.
+    final query = c.search.value.trim().toLowerCase();
+    final language = c.searchLang.value;
+    final filter = c.searchType.value;
+    final bundled = c.bundled, official = c.officialIndex;
+    final entries = <Map<String, String>>[];
+    final indices = Map<Map<String, String>, int>.identity();
+    ExtensionType typeOf(Map<String, String> entry) =>
+        _types[entry['type']] ?? ExtensionType.bangumi;
+    for (final entry in c.extensions) {
+      final name = entry['name'], lang = entry['lang'];
+      if (name == null ||
+          lang == null ||
+          entry['package'] == null ||
+          entry['version'] == null ||
+          (language != 'all' && language != lang) ||
+          (filter != null && typeOf(entry) != filter) ||
+          (query.isNotEmpty && !name.toLowerCase().contains(query))) {
+        continue;
+      }
+      indices[entry] = entries.length;
+      entries.add(entry);
     }
 
-    if (extensionCards.isEmpty) {
+    if (entries.isEmpty) {
       return Center(child: Text('extension-repo.empty'.i18n));
     }
 
+    // Filtering reuses the same record but can move it to another slot.
+    // A refreshed index supplies fresh records, even for the same package.
+    int? indexOf(Key key) => key is ObjectKey ? indices[key.value] : null;
+    Widget buildCard(BuildContext context, int index) {
+      final entry = entries[index];
+      return ExtensionCard(
+        key: ObjectKey(entry),
+        name: entry['name']!,
+        icon: entry['icon'],
+        version: entry['version']!,
+        package: entry['package']!,
+        lang: entry['lang']!,
+        url: entry['url'],
+        digest: entry['sha256'],
+        bundled: bundled,
+        officialIndex: official,
+        webSite: entry['webSite'],
+        license: entry['license'],
+        description: entry['description'],
+        nsfw: entry['nsfw'] == 'true',
+        type: typeOf(entry),
+      );
+    }
+
     final grid = PlatformBuildWidget(
-      androidBuilder: (context) => ListView(children: extensionCards),
+      androidBuilder: (context) => ListView.builder(
+        itemBuilder: buildCard,
+        itemCount: entries.length,
+        findChildIndexCallback: indexOf,
+      ),
       desktopBuilder: (context) => LayoutBuilder(
         builder: (context, constraints) {
           final count = ((constraints.maxWidth + 16) ~/ 280).clamp(1, 10);
-          return GridView.count(
-            crossAxisCount: count,
-            mainAxisExtent: 272,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 16,
-            children: extensionCards,
+          return GridView.builder(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: count,
+              mainAxisExtent: 272,
+              crossAxisSpacing: 16,
+              mainAxisSpacing: 16,
+            ),
+            itemBuilder: buildCard,
+            itemCount: entries.length,
+            findChildIndexCallback: indexOf,
           );
         },
       ),
     );
-    if (!c.bundled) return grid;
+    if (!bundled) return grid;
     return Column(
       children: [
         Padding(

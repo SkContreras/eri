@@ -43,6 +43,7 @@ class DiscoverThumbnail extends StatelessWidget {
       Size size, double ratio, {DiscoverEffects? effects}) {
     final safe = PublicCoverRequest.headers(url, headers);
     return resize(ExtendedNetworkImageProvider(url, headers: safe, cache: true,
+      retries: 0, printError: false,
       cacheKey: ImageDiskCache.requested(PublicCoverRequest.cacheKey(url, safe))),
       size, ratio, effects: effects);
   }

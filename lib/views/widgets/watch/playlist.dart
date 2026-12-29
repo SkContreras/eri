@@ -14,20 +14,23 @@ class PlayList extends fluent.StatelessWidget {
   final String title;
   final List<String> list;
   final int selectIndex;
-  final Function(int) onChange;
+  final ValueChanged<int> onChange;
+
+  int get _initialIndex =>
+      selectIndex >= 0 && selectIndex < list.length ? selectIndex : 0;
 
   Widget _buildAndroid(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(8),
-      color: Theme.of(context).colorScheme.background,
+      color: Theme.of(context).colorScheme.surface,
       child: ScrollablePositionedList.builder(
         itemCount: list.length,
-        initialScrollIndex: selectIndex,
+        initialScrollIndex: _initialIndex,
         itemBuilder: (context, index) {
           final contact = list[index];
           return PlaylistAndroidTile(
             title: contact,
-            selected: list[selectIndex] == contact,
+            selected: selectIndex == index,
             onTap: () {
               onChange(index);
             },
@@ -40,7 +43,7 @@ class PlayList extends fluent.StatelessWidget {
   Widget _buildDesktop(BuildContext context) {
     return ScrollablePositionedList.builder(
       itemCount: list.length,
-      initialScrollIndex: selectIndex,
+      initialScrollIndex: _initialIndex,
       padding: const EdgeInsets.all(8),
       itemBuilder: (context, index) {
         final contact = list[index];
@@ -49,7 +52,7 @@ class PlayList extends fluent.StatelessWidget {
           onPressed: () {
             onChange(index);
           },
-          selected: list[selectIndex] == contact,
+          selected: selectIndex == index,
         );
       },
     );
@@ -57,6 +60,7 @@ class PlayList extends fluent.StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (list.isEmpty) return const SizedBox.shrink();
     return PlatformBuildWidget(
       androidBuilder: _buildAndroid,
       desktopBuilder: _buildDesktop,
@@ -72,7 +76,7 @@ class PlaylistAndroidTile extends StatelessWidget {
     required this.selected,
   });
   final String title;
-  final Function() onTap;
+  final VoidCallback onTap;
   final bool selected;
 
   @override
@@ -82,7 +86,7 @@ class PlaylistAndroidTile extends StatelessWidget {
       child: Card(
         color: selected
             ? Theme.of(context).colorScheme.primary
-            : Theme.of(context).colorScheme.background,
+            : Theme.of(context).colorScheme.surface,
         child: Container(
           padding: const EdgeInsets.all(16),
           child: Text(
@@ -90,7 +94,7 @@ class PlaylistAndroidTile extends StatelessWidget {
             style: TextStyle(
               color: selected
                   ? Theme.of(context).colorScheme.onPrimary
-                  : Theme.of(context).colorScheme.onBackground,
+                  : Theme.of(context).colorScheme.onSurface,
             ),
           ),
         ),

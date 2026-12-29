@@ -48,7 +48,7 @@ ANIME4K_SHADERS = {
 } | {
     'data/flutter_assets/assets/anime4k/' + name + '.glsl'
     for name in ('CfL_Lite', 'SSIM_Downscale', 'CAS', 'ArtCNN_C4F16',
-                 'Eri_AA', 'Eri_Clean', 'Eri_Color')
+                 'Eri_AA', 'Eri_Clean', 'Eri_Color', 'Sameeri_Detail')
 }
 
 

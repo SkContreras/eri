@@ -1,11 +1,12 @@
 # Eri en el navegador
 
-Entra en [eri-watch-party.vercel.app](https://eri-watch-party.vercel.app/) desde tu equipo o teléfono. Puedes consultar el catálogo sin registro. Para ver episodios con otras personas o gestionar solicitudes, instala la versión de escritorio desde [GitHub Releases](https://github.com/SkContreras/eri/releases/latest).
+Entra en [eri-watch-party.vercel.app](https://eri-watch-party.vercel.app/) desde tu equipo o teléfono. Puedes consultar el catálogo sin registro. Para ver episodios con otras personas o gestionar solicitudes, [descarga Eri para tu sistema](https://eri-watch-party.vercel.app/instalar).
 
 | Página | Función |
 | --- | --- |
 | [Explorar](https://eri-watch-party.vercel.app/) | Busca un título, filtra por género o recorre tendencias, populares, emisiones, películas y la selección de Eri. Abre una ficha para ver la sinopsis, el año y los episodios disponibles en el catálogo. El botón de escritorio busca el título en tus fuentes de Eri. |
 | [Microsoft Store](https://eri-watch-party.vercel.app/tienda) | En `/tienda`, busca por nombre o autor y filtra por categoría. **Añadir a Eri** abre la revisión en Microsoft Store. **Añadir repositorio** abre el índice para elegir varias. Si no se abre, copia la URL del índice o del archivo. |
+| [Instalar Eri](https://eri-watch-party.vercel.app/instalar) | En Windows, descarga el instalador que sirve Microsoft o abre la ficha de la tienda. En Linux, elige una versión de GitHub Releases. También puedes [añadir Eri a Discord](https://eri-watch-party.vercel.app/instalar#discord). |
 | [Extensiones](https://eri-watch-party.vercel.app/extensiones) | Busca por nombre, autor o dominio y filtra por idioma o tipo. Instala desde la app o descarga el archivo sin registrarte. Inicia sesión para consultar **Instaladas** y **Mi cuenta**. |
 | [Mis listas](https://eri-watch-party.vercel.app/listas) | Inicia sesión para ver **Favoritos**, **Historial** y **Progreso**. Al entrar se incorporan los guardados del navegador. El marcador de una portada añade o quita el favorito. Puedes consultar listas públicas de AniList por nombre y estado. |
 | Enlaces compartidos | Las rutas `/anime/<id>?q=<título>`, `/anime/<id>/<episodio>?q=<título>` y `/post/<id>` abren una página intermedia. Pulsa **Abrir en Eri** para continuar en la aplicación. |
@@ -30,7 +31,8 @@ La web lee los ajustes de `localStorage` antes del primer renderizado y los actu
 
 - Un perfil tiene la ruta `/u/alias`. El servidor prepara las etiquetas Open Graph con el alias validado y arte de Eri. La existencia de la cuenta, sus fotos y sus contactos se consultan en la aplicación con acceso a Comunidad.
 - Una sala por Internet utiliza `/sala#ERI2.…`. El navegador extrae el fragmento, lo retira de la barra de direcciones y prepara el enlace de escritorio. El sitio acepta también el formato anterior `/#ERI2.…`. La tarjeta pública es común a las salas para que las vistas previas no divulguen el código ni el episodio.
-- El instalador de Windows y el lanzador de Linux registran `sameeri://` para el usuario del equipo. La aplicación en ejecución recibe estas acciones a través de una conexión local autenticada. Las rutas incluyen `u`, `amigos`, `sala`, `anime`, `post`, `music`, `accounts`, `extension` y `extensiones`. Los enlaces de extensiones se procesan fuera del chat. Los códigos de vinculación de una biblioteca quedan fuera de este flujo.
+- El instalador de Windows y el lanzador de Linux registran `sameeri://` para el usuario del equipo. La aplicación en ejecución recibe estas acciones a través de una conexión local autenticada. Las rutas incluyen `u`, `amigos`, `sala`, `anime`, `post`, `music`, `accounts`, `discord`, `extension` y `extensiones`. Los enlaces de extensiones se procesan fuera del chat. Los códigos de vinculación de una biblioteca quedan fuera de este flujo.
+- Los botones de [Discord](discord.md) abren una página HTTPS. Una ficha de anime con `abrir=1`, un acceso temporal `ERID1` o una vinculación `ERIG1` intentan abrir Eri una vez y conservan el botón manual. El navegador puede pedir confirmación. Las invitaciones privadas `ERI2` siempre esperan una pulsación. La vinculación de un servidor requiere confirmación en la aplicación.
 - La edición portátil puede utilizar las opciones de pegado en la aplicación. En Linux la migración automática de accesos directos conserva cualquier lanzador modificado a mano.
 
 ## Tienda de extensiones
@@ -43,7 +45,7 @@ Al compilar, [build_extensions.mjs](../tools/watch_party/build_extensions.mjs) c
 
 ## Publicación en GitHub Pages
 
-La [web del repositorio](https://skcontreras.github.io/eri/) incluye el catálogo, Extensiones, Mis listas, Amigos y Unirse a sala. Los guardados locales pertenecen al navegador y al sitio donde se crearon. Para compartir perfiles, salas, títulos, episodios y publicaciones, la aplicación conserva los enlaces de Vercel.
+La [web del repositorio](https://skcontreras.github.io/eri/) incluye la [página de instalación](https://skcontreras.github.io/eri/instalar/), el catálogo, Extensiones, Mis listas, Amigos y Unirse a sala. Los guardados locales pertenecen al navegador y al sitio donde se crearon. Para compartir perfiles, salas, títulos, episodios y publicaciones, la aplicación conserva los enlaces de Vercel.
 
 Ejecuta `node tools/watch_party/build_pages.mjs` para generar el sitio en `build/eri-pages`. Conserva las páginas de privacidad y condiciones al actualizar `gh-pages`. Comprueba el catálogo con cuenta en `/eri/extensiones/`, el acceso a Microsoft Store en `/eri/tienda/` y las huellas de `packages/index.json` antes de publicar.
 
@@ -53,7 +55,7 @@ Se usa [tools/watch_party/invite](../tools/watch_party/invite), con los recursos
 
 ```sh
 node tools/watch_party/build_web.mjs
-node --test tools/watch_party/test_invite.mjs tools/watch_party/test_share.mjs
+node --test tools/watch_party/test_invite.mjs tools/watch_party/test_share.mjs tools/watch_party/test_discord.mjs tools/discord/test_configure.mjs
 node tools/watch_party/serve_web.mjs
 ```
 
@@ -63,7 +65,7 @@ Comprueba también la tienda con `node tools/watch_party/test_store_browser.mjs`
 
 Con el mismo servidor local, ejecuta `node tools/watch_party/test_catalog_browser.mjs` para comprobar los guardados simultáneos en dos pestañas, la paginación, el historial, la recuperación tras un error y las tres rutas compartidas. Esta prueba usa un contexto de navegador temporal y respuestas simuladas de AniList.
 
-Publica **solo el contenido de** `build/eri-web` como raíz del proyecto de Vercel sin plantilla de framework. Incluye los recursos optimizados, rutas, cabeceras y la función de vista previa de perfil. Prueba primero las rutas de la tabla y una ruta de alias en una vista previa. En un dominio distinto, ajusta `origin` en [links.js](../tools/watch_party/invite/links.js), las URLs de las etiquetas sociales de [index.html](../tools/watch_party/invite/index.html) y `ERI_PARTY_SITE` en la compilación de escritorio. El catálogo usa la URL del proyecto y la clave publicable de Supabase en `account.js`. Actualiza también la política de contenido de `vercel.json` si cambias de proyecto. Mantén las claves privadas fuera de la web.
+Publica **solo el contenido de** `build/eri-web` como raíz del proyecto de Vercel sin plantilla de framework. Incluye los recursos optimizados, rutas, cabeceras, la función de vista previa de perfil y el [servicio de comandos de Discord](discord.md) en `/api/discord`. Solo Vercel ejecuta esa función. GitHub Pages sirve las páginas estáticas de catálogo, instalación y acceso. Prueba primero las rutas de la tabla y una ruta de alias en una vista previa. En un dominio distinto, ajusta `origin` en [links.js](../tools/watch_party/invite/links.js), las URLs de las etiquetas sociales de [index.html](../tools/watch_party/invite/index.html) y `ERI_PARTY_SITE` en la compilación de escritorio. El catálogo usa la URL del proyecto y la clave publicable de Supabase en `account.js`. Actualiza también la política de contenido de `vercel.json` si cambias de proyecto. Mantén las claves privadas fuera de la web.
 
 Para habilitar las cuentas en una instancia propia usa Supabase Auth con Google y Discord, habilita Vault y aplica en orden las migraciones [de cuenta](../supabase/migrations/20261220050217_account_preferences.sql), [de preferencias de pantalla](../supabase/migrations/20261220051959_portable_display_settings.sql) y [de biblioteca](../supabase/migrations/20261220055809_account_library.sql). En **Authentication → URL Configuration** permite las direcciones de retorno exactas de los dos catálogos y del cliente de escritorio.
 

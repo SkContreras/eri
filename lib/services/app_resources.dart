@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:jiruhub/edition.dart';
+import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/thumbnail_reuse.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/catalog_page_cache.dart';
@@ -83,6 +85,7 @@ class AppResources with WidgetsBindingObserver {
     _active = true;
     final binding = WidgetsBinding.instance;
     binding.addObserver(this);
+    if (isTvEdition) PlaybackIsolation.shared.addListener(_apply);
     _apply();
     final state = binding.lifecycleState;
     if (state != null) didChangeAppLifecycleState(state);
@@ -106,7 +109,8 @@ class AppResources with WidgetsBindingObserver {
   }
 
   void _apply() {
-    final restricted = _pressure || _hidden;
+    final playing = isTvEdition && PlaybackIsolation.shared.episodeReserved;
+    final restricted = _pressure || _hidden || playing;
     final mib = restricted
         ? math.min(16, budget.imageMiB ~/ 3)
         : budget.imageMiB;
@@ -120,6 +124,12 @@ class AppResources with WidgetsBindingObserver {
       restricted ? 1 : math.min(_originalWorkers, budget.workers),
     );
     if (restricted) _pool.closeIdle();
+    if (playing) {
+      // Evict only disposable responses. The active view still holds its
+      // current results, episode list and scroll position.
+      CatalogPageCache.shared.clear();
+      CatalogDetailCache.shared.clear();
+    }
   }
 
   @override
@@ -170,6 +180,7 @@ class AppResources with WidgetsBindingObserver {
   void dispose() {
     if (!_active) return;
     _active = false;
+    if (isTvEdition) PlaybackIsolation.shared.removeListener(_apply);
     WidgetsBinding.instance.removeObserver(this);
     _hide?.cancel();
     _recover?.cancel();

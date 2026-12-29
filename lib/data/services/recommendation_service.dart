@@ -1,12 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:jiruhub/data/providers/anime_discovery.dart';
+import 'package:jiruhub/models/catalog_media.dart';
 import 'package:jiruhub/models/recommendation_config.dart';
 import 'package:jiruhub/models/user_taste_profile.dart';
 
-typedef AnimeTaste = ({Map media, double weight, bool favorite});
+typedef AnimeTaste = ({CatalogMedia media, double weight, bool favorite});
 typedef RankedAnime = ({
-  Map media,
+  CatalogMedia media,
   double score,
   double? affinity,
   String? reason,
@@ -92,7 +93,7 @@ class RecommendationService {
   }
 
   static List<RankedAnime> rank(
-    Iterable<Map> candidates,
+    Iterable<CatalogMedia> candidates,
     Iterable<AnimeTaste> history, {
     Map<int, Map<int, int>> community = const {},
     Set<int> knownIds = const {},
@@ -103,7 +104,7 @@ class RecommendationService {
     bool adultAllowed = false,
     RecommendationConfig config = const RecommendationConfig(),
   }) {
-    final unique = <int, Map>{};
+    final unique = <int, CatalogMedia>{};
     final aliases = <String>{...knownTitles};
     for (final media in candidates) {
       final id = media['id'];
@@ -352,7 +353,7 @@ class RecommendationService {
     return result;
   }
 
-  static Map<int, int> franchises(Iterable<Map> media) {
+  static Map<int, int> franchises(Iterable<CatalogMedia> media) {
     final parent = <int, int>{};
     int root(int id) {
       final previous = parent[id];
@@ -367,7 +368,7 @@ class RecommendationService {
       final relations = item['relations'];
       final edges = relations is Map ? relations['edges'] : null;
       if (edges is! List) continue;
-      for (final edge in edges.whereType<Map>()) {
+      for (final edge in edges.whereType<Map<Object?, Object?>>()) {
         if (!const {
           'SEQUEL',
           'PREQUEL',
@@ -619,19 +620,19 @@ class RecommendationService {
     return (dot / math.sqrt(normA * normB)).clamp(0, 1).toDouble();
   }
 
-  static double? _average(Map media) {
+  static double? _average(CatalogMedia media) {
     final value = media['averageScore'];
     return value is num && value.isFinite
         ? value.clamp(0, 100).toDouble()
         : null;
   }
 
-  static int _votes(Map media) {
+  static int _votes(CatalogMedia media) {
     final stats = media['stats'];
     final rows = stats is Map ? stats['scoreDistribution'] : null;
     if (rows is! List) return 0;
     return rows
-        .whereType<Map>()
+        .whereType<Map<Object?, Object?>>()
         .map((row) => row['amount'])
         .whereType<int>()
         .where((n) => n > 0)

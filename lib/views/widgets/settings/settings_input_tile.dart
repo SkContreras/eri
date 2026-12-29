@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -15,7 +17,7 @@ class SettingsIntpuTile extends StatefulWidget {
   final String title;
   final String Function() buildSubtitle,buildText;
   final Widget trailing;
-  final Function(String) onChanged;
+  final FutureOr<void> Function(String) onChanged;
   final String? Function(String)? validator;
   final bool isCard,obscureText,enabled;
   @override
@@ -48,7 +50,7 @@ class _SettingsEditDialog extends StatefulWidget{
     required this.obscure,required this.save,required this.desktop,this.validator});
   final String title,initial;
   final bool obscure,desktop;
-  final Function(String) save;
+  final FutureOr<void> Function(String) save;
   final String? Function(String)? validator;
   @override
   State<_SettingsEditDialog> createState()=>_SettingsEditDialogState();

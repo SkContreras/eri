@@ -6,7 +6,6 @@ import 'package:jiruhub/views/pages/search/discover_grid_layout.dart';
 import 'package:jiruhub/views/pages/search/discover_poster.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,12 +14,16 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/pages/search/unified_catalog.dart';
 import 'discover_catalog_test.dart' show Source;
+import 'support/preview_fonts.dart';
 
 void main() {
   // This export needs downloaded covers, Linux fonts and an output directory.
   // Keep the regular test suite independent of those optional fixtures, while
   // still failing on missing fixtures when the preview workflow opts in.
   final previewEnabled = Platform.environment['ERI_DISCOVER_PREVIEW'] == '1';
+  setUpAll(() async {
+    if (previewEnabled) await loadPreviewFonts();
+  });
   for (final width in [1480, 1648, 1860, 390]) {
     testWidgets('render Discover at $width', (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -36,15 +39,6 @@ void main() {
           as List<dynamic>).cast<Map<String, dynamic>>();
       final entries = <ExtensionListItem>[];
       await tester.runAsync(() async {
-        final fonts = FontLoader('PreviewSans');
-        for (final file in ['DejaVuSans.ttf', 'DejaVuSans-Bold.ttf']) {
-          fonts.addFont(Future.value(ByteData.sublistView(File('/usr/share/fonts/truetype/dejavu/$file').readAsBytesSync())));
-        }
-        await fonts.load();
-        // flutter_tester does not load the application's icon font by default.
-        final icons = FontLoader('MaterialIcons')
-          ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-        await icons.load();
         for (final row in rows) {
           final file = File('$dir/cover-${row['index']}');
           final url = row['cover'] as String;

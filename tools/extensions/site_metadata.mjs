@@ -2,16 +2,17 @@
 // availability and counts. No cookies, page text, media players or saved images.
 import {readFile} from 'node:fs/promises';
 const sources = JSON.parse(await readFile('index.json','utf8'));
+const news = JSON.parse(await readFile('extensions/news.json','utf8'));
 const pages = [
   ...sources.map(s => s.package === 'mangadex.org' ? 'https://mangadex.org/' : s.webSite),
   'https://animeyt.cc/', 'https://okamisamatv.com/category/noticias-anime/page/2/',
-  'https://somoskudasai.com/', 'https://okamisamatv.com/category/noticias-anime/',
+  ...news.map(s => s.home),
   'https://somoskudasai.com/feed/', 'https://okamisamatv.com/category/noticias-anime/feed/'
 ];
 const allow = new Set(['animeav1.com', 'ww1.animefenix.vip', 'animex.one',
   'hentaila.com','www.1024terabox.com','jkanime.net','katanime.net','mangadex.org',
-  'tioanime.com','tiohentai.com','animeyt.cc','okamisamatv.com','somoskudasai.com']);
-const news = JSON.parse(await readFile('extensions/news.json','utf8'));
+  'tioanime.com','tiohentai.com','animeyt.cc','okamisamatv.com','somoskudasai.com',
+  'ramenparados.com','anmosugoi.com','areajugones.sport.es']);
 async function inspect(page) {
   const url = new URL(page);
   if (!allow.has(url.hostname) || url.protocol !== 'https:' || url.username || url.password || url.port) return;

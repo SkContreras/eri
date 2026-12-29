@@ -34,10 +34,14 @@ class _HorizontalListState extends State<HorizontalList> {
     super.dispose();
   }
 
-  _horzontalMove(bool left) {
+  void _horizontalMove(bool left) {
     if (!_controller.hasClients) return;
+    final position = _controller.position;
+    final target = (position.pixels + (left ? -500 : 500))
+        .clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
+    if (target == position.pixels) return;
     _controller.animateTo(
-      _controller.offset + (left ? -500 : 500),
+      target,
       duration: const Duration(milliseconds: 500),
       curve: Curves.ease,
     );
@@ -95,13 +99,13 @@ class _HorizontalListState extends State<HorizontalList> {
                 fluent.IconButton(
                     icon: const Icon(fluent.FluentIcons.chevron_left),
                     onPressed: () {
-                      _horzontalMove(true);
+                      _horizontalMove(true);
                     }),
                 const SizedBox(width: 8),
                 fluent.IconButton(
                   icon: const Icon(fluent.FluentIcons.chevron_right),
                   onPressed: () {
-                    _horzontalMove(false);
+                    _horizontalMove(false);
                   },
                 )
               ],
@@ -144,7 +148,7 @@ class _HorizontalListState extends State<HorizontalList> {
 class HorizontalTitle extends StatefulWidget {
   const HorizontalTitle(this.text, {super.key, required this.onClick});
   final String text;
-  final Function() onClick;
+  final VoidCallback onClick;
 
   @override
   State<HorizontalTitle> createState() => _HorizontalTitleState();

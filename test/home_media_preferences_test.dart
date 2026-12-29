@@ -23,7 +23,7 @@ void main() {
     final recovery = PreviewRecovery();
     final next = PreviewRecovery();
     try {
-      final settings = await Hive.openBox('settings');
+      final settings = await Hive.openBox<dynamic>('settings');
       await settings.putAll({
         SettingKey.homeYouTubePreview: true,
         SettingKey.homePerformanceProfile: 'cinematic',
@@ -51,7 +51,7 @@ void main() {
     final directory = await Directory.systemTemp.createTemp('home-media-settings-');
     Hive.init(directory.path);
     try {
-      var box = await Hive.openBox('settings');
+      var box = await Hive.openBox<dynamic>('settings');
       await box.putAll({
         SettingKey.homeAutoplay:true,
         SettingKey.homeYouTubePreview:true,
@@ -134,7 +134,7 @@ void main() {
     final directory = await Directory.systemTemp.createTemp('home-consent-settings-');
     Hive.init(directory.path);
     try {
-      var box = await Hive.openBox('settings');
+      var box = await Hive.openBox<dynamic>('settings');
       await box.putAll({
         SettingKey.homeOnlineDiscovery: false,
         SettingKey.homeMetadata: false,

@@ -43,7 +43,7 @@ class _Forum extends Community {
         'trending': [
           {'anime': 42, 'title': 'Primavera', 'average': 5, 'recent': 1},
         ],
-        'recommended': [],
+        'recommended': <Map<String, Object?>>[],
       };
     return {
       if (args['topic'] == 'a/42')

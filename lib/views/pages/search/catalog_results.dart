@@ -254,6 +254,7 @@ class CatalogResultsCache {
   List<({Extension source, List<ExtensionListItem>? rows, DiscoverFilterSelection nativeSelection})>? _sources;
   List<CatalogMedia>? _media;
   DiscoverIdentityIndex? _index;
+  String? coverFor(int release) => _index?.coverFor(release);
   Map<CatalogDestination, CatalogEvidence>? _evidence;
   String? _query;
   int? _preferredAnimeId;

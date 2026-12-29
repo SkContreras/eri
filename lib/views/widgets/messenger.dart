@@ -1,10 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart' as material;
 import 'package:flutter/widgets.dart';
 
-showPlatformSnackbar({
+void showPlatformSnackbar({
   required BuildContext context,
   required String content,
   String title = '',
@@ -13,7 +14,7 @@ showPlatformSnackbar({
 }) {
   if (Platform.isAndroid) {
     final message = Text("$title $content");
-    return material.ScaffoldMessenger.of(context).showSnackBar(
+    material.ScaffoldMessenger.of(context).showSnackBar(
       material.SnackBar(
         content: action == null || action is material.SnackBarAction
             ? message
@@ -21,18 +22,19 @@ showPlatformSnackbar({
         action: action is material.SnackBarAction ? action : null,
       ),
     );
+    return;
   }
-  return fluent.displayInfoBar(context, builder: (context, close) {
+  unawaited(fluent.displayInfoBar(context, builder: (context, close) {
     return fluent.InfoBar(
       title: Text(title),
       content: Text(content),
       action: action,
       severity: severity,
     );
-  });
+  }));
 }
 
-showPlatformDialog({
+Future<void> showPlatformDialog({
   required BuildContext context,
   required String title,
   required Widget? content,
@@ -40,7 +42,7 @@ showPlatformDialog({
   double? maxWidth,
 }) {
   if (Platform.isAndroid) {
-    return material.showDialog(
+    return material.showDialog<void>(
       context: context,
       builder: (context) {
         return material.AlertDialog(
@@ -52,7 +54,7 @@ showPlatformDialog({
       },
     );
   }
-  return fluent.showDialog(
+  return fluent.showDialog<void>(
     context: context,
     builder: (context) => fluent.ContentDialog(
       constraints: BoxConstraints(maxWidth: maxWidth ?? 368),

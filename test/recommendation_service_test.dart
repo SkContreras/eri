@@ -4,14 +4,14 @@ import 'package:jiruhub/data/services/recommendation_evaluation.dart';
 import 'package:jiruhub/data/services/recommendation_service.dart';
 import 'package:jiruhub/models/user_taste_profile.dart';
 
-Map media(
+Map<String, Object?> media(
   int id, {
   int rating = 70,
   int votes = 50,
   int popularity = 10,
   bool adult = false,
   List<String> genres = const ['Fantasy'],
-  List<Map> tags = const [],
+  List<Map<String, Object?>> tags = const [],
   int? sequel,
 }) => {
   'id': id,
@@ -222,7 +222,7 @@ void main() {
       'genre:Drama': 60,
       'genre:Action': 20,
     });
-    double affinity(Iterable<Map> batch, TraitFrequency? frequency) =>
+    double affinity(Iterable<Map<Object?, Object?>> batch, TraitFrequency? frequency) =>
         RecommendationService.rank(
           batch,
           history,

@@ -5,7 +5,7 @@ import 'package:jiruhub/views/widgets/detail/detail_continue_play.dart';
 import 'package:jiruhub/views/widgets/detail/detail_extension_tile.dart';
 import 'package:jiruhub/views/widgets/detail/detail_favorite_button.dart';
 import 'package:jiruhub/views/widgets/cache_network_image.dart';
-import 'package:jiruhub/views/widgets/cover.dart';
+import 'package:jiruhub/views/widgets/detail/detail_artwork.dart';
 
 class DetailAppbarflexibleSpace extends StatefulWidget {
   const DetailAppbarflexibleSpace({super.key, this.tag});
@@ -77,12 +77,7 @@ class _DetailAppbarflexibleSpaceState extends State<DetailAppbarflexibleSpace> {
               width: double.infinity,
               child: c.isLoading.value
                   ? const SizedBox.shrink()
-                  : Cover(
-                      alt: c.data.value?.title ?? '',
-                      url: c.backgorund,
-                      noText: true,
-                      headers: c.detail?.headers,
-                    ),
+                  : DetailArtwork.background(c.detail, c.tmdbDetail?.backdrop),
             ),
             Positioned.fill(
               child: DecoratedBox(

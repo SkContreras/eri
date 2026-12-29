@@ -19,15 +19,22 @@ class ExtensionSettingsPageController extends GetxController {
     super.onInit();
   }
 
-  onRefresh() async {
-    extension.value = ExtensionUtils.installedExtensions[package];
+  int _generation = 0;
+
+  Future<void> onRefresh() async {
+    final generation = ++_generation;
+    final selected = ExtensionUtils.installedExtensions[package];
+    bool current() => !isClosed && generation == _generation &&
+        identical(ExtensionUtils.installedExtensions[package], selected);
+    extension.value = selected;
     settings.clear();
     try {
       await ExtensionUtils.runtimes[package]?.ensureReady();
     } catch (error, stack) {
       logger.warning('Unable to initialize extension settings', error, stack);
     }
-    if (isClosed) return;
-    settings.assignAll(await DatabaseService.getExtensionSettings(package));
+    if (!current()) return;
+    final values = await DatabaseService.getExtensionSettings(package);
+    if (current()) settings.assignAll(values);
   }
 }

@@ -6,18 +6,19 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:jiruhub/data/services/discovery_cache_policy.dart';
 import 'package:jiruhub/data/services/discovery_response_cache.dart';
+import 'package:jiruhub/models/catalog_media.dart';
 import 'package:jiruhub/models/recommendation_config.dart';
 
-typedef CandidatePool = ({List<Map> media, Map<int, Map<int, int>> links});
+typedef CandidatePool = ({List<CatalogMedia> media, Map<int, Map<int, int>> links});
 typedef CandidateQuery =
-    Future<Map?> Function(
+    Future<Map<Object?, Object?>?> Function(
       String stage,
       String query,
       Map<String, dynamic> variables,
       CancelToken token,
     );
 typedef CandidateCacheWrite =
-    Future<void> Function(String key, Map value, CancelToken token);
+    Future<void> Function(String key, Map<Object?, Object?> value, CancelToken token);
 
 /// Retrieves candidate metadata; taste ranking is deliberately a separate step.
 /// The injected transport and cache make retries, expiry and permission changes
@@ -36,7 +37,7 @@ class CandidatePoolService {
   }) : clock = clock ?? DateTime.now;
 
   final CandidateQuery query;
-  final Future<Map?> Function(String) readCache;
+  final Future<Map<Object?, Object?>?> Function(String) readCache;
   final CandidateCacheWrite writeCache;
   final bool Function() allowed;
   final String rankingFields;
@@ -45,8 +46,8 @@ class CandidatePoolService {
   final DateTime Function() clock;
   final Duration budget;
   static const batchSize = 20;
-  static const empty = (media: <Map>[], links: <int, Map<int, int>>{});
-  final _memory = <String, Map>{};
+  static const empty = (media: <CatalogMedia>[], links: <int, Map<int, int>>{});
+  final _memory = <String, Map<Object?, Object?>>{};
   final _flights = CacheSingleFlight<(String, CancelToken), CandidatePool>();
   int _epoch = 0;
 
@@ -55,7 +56,7 @@ class CandidatePoolService {
     _memory.clear();
   }
 
-  Iterable<Map> get cachedMedia sync* {
+  Iterable<CatalogMedia> get cachedMedia sync* {
     if (!allowed()) return;
     for (final entry in _memory.entries) {
       if (DiscoveryCachePolicy.usable(
@@ -170,7 +171,7 @@ class CandidatePoolService {
       rotation: rotation,
       config: config,
     );
-    Map? saved = _memory[key];
+    Map<Object?, Object?>? saved = _memory[key];
     if (saved == null) {
       try {
         saved = await readCache(key);
@@ -197,9 +198,9 @@ class CandidatePoolService {
       bool withinBudget() => active() && stopwatch.elapsed < budget;
       final filter = adultAllowed ? '' : ',isAdult:false';
       final links = <int, Map<int, int>>{};
-      final media = <int, Map>{};
+      final media = <int, CatalogMedia>{};
       var failed = false;
-      Future<Map?> request(
+      Future<Map<Object?, Object?>?> request(
         String stage,
         String text,
         Map<String, dynamic> variables,
@@ -226,14 +227,14 @@ class CandidatePoolService {
         }
       }
 
-      List<Map> rows(Map? data, String name) {
+      List<CatalogMedia> rows(Map<Object?, Object?>? data, String name) {
         final section = data?[name];
         final values = section is Map ? section['media'] : null;
         if (values is! List) {
           failed = true;
           return [];
         }
-        return values.whereType<Map>().toList();
+        return values.whereType<CatalogMedia>().toList();
       }
 
       try {
@@ -291,7 +292,7 @@ class CandidatePoolService {
                 : null;
             if (seedId is! int || !ids.contains(seedId) || nodes is! List)
               continue;
-            for (final node in nodes.whereType<Map>()) {
+            for (final node in nodes.whereType<Map<Object?, Object?>>()) {
               final target = node['mediaRecommendation'];
               final id = target is Map ? target['id'] : null;
               if (target is! Map ||
@@ -306,7 +307,7 @@ class CandidatePoolService {
             }
           }
         }
-        List<int> idsFrom(List<Map> items) => items
+        List<int> idsFrom(List<CatalogMedia> items) => items
             .map((item) => item['id'])
             .whereType<int>()
             .where((id) => id > 0)
@@ -371,7 +372,7 @@ class CandidatePoolService {
         }
         // Hydration can finish out of order. Restore the fair acquisition order.
         final items =
-            <Map>[
+            <CatalogMedia>[
                   for (final id in ordered)
                     if (media.containsKey(id)) media.remove(id)!,
                   ...media.values,
@@ -433,7 +434,7 @@ class CandidatePoolService {
     return result.toList();
   }
 
-  void _remember(String key, Map saved) {
+  void _remember(String key, Map<Object?, Object?> saved) {
     _memory.remove(key);
     _memory[key] = saved;
     while (_memory.length > 6) {
@@ -443,8 +444,8 @@ class CandidatePoolService {
 
   static CandidatePool _decode(Object? data, {required bool adultAllowed}) {
     if (data is! Map || data['media'] is! List) return empty;
-    final media = <int, Map>{};
-    for (final item in (data['media'] as List).whereType<Map>()) {
+    final media = <int, CatalogMedia>{};
+    for (final item in (data['media'] as List).whereType<CatalogMedia>()) {
       final id = item['id'];
       if (id is int && id > 0 && (adultAllowed || item['isAdult'] == false)) {
         media[id] = item;

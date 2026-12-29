@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:jiruhub/utils/serial_task_queue.dart';
+
 /// Tracks torrent registrations owned by this application. Removing a player
 /// never stops the shared server or a hash another application player still owns.
 class TorrentLeaseRegistry {
@@ -15,18 +17,12 @@ class TorrentLeaseRegistry {
   final Future<void> Function(String) remove;
   final _owners = <String, int>{};
   final _removable = <String>{};
-  Future<void> _tail = Future<void>.value();
-
-  Future<T> _serialize<T>(Future<T> Function() work) {
-    final next = _tail.then((_) => work());
-    _tail = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
-    return next;
-  }
+  final _operations = SerialTaskQueue();
 
   Future<TorrentLease> acquire(
     Uint8List data, {
     required bool Function() isActive,
-  }) => _serialize(() async {
+  }) => _operations.run(() async {
     if (!isActive()) throw StateError('Torrent request canceled');
     Set<String>? before;
     try {
@@ -66,5 +62,5 @@ class TorrentLease {
   Future<void>? _releaseWork;
 
   Future<void> release() =>
-      _releaseWork ??= _registry._serialize(() => _registry._release(infoHash));
+      _releaseWork ??= _registry._operations.run(() => _registry._release(infoHash));
 }

@@ -5,6 +5,7 @@ import 'package:jiruhub/data/services/discovery_identity_key.dart';
 import 'package:jiruhub/data/services/offline_anime_database.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
 import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/models/catalog_media.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 
@@ -23,7 +24,7 @@ class HomeAnimeIdentity {
   static int? titleYear(String title) =>
       int.tryParse(_yearSuffix.firstMatch(title)?.group(1) ?? '');
 
-  static int? mediaYear(Map media) {
+  static int? mediaYear(CatalogMedia media) {
     final start = media['startDate'];
     return positiveId(media['seasonYear']) ??
         (start is Map ? positiveId(start['year']) : null);
@@ -51,7 +52,7 @@ class HomeAnimeIdentity {
 
   /// A source with a conflicting explicit year must not be selected.
   /// Exact title alone may be opened for inspection, but must not be bound.
-  static bool corroborates(Map media, Iterable<String> titles, Set<int> counts) {
+  static bool corroborates(CatalogMedia media, Iterable<String> titles, Set<int> counts) {
     final aliases = AnimeDiscovery.titles(media);
     final year = mediaYear(media);
     final matching = titles.where((title) => matchesTitle(title, aliases, year: year)).toList();
@@ -64,8 +65,8 @@ class HomeAnimeIdentity {
   }
 
   /// Do not bind when the same title/evidence fits different AniList IDs.
-  static Map? uniqueMatch(Iterable<Map> candidates, Iterable<String> titles, Set<int> counts) {
-    final matches = <int, Map>{};
+  static CatalogMedia? uniqueMatch(Iterable<CatalogMedia> candidates, Iterable<String> titles, Set<int> counts) {
+    final matches = <int, CatalogMedia>{};
     for (final candidate in candidates) {
       final id = positiveId(candidate['id']);
       if (id != null && corroborates(candidate, titles, counts)) {
@@ -96,7 +97,7 @@ class HomeAnimeIdentityStore {
   static String key(AnimeDestination source) =>
       discoveryIdentityKey(source.package, source.url);
 
-  static Map? cached(AnimeDestination source) {
+  static CatalogMedia? cached(AnimeDestination source) {
     if (!AnimeDiscovery.enabled) return null;
     final raw = JiruHubStorage.settings.get(key(source));
     return raw is Map && HomeAnimeIdentity.positiveId(raw['id']) != null ? raw : null;
@@ -164,7 +165,7 @@ class HomeAnimeIdentityStore {
     return known == null || known == id;
   }
 
-  static Future<void> remember(AnimeDestination source, Map media, {
+  static Future<void> remember(AnimeDestination source, CatalogMedia media, {
     required bool Function() current,
   }) async {
     final id = HomeAnimeIdentity.positiveId(media['id']);

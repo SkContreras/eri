@@ -2,70 +2,75 @@ import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
-import 'package:jiruhub/views/widgets/watch/playlist.dart';
 import 'package:jiruhub/controllers/watch/reader_controller.dart';
-import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/router.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
+import 'package:jiruhub/views/widgets/watch/playlist.dart';
 import 'package:window_manager/window_manager.dart';
 
-class ControlPanelHeader<T extends ReaderController> extends StatefulWidget {
-  const ControlPanelHeader(
-    this.tag, {
-    super.key,
-    required this.buildSettings,
-  });
+class ControlPanelHeader<T extends ReaderController<Object?>>
+    extends StatefulWidget {
+  const ControlPanelHeader(this.tag, {super.key, required this.buildSettings});
   final String tag;
-  final Widget Function(BuildContext context) buildSettings;
+  final WidgetBuilder buildSettings;
 
   @override
-  State<ControlPanelHeader> createState() => _ControlPanelHeaderState<T>();
+  State<ControlPanelHeader<T>> createState() => _ControlPanelHeaderState<T>();
 }
 
-class _ControlPanelHeaderState<T extends ReaderController>
-    extends State<ControlPanelHeader> {
-  late final _c = Get.find<T>(tag: widget.tag);
-  final fluent.FlyoutController _playListFlayoutcontroller =
-      fluent.FlyoutController();
-  final fluent.FlyoutController _settingFlayoutcontroller =
-      fluent.FlyoutController();
+class _ControlPanelHeaderState<T extends ReaderController<Object?>>
+    extends State<ControlPanelHeader<T>> {
+  fluent.FlyoutController? _playlistMenu;
+  fluent.FlyoutController? _settingsMenu;
+
+  @override
+  void dispose() {
+    _playlistMenu?.dispose();
+    _settingsMenu?.dispose();
+    super.dispose();
+  }
+
+  Widget _playlist(T reader, VoidCallback close) {
+    final names = reader.playList.map((e) => e.name).toList(growable: false);
+    return Obx(
+      () => PlayList(
+        title: reader.title,
+        list: names,
+        selectIndex: reader.index.value,
+        onChange: (index) {
+          close();
+          if (mounted && !reader.isClosed && index < reader.playList.length) {
+            reader.index.value = index;
+          }
+        },
+      ),
+    );
+  }
 
   Widget _buildAndroid(BuildContext context) {
+    final reader = Get.find<T>(tag: widget.tag);
     return SafeArea(
       child: Container(
         height: 60,
         color: Theme.of(context).scaffoldBackgroundColor,
         child: AppBar(
-          title: Text(_c.title),
+          title: Text(reader.title),
           actions: [
             IconButton(
-              onPressed: () {
-                showModalBottomSheet(
-                  context: context,
-                  builder: (context) => widget.buildSettings(context),
-                );
-              },
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                builder: widget.buildSettings,
+              ),
               icon: const Icon(Icons.settings),
             ),
             IconButton(
-              onPressed: () {
-                showModalBottomSheet(
-                  context: context,
-                  builder: (context) {
-                    return Obx(
-                      () => PlayList(
-                        title: _c.title,
-                        list: _c.playList.map((e) => e.name).toList(),
-                        selectIndex: _c.index.value,
-                        onChange: (value) {
-                          _c.index.value = value;
-                          Get.back();
-                        },
-                      ),
-                    );
-                  },
-                );
-              },
+              onPressed: reader.playList.isEmpty
+                  ? null
+                  : () => showModalBottomSheet<void>(
+                      context: context,
+                      builder: (sheet) =>
+                          _playlist(reader, () => Navigator.of(sheet).pop()),
+                    ),
               icon: const Icon(Icons.list),
             ),
           ],
@@ -75,73 +80,72 @@ class _ControlPanelHeaderState<T extends ReaderController>
   }
 
   Widget _buildDesktop(BuildContext context) {
-    return Obx(
-      () => Container(
-        width: double.infinity,
-        height: 40,
-        color: fluent.FluentTheme.of(context).micaBackgroundColor,
-        padding: const EdgeInsets.only(left: 16),
-        child: DragToMoveArea(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              fluent.IconButton(
-                icon: const Icon(fluent.FluentIcons.back),
-                onPressed: () {
-                  RouterUtils.pop();
-                },
+    final reader = Get.find<T>(tag: widget.tag);
+    final settings = _settingsMenu ??= fluent.FlyoutController();
+    final playlist = _playlistMenu ??= fluent.FlyoutController();
+    return Container(
+      width: double.infinity,
+      height: 40,
+      color: fluent.FluentTheme.of(context).micaBackgroundColor,
+      padding: const EdgeInsets.only(left: 16),
+      child: DragToMoveArea(
+        child: Row(
+          children: [
+            const fluent.IconButton(
+              icon: Icon(fluent.FluentIcons.back),
+              onPressed: RouterUtils.pop,
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Obx(() {
+                final index = reader.index.value;
+                final chapter = index >= 0 && index < reader.playList.length
+                    ? reader.playList[index].name
+                    : '';
+                return Text(
+                  reader.title + chapter,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                );
+              }),
+            ),
+            fluent.FlyoutTarget(
+              controller: settings,
+              child: fluent.IconButton(
+                icon: const Icon(fluent.FluentIcons.settings),
+                onPressed: () =>
+                    settings.showFlyout<void>(builder: widget.buildSettings),
               ),
-              const SizedBox(width: 16),
-              Text(_c.title + _c.playList[_c.index.value].name),
-              const Spacer(),
-              fluent.FlyoutTarget(
-                controller: _settingFlayoutcontroller,
-                child: fluent.IconButton(
-                  icon: const Icon(fluent.FluentIcons.settings),
-                  onPressed: () {
-                    _settingFlayoutcontroller.showFlyout(builder: (context) {
-                      return widget.buildSettings(context);
-                    });
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              fluent.FlyoutTarget(
-                controller: _playListFlayoutcontroller,
-                child: fluent.IconButton(
-                  icon: const Icon(fluent.FluentIcons.collapse_menu),
-                  onPressed: () {
-                    _playListFlayoutcontroller.showFlyout(builder: (context) {
-                      return SizedBox(
-                        width: 300,
-                        child: Obx(
-                          () => PlayList(
-                            title: _c.title,
-                            list: _c.playList.map((e) => e.name).toList(),
-                            selectIndex: _c.index.value,
-                            onChange: (value) {
-                              _c.index.value = value;
-                              router.pop();
-                            },
+            ),
+            const SizedBox(width: 8),
+            fluent.FlyoutTarget(
+              controller: playlist,
+              child: fluent.IconButton(
+                icon: const Icon(fluent.FluentIcons.collapse_menu),
+                onPressed: reader.playList.isEmpty
+                    ? null
+                    : () => playlist.showFlyout<void>(
+                        builder: (menu) => SizedBox(
+                          width: 300,
+                          child: _playlist(
+                            reader,
+                            () => fluent.Flyout.of(menu).close(),
                           ),
                         ),
-                      );
-                    });
-                  },
-                ),
+                      ),
               ),
-              SizedBox(
-                width: 138,
-                child: WindowCaption(
-                  backgroundColor: Colors.transparent,
-                  brightness: fluent.FluentTheme.of(context).brightness,
-                ),
-              )
-            ],
-          ),
+            ),
+            SizedBox(
+              width: 138,
+              child: WindowCaption(
+                backgroundColor: Colors.transparent,
+                brightness: fluent.FluentTheme.of(context).brightness,
+              ),
+            ),
+          ],
         ),
-      ).animate().fade(),
-    );
+      ),
+    ).animate().fade();
   }
 
   @override

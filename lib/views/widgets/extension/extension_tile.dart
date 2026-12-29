@@ -23,8 +23,13 @@ class ExtensionTile extends StatefulWidget {
 }
 
 class _ExtensionTileState extends State<ExtensionTile> {
-  final fluent.FlyoutController moreFlyoutController =
-      fluent.FlyoutController();
+  fluent.FlyoutController? _moreMenu;
+
+  @override
+  void dispose() {
+    _moreMenu?.dispose();
+    super.dispose();
+  }
 
   bool _changingEnabled = false;
 
@@ -138,6 +143,7 @@ class _ExtensionTileState extends State<ExtensionTile> {
   }
 
   Widget _buildDesktop(BuildContext context) {
+    final moreFlyoutController = _moreMenu ??= fluent.FlyoutController();
     final enabled = ExtensionUtils.isEnabled(widget.extension.package);
     return fluent.Card(
       child: Row(

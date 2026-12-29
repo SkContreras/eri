@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/services/media/episode_hls_adaptation.dart';
 import 'package:jiruhub/services/media/guarded_mp4_session.dart';
 import 'package:jiruhub/services/media/hls_segment_session.dart';
+import 'package:jiruhub/services/media/tv_video_policy.dart';
 import 'package:media_kit/media_kit.dart';
 
 enum EpisodeLink { unknown, fast, fragile }
@@ -147,17 +149,41 @@ class EpisodeBufferSession {
     Future<HlsSourceManifest?> probe, {
     required bool Function() active,
     required Future<bool> Function(String url, Map<String, String> headers) open,
+    void Function(Uri variant)? onTvVariant,
     bool allowLoopbackForTests = false,
   }) async {
     final source = _source;
     bool current() => source == _source && active();
     HlsSourceManifest? master;
     try {
-      master = await probe.timeout(const Duration(milliseconds: 700), onTimeout: () => null);
+      // Give a busy TV time to receive the small master before falling back
+      // to the provider default. A ready or cached manifest returns at once.
+      master = await probe.timeout(
+        const Duration(milliseconds: isTvEdition ? 2000 : 700),
+        onTimeout: () => null,
+      );
     } catch (_) {
       // A failed inspection must not prevent a direct open.
     }
     if (!current()) return false;
+    if (isTvEdition) {
+      // Let libmpv fetch the segments directly. A local HLS server would
+      // copy every segment through Dart and keep a second playlist in memory.
+      if (onTvVariant != null && master != null && master.master == Uri.tryParse(url)) {
+        final variant = TvVideoPolicy.initialVariant(master, mode);
+        if (variant != null) {
+          try {
+            if (await open(variant.uri.toString(), headers) && current()) {
+              onTvVariant(variant.uri);
+              return true;
+            }
+          } catch (_) {
+            // Some hosts only accept requests starting at the master.
+          }
+        }
+      }
+      return current() && await open(url, headers);
+    }
     if (master != null && master.master == Uri.tryParse(url)) {
       final session = await HlsSegmentSession.open(
         master,

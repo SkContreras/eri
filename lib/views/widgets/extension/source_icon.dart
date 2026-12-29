@@ -33,6 +33,14 @@ class SourceIcon extends StatelessWidget {
   // Local, source-specific symbols for missing favicons, unsupported image
   // formats, slow connections and disabled providers. No third-party proxy.
   (IconData, Color)? get _symbol {
+    switch (name.trim().toLowerCase()) {
+      case 'ramen para dos':
+        return (Icons.ramen_dining_rounded, const Color(0xffb94526));
+      case 'anmo sugoi':
+        return (Icons.auto_awesome_rounded, const Color(0xffa53170));
+      case 'areajugones':
+        return (Icons.sports_esports_rounded, const Color(0xff086e78));
+    }
     if (isStoreEdition) return null;
     final host = Uri.tryParse(webSite ?? '')?.host.replaceFirst(RegExp(r'^www\.'), '');
     final key = (host == null || host.isEmpty) ? name.trim().toLowerCase() : host;

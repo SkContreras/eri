@@ -20,8 +20,8 @@ class SearchAppBar extends StatefulWidget implements PreferredSizeWidget {
   final Widget? flexibleSpace;
   final double? toolbarHeight;
   final TextEditingController textEditingController;
-  final Function(String)? onSubmitted;
-  final Function(String)? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final ValueChanged<String>? onChanged;
   final String? hintText;
 
   @override

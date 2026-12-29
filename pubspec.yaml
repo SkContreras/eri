@@ -1,7 +1,7 @@
 name: jiruhub
 description: Sameeri - Anime, manga and novels streaming application
 publish_to: "none"
-version: 0.1.30+30
+version: 0.1.29+29
 
 environment:
   sdk: ">=3.9.0 <4.0.0"
@@ -47,7 +47,7 @@ dependencies:
   path: ^1.8.3
   xml: ^6.5.0
   path_provider: ^2.1.0
-  file_picker: ^6.1.1
+  file_picker: ^8.3.7
   scrollable_positioned_list: ^0.3.8
   tmdb_api: ^2.1.5
   url_launcher: ^6.1.5
@@ -56,8 +56,7 @@ dependencies:
   cookie_jar: ^4.0.8
   # Home YouTube preview host (D4); keep exact version until native validation.
   webview_core: 1.1.0
-  flutter_inappwebview: ^6.0.0
-  webview_cookie_manager: ^2.0.6
+  flutter_inappwebview: ^6.1.5
   html: 0.15.6
   csslib: ^1.0.2
   xpath_selector_html_parser: ^3.0.1
@@ -65,9 +64,11 @@ dependencies:
   # Android external player integration.
   android_intent_plus: ^4.0.2
   crypto: ^3.0.3
+  path_drawing: ^1.0.1
   cryptography: 2.9.0
   extended_image: ^8.2.0
-  image_gallery_saver: ^2.0.3
+  image: ^4.8.0
+  image_gallery_saver_plus: ^4.0.1
   flutter_socks_proxy: ^0.0.3
   logging: ^1.2.0
   share_plus: ^7.2.1
@@ -98,6 +99,7 @@ flutter:
     - assets/anime4k/
     - assets/i18n/
     - assets/community/
+    - assets/community/showcase/
     - assets/icon/logo.png
     - assets/icon/sameeri.png
     - assets/icon/anilist.jpg

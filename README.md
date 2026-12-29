@@ -2,14 +2,16 @@
   <img src="assets/icon/sameeri.png" width="96" alt="">
   <h1>Sameeri · サメeri</h1>
   <p>Busca anime, manga y novelas en tus fuentes favoritas y retoma cada serie donde la dejaste.</p>
-  <p><strong><a href="https://github.com/SkContreras/eri/releases/latest">Descargar para Windows y Linux</a></strong> · <a href="https://skcontreras.github.io/eri/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="docs/extensiones.md">Añadir extensiones</a> · <a href="docs/microsoft-store.md">Edición para Microsoft Store</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
+  <p><strong><a href="https://eri-watch-party.vercel.app/instalar">Descargar para Windows y Linux</a></strong> · <a href="docs/discord.md">Eri en Discord</a> · <a href="https://skcontreras.github.io/eri/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="docs/extensiones.md">Añadir extensiones</a> · <a href="docs/microsoft-store.md">Edición para Microsoft Store</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
 </div>
 
 ## Descargas de escritorio
 
 **[Sameeri para Windows y Linux](https://github.com/SkContreras/eri/releases/latest)** incluye extensiones, descargas y el actualizador de escritorio. Aquí encontrarás las instrucciones para esta edición.
 
-El **[paquete de prueba para Microsoft Store](docs/microsoft-store.md)** tiene su propio perfil y conserva el catálogo de AniList y el reproductor. Comienza sin fuentes de reproducción preinstaladas.
+La **[edición de Microsoft Store](docs/microsoft-store.md)** tiene su propio perfil y conserva el catálogo de AniList y el reproductor. Comienza sin fuentes de reproducción preinstaladas. En Windows puedes usar el [instalador web de Microsoft](https://eri-watch-party.vercel.app/instalar) o consultar la [ficha en Microsoft Store](https://apps.microsoft.com/detail/9nsmfghqb282?hl=es-ES&gl=US).
+
+Puedes [añadir Eri a tu cuenta de Discord](https://discord.com/oauth2/authorize?client_id=1581540769599193150&integration_type=1&scope=applications.commands) y probar `/eri ayuda`. Con `/eri anime` y `/eri episodio` puedes consultar una ficha ilustrada y abrir Eri. Usa `/eri sala` en tu servidor para encontrar salas activas o [vincular las tuyas](docs/discord.md#vincular-un-servidor). Los controles nuevos de Watch Party requieren una compilación compatible en ambos equipos.
 
 ![Descubrir con búsqueda en todas las fuentes, filtros y portadas de anime](docs/screenshots/descubrir.webp)
 
@@ -69,7 +71,7 @@ Si publicas tus propias series, consulta la [guía para crear y compartir extens
 
 ## Cambios en 0.1.16
 
-- **Comunidad y noticias** reúne en la barra izquierda las publicaciones y las noticias de SomosKudasai y Okami Sama TV. Busca, guarda y lee artículos dentro de Eri. Los guardados y seguimientos son locales. Los filtros de amigos y seguidos requieren que el servicio de Comunidad tenga la actualización del muro.
+- **Comunidad y noticias** reúne las publicaciones y las noticias de SomosKudasai, Ramen Para Dos, ANMO Sugoi, Areajugones y Okami Sama TV. El muro consulta los medios visibles cada 15 minutos y al volver si pasaron al menos 5 minutos desde la última consulta. Puedes elegir fuentes, buscar, guardar y leer artículos dentro de Eri. Los guardados, las lecturas y los seguimientos son locales. Los filtros de amigos y seguidos requieren que el servicio de Comunidad tenga la actualización del muro.
 - **Comentarios** abre la conversación del episodio identificado, con respuestas desplegables y opción de ocultar spoilers.
 - **Extensiones** permite elegir iconos locales y recordar un servidor por fuente. El selector separa el audio cuando el sitio lo identifica. [Consulta los medios y las fuentes compatibles](docs/fuentes-comentarios-noticias.md).
 - **Ajustes → Cuentas vinculadas** reúne AniList, el acceso social con Google o Discord y TMDB opcional. «Pegar y vincular» facilita el acceso a AniList en escritorio. Las credenciales personales utilizan el llavero del sistema. El catálogo básico funciona sin clave de TMDB. [Detalle de acceso y disponibilidad](docs/cuentas-vinculadas.md).

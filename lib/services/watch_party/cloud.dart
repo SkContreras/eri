@@ -32,6 +32,12 @@ class PartyCloud {
 
   final PartyInvite invite;
   final String token;
+  // Match the identifiers of the party relay without disclosing the invite
+  // or the participant credential to the achievements service.
+  late final medalProof = (
+    room: sha256.convert(utf8.encode(invite.room)).toString(),
+    member: sha256.convert(utf8.encode(token)).toString(),
+  );
   final PartyBadge? badge;
   final PartyData Function()? navigation;
   String? _tripId;

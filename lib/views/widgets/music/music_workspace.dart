@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/controllers/music_controller.dart';
+import 'package:jiruhub/views/widgets/music/music_position_builder.dart';
 import 'package:jiruhub/data/providers/anime_themes_provider.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'music_share.dart';
@@ -376,14 +377,17 @@ class _MusicMiniPlayer extends StatelessWidget {
               ),
             ),
           ),
-          LinearProgressIndicator(
-            minHeight: 2.5,
-            backgroundColor: Colors.white12,
-            value: player.loading
-                ? null
-                : total == 0
-                ? 0
-                : (player.position.inMilliseconds / total).clamp(0, 1),
+          MusicPositionBuilder(
+            player: player,
+            builder: (position) => LinearProgressIndicator(
+              minHeight: 2.5,
+              backgroundColor: Colors.white12,
+              value: player.loading
+                  ? null
+                  : total == 0
+                  ? 0
+                  : position / total,
+            ),
           ),
           SizedBox(
             height: 48.5,

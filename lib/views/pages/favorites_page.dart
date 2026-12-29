@@ -1,4 +1,5 @@
 import 'package:jiruhub/views/widgets/anilist_retry.dart';
+import 'package:jiruhub/views/achievements/showcase.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/services/app_resources.dart';
 import 'package:jiruhub/views/widgets/shell/empty_section.dart';
@@ -535,7 +536,9 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   }
 
   Widget _buildAndroid(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_title(context))),
+    appBar: AppBar(title: Text(_title(context)), actions: [
+      if (widget.type == null) const MedalButton(compact: true),
+    ]),
     body: Column(
       children: [
         if (_showAniList) _syncControls(context),
@@ -560,7 +563,10 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
               runSpacing: 8,
               children: [
                 SectionHeading(_title(context)),
-                if (_showAniList) _syncControls(context),
+                Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  if (widget.type == null) const MedalButton(),
+                  if (_showAniList) _syncControls(context),
+                ]),
               ],
             ),
           ),

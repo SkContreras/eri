@@ -1,8 +1,9 @@
+import 'package:jiruhub/services/achievements/medal_book.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/views/dialogs/remaster_dialog.dart';
 import 'package:jiruhub/views/widgets/watch/restoration_comparison.dart';
-import 'package:jiruhub/services/discord/discord_playback.dart';
+import 'package:jiruhub/services/media/episode_activity.dart';
 import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
 import 'dart:async';
@@ -13,8 +14,10 @@ import 'package:jiruhub/views/widgets/compatible_video.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
 import 'package:jiruhub/services/media/episode_video_controller.dart';
+import 'package:jiruhub/services/media/episode_stream_startup.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/views/pages/watch/video/anime4k_button.dart';
+import 'package:jiruhub/views/pages/watch/video/anime4k_badge.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as paths;
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -59,6 +62,29 @@ String downloadErrorLabel(BuildContext c, String? code) => switch (code) {
   'unsafeAddress' => downloadsText(c, 'Dirección no permitida.', 'Address not permitted.'),
   _ => downloadsText(c, 'No se pudo completar la transferencia.', 'Transfer could not be completed.'),
 };
+
+Future<void> showDownloadStorageError(
+  BuildContext context, {
+  bool choosingFolder = false,
+}) => showDialog<void>(
+  context: context,
+  builder: (dialog) => AlertDialog(
+    title: Text(downloadErrorLabel(dialog, 'storageError')),
+    content: choosingFolder
+        ? Text(downloadsText(
+            dialog,
+            'Elige una carpeta vacía. Solo puedes cambiarla si la biblioteca está vacía.',
+            'Choose an empty folder. You can only change it when the library is empty.',
+          ))
+        : null,
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(dialog).pop(),
+        child: Text(downloadsText(dialog, 'Cerrar', 'Close')),
+      ),
+    ],
+  ),
+);
 
 String downloadSize(int bytes) {
   if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toStringAsFixed(2) + ' GB';
@@ -144,14 +170,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
       await manager.chooseFolder(Directory(paths.join(parent, 'SameeriDownloads')),
         (path) => JiruHubStorage.settings.put(episodeDownloadFolderKey, path));
     } catch (_) {
-      if (mounted) {
-        await showDialog<void>(context: context, builder: (c) => AlertDialog(
-          title: Text(downloadErrorLabel(c, 'storageError')),
-          content: Text(downloadsText(c, 'Elige una carpeta vacía; cambia la ubicación solo con la biblioteca vacía.',
-            'Choose an empty folder; change location only with an empty library.')),
-          actions: [TextButton(onPressed: () => Navigator.of(c).pop(),
-            child: Text(downloadsText(c, 'Cerrar', 'Close')))]));
-      }
+      if (mounted) await showDownloadStorageError(context, choosingFolder: true);
     }
   }
 
@@ -168,12 +187,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     if (ok != true || !mounted) return;
     try { await manager.delete(entry.id); }
     catch (_) {
-      if (mounted) {
-        await showDialog<void>(context: context, builder: (c) => AlertDialog(
-          title: Text(downloadErrorLabel(c, 'storageError')),
-          actions: [TextButton(onPressed: () => Navigator.of(c).pop(),
-            child: Text(downloadsText(c, 'Cerrar', 'Close')))]));
-      }
+      if (mounted) await showDownloadStorageError(context);
     }
   }
 
@@ -853,8 +867,11 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
   Player? player;
   VideoController? video;
   StreamSubscription<String>? errors;
+  final _medals = MedalPlayback(MedalBook.shared);
+  StreamSubscription<Duration>? _medalPositions;
+  StreamSubscription<bool>? _playingChanges;
   Timer? saveTimer;
-  final _discord = DiscordPlayback();
+  final _activity = EpisodeActivity();
   final _viewport = EpisodeViewport();
   final _notices = OfflineEpisodeNotices();
   final _anime4K = Platform.isWindows || Platform.isLinux
@@ -898,7 +915,7 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
         _notices.show(downloadsText(context, notice.es, notice.en));
       });
       errors = p.stream.error.listen((_) {
-        unawaited(_discord.close());
+        unawaited(_activity.close());
         if (mounted && !closing) setState(() => failed = true);
       });
       await p.open(Media(widget.local.file.uri.toString()), play: false);
@@ -907,24 +924,40 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
         await p.setAudioTrack(AudioTrack.uri(widget.local.audio!.uri.toString()));
       }
       if (closing || failed) return;
-      opened = true;
-      if (widget.entry.position > 0) {
-        final duration = p.state.duration.inSeconds;
-        final resume = duration > 0 && widget.entry.position >= duration - 2 ? 0 : widget.entry.position;
-        if (resume > 0) await p.seek(Duration(seconds: resume));
-      }
-      if (closing) return;
+      final medalId = widget.entry.medalId ?? widget.entry.id;
+      _medalPositions = p.stream.position.listen((position) {
+        if (closing || failed || !lease.isActive || !p.state.playing || p.state.buffering) {
+          _medals.reset();
+          return;
+        }
+        _medals.sample(medalId, position.inSeconds, p.state.duration.inSeconds,
+          series: widget.entry.seriesKey == widget.entry.id ? null : widget.entry.seriesKey,
+          release: widget.entry.finishedRelease,
+          offline:true);
+      });
+      final resume = await offlineResumePosition(
+        widget.entry.position, p.state.duration, p.stream.duration,
+        closing: _shutdownRegistration!.whenClosing);
+      if (closing || failed) return;
+      if (resume > Duration.zero) await p.seek(resume);
+      if (closing || failed) return;
+      _playingChanges = p.stream.playing.listen((playing) {
+        if (playing || closing || failed || !opened) return;
+        _medals.reset();
+        unawaited(_savePosition(p));
+      });
       await p.play();
       if (closing) return;
+      opened = true;
       if (!failed && lease.isActive && widget.entry.allowPresence) {
         final entry = widget.entry;
-        _discord.attach(p, () => DiscordEpisode.download(
+        _activity.attach(p, () => DiscordEpisode.download(
           entry.title, entry.episode, entry.group,
         ), download: true);
       }
       saveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
         if (!closing && !failed && opened && p.state.playing) {
-          unawaited(episodeDownloads.savePosition(widget.entry.id, p.state.position));
+          unawaited(_savePosition(p));
         }
       });
       if (mounted) setState(() => loading = false);
@@ -933,17 +966,23 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
     }
   }
 
+  Future<void> _savePosition(Player p) => episodeDownloads.savePosition(
+    widget.entry.id, p.state.completed ? Duration.zero : p.state.position);
+
   Future<void> _release() async {
     closing = true;
     saveTimer?.cancel();
-    final stopDiscord = _discord.close();
+    _medals.reset();
+    final stopActivity = _activity.close();
     await startup;
     final p = player;
     try {
-      await stopDiscord;
+      await stopActivity;
       await errors?.cancel();
+      await _medalPositions?.cancel();
+      await _playingChanges?.cancel();
       if (p != null) {
-        if (opened && !failed) await episodeDownloads.savePosition(widget.entry.id, p.state.position);
+        if (opened && !failed) await _savePosition(p);
       }
     } finally {
       // Persistence or subscription failures must not skip native cleanup.
@@ -975,6 +1014,8 @@ class _OfflineEpisodePlayerState extends State<_OfflineEpisodePlayer> {
     return _notices.wrap(Scaffold(backgroundColor: Colors.black, appBar: AppBar(
       title: Text(widget.entry.title + ' · ' + widget.entry.episode),
       actions: [
+        if (!loading && !failed && _anime4K != null && MediaQuery.sizeOf(context).width >= 900)
+          Center(child: Anime4KOutput(_anime4K)),
         if (!loading && !failed) RestorationComparison(viewport: _viewport),
         if (!loading && !failed && _anime4K != null)
           Padding(

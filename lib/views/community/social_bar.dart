@@ -4,19 +4,28 @@ import 'package:get/get.dart' show Get, Inst, Obx;
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
+import 'package:jiruhub/data/services/search_source_access.dart';
+import 'package:jiruhub/services/profiles/banner_catalog.dart';
+import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/models/extension.dart';
+import 'package:jiruhub/models/home_performance_profile.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/services/community/desktop_links.dart';
 import 'package:jiruhub/services/repository_link.dart';
 import 'package:jiruhub/views/dialogs/extension_repositories.dart';
+import 'package:jiruhub/services/achievements/medal_account.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/services/profiles/profile_showcase.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
+import 'package:jiruhub/services/watch_party/guild_directory.dart';
+import 'package:jiruhub/services/watch_party/room_link.dart';
 import 'package:jiruhub/services/watch_party/session.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/watch/video/watch_party_dialog.dart';
 import 'package:window_manager/window_manager.dart';
 import 'forum.dart';
+import 'link_discord_guild.dart';
 import 'profile_art.dart';
 import 'social_panel.dart';
 import 'shared_anime_card.dart';
@@ -78,6 +87,9 @@ class SocialBarState extends State<SocialBar> {
 
   Future<void> _openLink(EriLink link) async {
     switch (link.kind) {
+      case EriDestination.discordGuild:
+        final ticket = GuildTicket.parse(link.value);
+        if (ticket != null) await linkDiscordGuild(context, ticket, es: es);
       case EriDestination.accounts:
         router.go('/settings?section=account', extra: ++_musicRequest);
       case EriDestination.catalog:
@@ -93,6 +105,14 @@ class SocialBarState extends State<SocialBar> {
       case EriDestination.post:
         await showForum(context, link: link, spanish: es);
       case EriDestination.anime:
+        if (link is LocalFavoriteLink) {
+          final row = link.local;
+          if (SearchSourceAccess.canOpen(row.package, requireAvailable: true) &&
+              DiscoverNavigation.detailLocation(row.package, row.url) != null) {
+            await DetailPage.open(context, package: row.package, url: row.url);
+            break;
+          }
+        }
         if (link.animeId != null) {
           await openSharedAnime(context, link, es: es);
           break;
@@ -123,11 +143,17 @@ class SocialBarState extends State<SocialBar> {
     final result = await showDialog<EriLink>(
       context: context,
       builder: (dialog) {
+        final performance = HomePerformanceProfile.parse(
+          JiruHubStorage.settings.get(SettingKey.homePerformanceProfile),
+        );
         final panel = SocialPanel(
           community: c,
           es: es,
           initial: page,
           target: target,
+          profileBlur: performance != HomePerformanceProfile.economy,
+          medalSync: MedalAccount.shared.sync,
+          showcaseStore: ShowcaseStore.onDevice(JiruHubStorage.settings),
         );
         if (!Get.isRegistered<PaletteController>()) return panel;
         final palette = Get.find<PaletteController>();
@@ -146,6 +172,18 @@ class SocialBarState extends State<SocialBar> {
     if (invitation != null && room.matchesInvitation(invitation)) {
       invitation = null;
     }
+    final door = RoomLink.parse(invitation ?? '');
+    var admitted = false;
+    if (door != null) {
+      if (room.lobby.link?.code == door.code) {
+        invitation = null;
+      } else {
+        invitation = await requestRoomAccess(context, door, es: es);
+        if (!mounted || invitation == null) return;
+        admitted = true;
+      }
+    }
+    // Keep the current room until after an approval and a confirmed switch.
     if (invitation != null && room.active) {
       final change = await showDialog<bool>(
         context: context,
@@ -178,6 +216,11 @@ class SocialBarState extends State<SocialBar> {
       await room.leave();
     }
     if (!mounted) return;
+    if (admitted && invitation != null && room.canStart) {
+      await room.join(invitation);
+      if (!mounted || room.active) return;
+      invitation = null;
+    }
     await showDialog<void>(
       context: context,
       builder: (_) => WatchPartyDialog(

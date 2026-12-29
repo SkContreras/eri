@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:jiruhub/services/media/artwork_preload.dart';
 import 'package:jiruhub/services/media/episode_video_controller.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
+import 'package:jiruhub/services/media/windows_texture_probe.dart';
 import 'package:jiruhub/services/windows_timings.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/theme/artwork_colors.dart';
@@ -248,6 +249,7 @@ class _Trial {
     final root = File(Platform.resolvedExecutable).parent.parent;
     final clip = File.fromUri(root.uri.resolve('cadence-24.mp4'));
     if (!clip.existsSync()) throw StateError('missing clip');
+    if (Platform.isWindows) installWindowsTextureProbe();
     MediaKit.ensureInitialized();
     final shutdown = PlaybackShutdown();
     final player = Player(

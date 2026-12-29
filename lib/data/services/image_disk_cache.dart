@@ -33,6 +33,14 @@ abstract final class ImageDiskCache {
     return key;
   }
 
+  /// Read only the exact file the public image provider just loaded.
+  /// Do not scan the cache or trigger a network request on a miss.
+  static Future<String?> cachedPath(String key) async {
+    if (!_name.hasMatch(key)) return null;
+    final dir = await getTemporaryDirectory();
+    return p.join(dir.path, cacheImageFolderName, key);
+  }
+
   static void _schedule(Duration delay) {
     _dirty = true;
     if (_timer != null || _running) return;

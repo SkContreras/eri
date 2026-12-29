@@ -8,10 +8,24 @@
 
 #include "video_output_manager.h"
 
+#include <dxgi1_2.h>
+
 VideoOutputManager::VideoOutputManager(
     flutter::TextureRegistrar* registrar,
     Microsoft::WRL::ComPtr<IDXGIAdapter> adapter)
     : adapter_(std::move(adapter)), registrar_(registrar) {}
+
+bool VideoOutputManager::HasHardwareAdapter() const {
+  Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+  DXGI_ADAPTER_DESC1 desc{};
+  if (!adapter_ || FAILED(adapter_.As(&adapter)) ||
+      FAILED(adapter->GetDesc1(&desc))) {
+    return false;
+  }
+  // WARP and the Microsoft Basic Render Driver can expose D3D11 too.
+  return !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) &&
+         !(desc.VendorId == 0x1414 && desc.DeviceId == 0x008c);
+}
 
 void VideoOutputManager::Create(
     int64_t handle,

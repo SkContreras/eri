@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:jiruhub/services/discord/discord_episode.dart';
+import 'package:jiruhub/services/external_browser_service.dart';
+import 'package:jiruhub/services/watch_party/guild_directory.dart';
+import 'package:jiruhub/utils/jiruhub_storage.dart';
 
+import 'discord_preview.dart';
 import 'settings_input_tile.dart';
 import 'settings_switch_tile.dart';
 import 'settings_tile.dart';
@@ -16,6 +22,7 @@ class DiscordSettings extends StatefulWidget {
     required this.save,
     required this.openPortal,
     this.panel = DiscordPanel.all,
+    this.openExternal = ExternalBrowserService.open,
   });
 
   final DiscordPanel panel;
@@ -23,6 +30,7 @@ class DiscordSettings extends StatefulWidget {
   final bool es;
   final Future<void> Function(DiscordOptions) save;
   final Future<void> Function() openPortal;
+  final Future<bool> Function(Uri) openExternal;
 
   @override
   State<DiscordSettings> createState() => _DiscordSettingsState();
@@ -157,6 +165,130 @@ class _DiscordSettingsState extends State<DiscordSettings> {
               buildValue: () => options.artwork,
               onChanged: (value) =>
                   _edit((current) => current.copyWith(artwork: value)),
+            ),
+          if (options.details)
+            SettingsSwitchTile(
+              title: _t(
+                'Mostrar botones en Discord',
+                'Show buttons on Discord',
+              ),
+              buildSubtitle: () => _t(
+                'Permite abrir la ficha, ver el episodio o instalar Eri. Decide el acceso a cada sala en Watch Party.',
+                'Open the anime or episode, or install Eri. Choose room access in Watch Party.',
+              ),
+              buildValue: () => options.links,
+              onChanged: (value) =>
+                  _edit((current) => current.copyWith(links: value)),
+            ),
+          ValueListenableBuilder<GuildBinding?>(
+            valueListenable: JiruHubStorage.discordGuild,
+            builder: (context, server, _) {
+              final pending = JiruHubStorage.credentialPending(
+                SettingKey.discordGuild,
+              );
+              if (server == null && !pending) {
+                return SettingsTile(
+                  title: _t('Salas de tu servidor', 'Server rooms'),
+                  buildSubtitle: () => _t(
+                    'Usa /eri sala → Vincular servidor en Discord para listar tus salas públicas o con solicitud en un servidor.',
+                    'Use /eri sala → Link server on Discord to list public or approval rooms on one server.',
+                  ),
+                );
+              }
+              return SettingsTile(
+                title: server == null
+                    ? _t('Servidor de Discord', 'Discord server')
+                    : _t(
+                        'Servidor · ${server.label}',
+                        'Server · ${server.label}',
+                      ),
+                buildSubtitle: () => [
+                  if (pending)
+                    server == null
+                        ? _t(
+                            'Desbloquea el llavero y reinicia Eri para recuperar el vínculo.',
+                            'Unlock the keyring and restart Eri to restore the link.',
+                          )
+                        : _t(
+                            'Vinculado solo durante esta sesión.',
+                            'Linked for this session only.',
+                          ),
+                  if (id != DiscordOptions.eriId ||
+                      !options.active ||
+                      !options.details ||
+                      !options.links)
+                    _t(
+                      'Para publicar salas, usa la aplicación de Eri con actividad, título y botones activados.',
+                      'To list rooms, use the Eri application with activity, title and buttons enabled.',
+                    ),
+                  _t('Desvincular servidor', 'Unlink server'),
+                ].join(' '),
+                trailing: const Icon(FluentIcons.remove_link),
+                onTap: () async {
+                  final unlink = await showDialog<bool>(
+                    context: context,
+                    builder: (dialog) => ContentDialog(
+                      title: Text(
+                        _t('¿Desvincular servidor?', 'Unlink server?'),
+                      ),
+                      content: Text(
+                        _t(
+                          'Tus salas dejarán de aparecer en /eri sala. Podrás vincular otro servidor desde Discord.',
+                          'Your rooms will disappear from /eri sala. You can link another server from Discord.',
+                        ),
+                      ),
+                      actions: [
+                        Button(
+                          onPressed: () => Navigator.pop(dialog, false),
+                          child: Text(_t('Cancelar', 'Cancel')),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(dialog, true),
+                          child: Text(_t('Desvincular', 'Unlink')),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (unlink == true &&
+                      identical(server, JiruHubStorage.discordGuild.value)) {
+                    await JiruHubStorage.saveDiscordGuild(null);
+                  }
+                },
+              );
+            },
+          ),
+          SettingsTile(
+            title: _t('Vista previa de Discord', 'Discord preview'),
+            buildSubtitle: () => _t(
+              'Prueba los botones con un ejemplo sin compartir actividad.',
+              'Preview the buttons with an example without sharing activity.',
+            ),
+            trailing: const Icon(FluentIcons.preview),
+            onTap: () {
+              unawaited(
+                showDialog<void>(
+                  context: context,
+                  builder: (_) =>
+                      DiscordPreview(options: options, es: widget.es),
+                ),
+              );
+            },
+          ),
+          if (id == DiscordOptions.eriId)
+            SettingsTile(
+              title: _t('Añadir Eri a Discord', 'Add Eri to Discord'),
+              buildSubtitle: () => _t(
+                'Usa /eri para buscar anime y abrir episodios desde Discord. Solo solicita el permiso de comandos.',
+                'Use /eri to search for anime and open episodes from Discord. Only commands are requested.',
+              ),
+              trailing: const Icon(FluentIcons.open_in_new_tab),
+              onTap: () async {
+                if (!await widget.openExternal(
+                  Uri.parse(DiscordOptions.installUrl),
+                )) {
+                  throw StateError('Discord unavailable');
+                }
+              },
             ),
           SettingsSwitchTile(
             title: _t(

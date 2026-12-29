@@ -12,7 +12,7 @@ class RecommendationEvaluationView extends StatelessWidget {
   });
   final RecommendationDiagnosticSnapshot snapshot;
   final RecommendationHoldoutReport report;
-  final Map interactions;
+  final Map<Object?, Object?> interactions;
   final bool spanish;
 
   String t(String es, String en) => spanish ? es : en;

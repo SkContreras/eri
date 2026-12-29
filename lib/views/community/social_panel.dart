@@ -1,12 +1,25 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:jiruhub/services/achievements/catalog.dart';
+import 'package:jiruhub/services/achievements/medal_book.dart';
+import 'package:jiruhub/services/achievements/medal_sync.dart';
 import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/views/achievements/showcase.dart';
+import 'package:jiruhub/services/profiles/banner_catalog.dart';
 import 'package:jiruhub/services/profiles/community.dart';
+import 'package:jiruhub/services/profiles/profile_book.dart';
+import 'package:jiruhub/services/profiles/profile_showcase.dart';
 import 'package:jiruhub/services/profiles/vault.dart';
 import 'package:jiruhub/views/pages/settings/community_settings.dart';
 import 'profile_art.dart';
+import 'profile_now_playing.dart';
+import 'profile_banner_studio.dart';
 import 'profile_editor.dart';
+import 'profile_favorites.dart';
+import 'profile_glass.dart';
+import 'profile_view.dart';
+import 'showcase_view.dart';
 import 'shared_anime_card.dart';
 import 'conversation.dart';
 
@@ -19,11 +32,21 @@ class SocialPanel extends StatefulWidget {
     required this.es,
     required this.initial,
     this.target,
+    this.showcaseStore,
+    this.medalBook,
+    this.medalSync,
+    this.profileBlur = true,
+    this.bannerCatalog = const AniListBannerCatalog(),
   });
   final Community community;
   final bool es;
   final SocialPage initial;
   final String? target;
+  final ShowcaseStore? showcaseStore;
+  final MedalBook? medalBook;
+  final MedalSync? medalSync;
+  final bool profileBlur;
+  final BannerCatalog bannerCatalog;
   @override
   State<SocialPanel> createState() => _SocialPanelState();
 }
@@ -33,6 +56,8 @@ typedef _Location = ({SocialPage page, Json? data});
 class _SocialPanelState extends State<SocialPanel> {
   Community get c => widget.community;
   late final _owner = c.code;
+  ShowcaseStore? get _store =>
+      _owner != null && c.card['code'] == _owner ? widget.showcaseStore : null;
   final _drafts = <String, ChatDraft>{};
   final _lookup = TextEditingController();
   late final List<_Location> _history = [(page: widget.initial, data: null)];
@@ -52,6 +77,7 @@ class _SocialPanelState extends State<SocialPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!c.busy) unawaited(c.refresh());
+      if (page == SocialPage.me) unawaited(widget.medalSync?.refresh());
     });
   }
 
@@ -178,13 +204,18 @@ class _SocialPanelState extends State<SocialPanel> {
     }
   }
 
+  bool get _favoritesOnly =>
+      page == SocialPage.edit && _history.last.data?['focusFavorites'] == true;
   String get _title => switch (page) {
     SocialPage.me => t('Mi perfil', 'My profile'),
     SocialPage.alerts => t('Notificaciones', 'Notifications'),
     SocialPage.inbox => t('Mensajes', 'Messages'),
     SocialPage.friends => t('Amigos', 'Friends'),
     SocialPage.person => t('Perfil', 'Profile'),
-    SocialPage.edit => t('Editar perfil', 'Edit profile'),
+    SocialPage.edit =>
+      _favoritesOnly
+          ? t('Editar favoritos', 'Edit favorites')
+          : t('Editar perfil', 'Edit profile'),
     SocialPage.chat => t('Conversación', 'Conversation'),
   };
 
@@ -219,6 +250,7 @@ class _SocialPanelState extends State<SocialPanel> {
     bool linked = true,
     Widget? actions,
   }) {
+    final profile = page == SocialPage.me || page == SocialPage.person;
     final unread = data['unread'] as int? ?? 0;
     final online = data['online'];
     final alias = data['alias'];
@@ -230,25 +262,37 @@ class _SocialPanelState extends State<SocialPanel> {
             online ? t('En línea', 'Online') : t('Sin conexión', 'Offline'),
         ].join(' · ');
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: EdgeInsets.only(bottom: profile ? 8 : 6),
       child: Material(
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(14),
+        color: profile
+            ? const Color(0x10ffffff)
+            : Theme.of(context).colorScheme.surfaceContainer,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: profile
+              ? const BorderSide(color: Color(0x20ffffff))
+              : BorderSide.none,
+        ),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: () => message
               ? _push(SocialPage.chat, data)
               : _profile(data['code'] as String),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            padding: EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: profile ? 7 : 11,
+            ),
             child: Row(
               children: [
                 Badge(
                   isLabelVisible: online == true,
                   backgroundColor: const Color(0xff67e4bf),
-                  alignment: Alignment.bottomRight,
+                  alignment: profile
+                      ? const Alignment(.65, .5)
+                      : Alignment.bottomRight,
                   smallSize: 10,
-                  child: ProfileArt(data),
+                  child: ProfileArt(data, size: profile ? 38 : 42),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -279,7 +323,12 @@ class _SocialPanelState extends State<SocialPanel> {
                     isLabelVisible: unread > 0,
                     child: IconButton(
                       tooltip: t('Enviar mensaje', 'Send a message'),
-                      icon: const Icon(Icons.send_outlined, size: 20),
+                      icon: Icon(
+                        profile
+                            ? Icons.chat_bubble_outline_rounded
+                            : Icons.send_outlined,
+                        size: 20,
+                      ),
                       onPressed: () => _push(SocialPage.chat, data),
                     ),
                   )
@@ -320,8 +369,12 @@ class _SocialPanelState extends State<SocialPanel> {
   final _peopleKey = GlobalKey();
   bool _scheduled = false;
   void _markVisibleActivity() {
-    if (_scheduled || c.busy || c.problem != null || page != SocialPage.alerts)
+    if (_scheduled ||
+        c.busy ||
+        c.problem != null ||
+        page != SocialPage.alerts) {
       return;
+    }
     _scheduled = true;
     final displayed = c.contacts;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -332,8 +385,9 @@ class _SocialPanelState extends State<SocialPanel> {
           !identical(displayed, c.contacts) ||
           c.busy ||
           c.problem != null ||
-          ModalRoute.of(context)?.isCurrent != true)
+          ModalRoute.of(context)?.isCurrent != true) {
         return;
+      }
       final viewport =
           _peopleKey.currentContext?.findRenderObject() as RenderBox?;
       if (viewport == null || !viewport.hasSize) return;
@@ -504,6 +558,112 @@ class _SocialPanelState extends State<SocialPanel> {
     );
   }
 
+  // A book injected without a sync service is the standalone offline demo.
+  // Real accounts use the same switch between verified and on-device awards
+  // as the library, including its consent dialog.
+  MedalBook? get _book {
+    final sync = widget.medalSync;
+    if (sync == null) return widget.medalBook;
+    return sync.enabled && sync.ready ? sync.verified : sync.local;
+  }
+
+  Widget? _verified(Json card) {
+    final sync = widget.medalSync;
+    final target = card['code'];
+    if (sync == null ||
+        target is! String ||
+        page != SocialPage.person ||
+        !c.friends.any((friend) => friend['code'] == target)) {
+      return null;
+    }
+    return VerifiedProfilePins(
+      key: ValueKey((target, _version)),
+      code: target,
+      es: widget.es,
+      source: sync,
+      builder: (verified) {
+        final prizes = verified.pins;
+        final number = verified.level;
+        final display = ProfileShowcase.parse(
+          null,
+        ).withPrizes(prizes, prizes, widget.es);
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ProfileHeading(
+                Icons.verified_rounded,
+                prizes.isNotEmpty
+                    ? t('Logros verificados', 'Verified achievements')
+                    : t('Nivel verificado', 'Verified level'),
+                trailing: number == null
+                    ? null
+                    : Text(
+                        t('Nivel $number', 'Level $number'),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+              ),
+              if (prizes.isNotEmpty)
+                ProfileShelf(es: widget.es, data: display, look: display.look),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget? _awardButton() {
+    final book = _book;
+    if (book == null) return null;
+    final verified = book == widget.medalSync?.verified;
+    return Tooltip(
+      message: verified
+          ? t('Ver mis logros verificados', 'See my verified achievements')
+          : t('Ver mis logros locales', 'See my local achievements'),
+      child: TextButton.icon(
+        onPressed: () =>
+            openMedalShowcase(context, es: widget.es, book: widget.medalBook),
+        icon: Badge(
+          isLabelVisible: book.hasNew,
+          child: Icon(
+            verified
+                ? Icons.verified_rounded
+                : Icons.workspace_premium_outlined,
+            size: 18,
+          ),
+        ),
+        label: Text('${book.earnedCount}/${Prize.values.length}'),
+      ),
+    );
+  }
+
+  ProfileShowcase get _myCollection =>
+      ProfileShowcase.parse(c.card['showcase']).withMedals(_book, widget.es);
+
+  Future<void> _cover() async {
+    if (page != SocialPage.me || _owner == null || c.code != _owner) return;
+    final card = c.card;
+    final collection = _myCollection;
+    final bytes = await chooseProfileBanner(
+      context,
+      community: c,
+      es: widget.es,
+      card: card,
+      look: collection.resolve(_store?.readLocal?.call(_owner)),
+      favorites: List<String>.from(card['favorites'] as List? ?? const []),
+      catalog: widget.bannerCatalog,
+      blur: widget.profileBlur,
+      book: _book,
+    );
+    if (mounted && bytes != null && c.code == _owner && page == SocialPage.me) {
+      _push(SocialPage.edit, {'cover': bytes});
+    }
+  }
+
   Widget _profilePage() {
     final me = page == SocialPage.me;
     final card = me ? c.card : person;
@@ -511,253 +671,400 @@ class _SocialPanelState extends State<SocialPanel> {
         .where((e) => e['code'] == card['code'])
         .firstOrNull;
     final favorites = (card['favorites'] as List? ?? const []).cast<String>();
-    final bio = card['bio'] as String? ?? '';
+    final bio = (card['bio'] as String? ?? '').trim();
+    final shortBio =
+        bio.length <= 86 && !bio.contains('\n') && EriLink.parse(bio) == null;
     final network = me
-        ? c.friends
+        ? c.friends.toList()
         : (card['connections'] as List? ?? const []).cast<Json>();
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+    final showNetwork = me || card['discoverable'] == true;
+    void edit() => _push(SocialPage.edit);
+    void manage() => _push(SocialPage.friends);
+    final actions = Wrap(
+      spacing: 7,
+      runSpacing: 5,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        ProfileHeader(card),
-        const SizedBox(height: 8),
-        Text(
-          card['name'] as String,
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        if (card['alias'] != null)
-          SelectableText(
-            '@${card['alias']}',
-            style: TextStyle(color: Theme.of(context).colorScheme.primary),
+        if (me) ...[
+          FilledButton.icon(
+            onPressed: edit,
+            icon: const Icon(Icons.edit_outlined, size: 17),
+            label: Text(t('Editar perfil', 'Edit profile')),
           ),
-        if (bio.isNotEmpty)
-          for (final line in bio.split('\n'))
-            Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 3),
-              child: switch (EriLink.parse(line.trim())) {
-                final link? when link.kind == EriDestination.anime =>
-                  SharedAnimeCard(
-                    link: link,
-                    es: widget.es,
-                    mine: me,
-                    inBio: true,
-                    open: () => Navigator.pop(context, link),
-                  ),
-                final link? => SharedLinkCard(link: link, mine: me, es: widget.es),
-                _ => Text(line, style: const TextStyle(height: 1.4)),
-              },
+          OutlinedButton.icon(
+            onPressed: _share,
+            icon: const Icon(Icons.link_rounded, size: 19),
+            label: Text(
+              c.alias == null
+                  ? t('Crear enlace', 'Create link')
+                  : t('Copiar enlace', 'Copy link'),
             ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            if (me) ...[
-              FilledButton.icon(
-                onPressed: () => _push(SocialPage.edit),
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                label: Text(t('Editar perfil', 'Edit profile')),
-              ),
-              OutlinedButton.icon(
-                onPressed: _share,
-                icon: const Icon(Icons.link),
-                label: Text(
-                  c.alias == null
-                      ? t('Crear enlace', 'Create link')
-                      : t('Copiar enlace', 'Copy link'),
-                ),
-              ),
-            ] else if (contact == null)
-              FilledButton.icon(
-                onPressed: c.busy ? null : () => _act('request', card),
-                icon: const Icon(Icons.person_add_alt),
-                label: Text(t('Enviar solicitud', 'Send request')),
-              )
-            else ...[
-              if (contact['kind'] == 'friend')
-                FilledButton.icon(
-                  onPressed: () => _push(SocialPage.chat, contact),
-                  icon: const Icon(Icons.send_outlined),
-                  label: Text(t('Mensaje', 'Message')),
-                ),
-              if (contact['kind'] == 'received')
-                FilledButton(
-                  onPressed: c.busy ? null : () => _act('accept', contact),
-                  child: Text(t('Aceptar solicitud', 'Accept request')),
-                ),
-              TextButton(
-                onPressed: c.busy ? null : () => _act('remove', contact),
-                child: Text(switch (contact['kind']) {
-                  'sent' => t('Cancelar solicitud', 'Cancel request'),
-                  'received' => t('Rechazar', 'Decline'),
-                  _ => t('Eliminar amistad', 'Remove friend'),
-                }),
-              ),
-            ],
-          ],
-        ),
-        if (me || favorites.isNotEmpty) ...[
-          _heading(t('Animes favoritos', 'Favorite anime')),
-          if (favorites.isEmpty)
-            Text(
-              t(
-                'Elige hasta ocho títulos al editar tu perfil.',
-                'Pick up to eight shows when editing your profile.',
-              ),
-            ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final item in favorites)
-                ActionChip(
-                  avatar: const Icon(Icons.favorite_rounded, size: 15),
-                  label: Text(item, overflow: TextOverflow.ellipsis),
-                  onPressed: () => Navigator.pop(
-                    context,
-                    EriLink(EriDestination.anime, item),
-                  ),
-                ),
-            ],
           ),
-        ],
-        if (me || card['discoverable'] == true) ...[
-          _heading(
-            t('Amigos · ${network.length}', 'Friends · ${network.length}'),
+        ] else if (contact == null)
+          FilledButton.icon(
+            onPressed: c.busy ? null : () => _act('request', card),
+            icon: const Icon(Icons.person_add_alt, size: 18),
+            label: Text(t('Enviar solicitud', 'Send request')),
+          )
+        else ...[
+          if (contact['kind'] == 'friend')
+            FilledButton.icon(
+              onPressed: () => _push(SocialPage.chat, contact),
+              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+              label: Text(t('Mensaje', 'Message')),
+            ),
+          if (contact['kind'] == 'received')
+            FilledButton(
+              onPressed: c.busy ? null : () => _act('accept', contact),
+              child: Text(t('Aceptar solicitud', 'Accept request')),
+            ),
+          TextButton(
+            onPressed: c.busy ? null : () => _act('remove', contact),
+            child: Text(switch (contact['kind']) {
+              'sent' => t('Cancelar solicitud', 'Cancel request'),
+              'received' => t('Rechazar', 'Decline'),
+              _ => t('Eliminar amistad', 'Remove friend'),
+            }),
           ),
-          if (network.isEmpty)
-            Text(
-              me
-                  ? t(
-                      'Aún no tienes amistades confirmadas.',
-                      'No confirmed friends yet.',
-                    )
-                  : t('Sin conexiones visibles.', 'No visible connections.'),
-            ),
-          for (final item in network) _tile(item, linked: me),
-          if (me)
-            TextButton.icon(
-              onPressed: () => _push(SocialPage.friends),
-              icon: const Icon(Icons.group_add_outlined),
-              label: Text(t('Gestionar amigos', 'Manage friends')),
-            ),
         ],
       ],
+    );
+    final favoriteSection = me || favorites.isNotEmpty
+        ? ProfileFavorites(
+            titles: favorites,
+            releases: profileFavoriteIds(favorites, card['favoriteIds']),
+            catalog: widget.bannerCatalog,
+            es: widget.es,
+            edit: me
+                ? () => _push(SocialPage.edit, {
+                    'focusFavorites':
+                        EriLink.validAlias(c.alias ?? '') &&
+                        LocalProfile.validName(c.name ?? ''),
+                  })
+                : null,
+          )
+        : null;
+    final people = showNetwork
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ProfileHeading(
+                Icons.people_outline_rounded,
+                t('Amigos', 'Friends'),
+                count: network.length,
+                trailing: me
+                    ? IconButton(
+                        onPressed: manage,
+                        tooltip: t('Gestionar amigos', 'Manage friends'),
+                        icon: const Icon(Icons.group_add_outlined, size: 19),
+                        visualDensity: VisualDensity.compact,
+                      )
+                    : null,
+              ),
+              if (network.isEmpty)
+                GlassTile(
+                  onTap: me ? manage : null,
+                  padding: const EdgeInsets.all(18),
+                  child: Text(
+                    me
+                        ? t('Añadir amigo', 'Add a friend')
+                        : t(
+                            'Sin conexiones visibles.',
+                            'No visible connections.',
+                          ),
+                    style: const TextStyle(color: profileMuted),
+                  ),
+                ),
+              if (network.isNotEmpty)
+                _ProfileFriends(
+                  contacts: network,
+                  tile: (item) => _tile(item, linked: me),
+                  es: widget.es,
+                ),
+            ],
+          )
+        : null;
+    return ProfileView(
+      key: ValueKey((page, card['code'], _history.length)),
+      card: card,
+      mine: me,
+      changeCover: me ? _cover : null,
+      collection: me ? _myCollection : null,
+      achievements: me ? _awardButton() : null,
+      verified: _verified(card),
+      es: widget.es,
+      store: me ? _store : null,
+      blur: widget.profileBlur,
+      online: me
+          ? (c.visible ? true : null)
+          : contact?['kind'] == 'friend'
+          ? (contact?['online'] as bool?)
+          : null,
+      back: _history.length > 1 ? _back : null,
+      refresh: _loading || c.busy
+          ? null
+          : me
+          ? () {
+              unawaited(c.refresh());
+              unawaited(widget.medalSync?.refresh());
+            }
+          : () => _profile(card['code'] as String),
+      loading: _loading || c.busy,
+      notice: _notice == null && c.problem == null
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Semantics(
+                liveRegion: true,
+                child: SelectableText(
+                  _notice ?? contactProblem(c.problem, widget.es),
+                  style: TextStyle(
+                    color: _notice == null
+                        ? Theme.of(context).colorScheme.error
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ),
+            ),
+      actions: c.activity.bound && (me || contact?['kind'] == 'friend')
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                actions,
+                ProfileNowPlaying(
+                  key: ValueKey((card['code'], _version)),
+                  community: c,
+                  es: widget.es,
+                  mine: me,
+                  code: card['code'] as String,
+                ),
+              ],
+            )
+          : actions,
+      bio: shortBio && bio.isNotEmpty
+          ? Text(bio, style: const TextStyle(fontSize: 14, height: 1.4))
+          : null,
+      recommendations: shortBio
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final line in bio.split('\n'))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 3),
+                    child: switch (EriLink.parse(line.trim())) {
+                      final link? when link.kind == EriDestination.anime =>
+                        SharedAnimeCard(
+                          link: link,
+                          es: widget.es,
+                          mine: me,
+                          inBio: true,
+                          open: () => Navigator.pop(context, link),
+                        ),
+                      final link? => SharedLinkCard(
+                        link: link,
+                        mine: me,
+                        es: widget.es,
+                      ),
+                      _ => Text(line, style: const TextStyle(height: 1.4)),
+                    },
+                  ),
+              ],
+            ),
+      sections: LayoutBuilder(
+        builder: (context, box) {
+          if (favoriteSection == null) return people ?? const SizedBox.shrink();
+          if (people == null) return favoriteSection;
+          if (box.maxWidth >= 704 &&
+              MediaQuery.textScalerOf(context).scale(14) <= 17) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 3, child: favoriteSection),
+                const SizedBox(width: 20),
+                Expanded(flex: 2, child: people),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [favoriteSection, const SizedBox(height: 16), people],
+          );
+        },
+      ),
     );
   }
 
   @override
-  Widget build(BuildContext context) => Dialog(
-    insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    clipBehavior: Clip.antiAlias,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 610, maxHeight: 740),
-      child: ListenableBuilder(
-        listenable: c,
-        builder: (context, _) {
-          if (c.code != _owner || !c.linked) {
-            return Center(
-              child: TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(t('Volver a entrar', 'Sign in again')),
-              ),
-            );
-          }
-          final error = c.problem;
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 9, 10, 10),
-                child: Row(
-                  children: [
-                    if (_history.length > 1) BackButton(onPressed: _back),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        _title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    if (page != SocialPage.edit && page != SocialPage.chat)
-                      IconButton(
-                        tooltip: t('Actualizar', 'Refresh'),
-                        onPressed: c.busy
-                            ? null
-                            : page == SocialPage.person
-                            ? () => _profile(person['code'] as String)
-                            : c.refresh,
-                        icon: const Icon(Icons.refresh_rounded),
-                      ),
-                    CloseButton(onPressed: () => Navigator.pop(context)),
-                  ],
-                ),
-              ),
-              if (_loading || c.busy)
-                const LinearProgressIndicator(minHeight: 2),
-              if (_notice != null || error != null && page != SocialPage.edit)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
-                  child: SelectableText(
-                    _notice ?? contactProblem(error, widget.es),
-                    style: TextStyle(
-                      color: _notice == null
-                          ? Theme.of(context).colorScheme.error
-                          : Theme.of(context).colorScheme.secondary,
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      c,
+      widget.medalBook,
+      widget.medalSync,
+      widget.medalSync?.local,
+      widget.medalSync?.verified,
+    ]),
+    builder: (context, _) {
+      if (c.code != _owner || !c.linked) {
+        return Dialog(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(t('Volver a entrar', 'Sign in again')),
+            ),
+          ),
+        );
+      }
+      if (page == SocialPage.me || page == SocialPage.person) {
+        return _profilePage();
+      }
+      final error = c.problem;
+      final editing = page == SocialPage.edit ? _myCollection : null;
+      final look = editing?.resolve(_store?.readLocal?.call(_owner!));
+      final body = Column(
+        mainAxisSize: _favoritesOnly ? MainAxisSize.min : MainAxisSize.max,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 9, 10, 10),
+            child: Row(
+              children: [
+                if (_history.length > 1) BackButton(onPressed: _back),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
-              Expanded(
-                child: KeyedSubtree(
-                  key: ValueKey((page, _history.length)),
-                  child: switch (page) {
-                    SocialPage.me || SocialPage.person => _profilePage(),
-                    SocialPage.edit => ProfileEditor(
-                      es: widget.es,
-                      community: c,
-                      onSaved: () {
-                        _back();
-                        setState(
-                          () =>
-                              _notice = t('Perfil guardado.', 'Profile saved.'),
-                        );
-                      },
-                    ),
-                    SocialPage.chat =>
-                      c.friends.any((e) => e['code'] == person['code'])
-                          ? Conversation(
-                              community: c,
-                              es: widget.es,
-                              target: c.friends.firstWhere(
-                                (e) => e['code'] == person['code'],
-                              ),
-                              draft: _drafts.putIfAbsent(
-                                person['code'] as String,
-                                ChatDraft.new,
-                              ),
-                              openProfile: () =>
-                                  _profile(person['code'] as String),
-                            )
-                          : _empty(
-                              Icons.person_off_outlined,
-                              t(
-                                'Esta amistad ya no está disponible.',
-                                'This friendship is no longer active.',
-                              ),
-                            ),
-                    _ => _people(),
-                  },
+                if (page != SocialPage.edit && page != SocialPage.chat)
+                  IconButton(
+                    tooltip: t('Actualizar', 'Refresh'),
+                    onPressed: c.busy ? null : c.refresh,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                CloseButton(onPressed: () => Navigator.pop(context)),
+              ],
+            ),
+          ),
+          if (_loading || c.busy) const LinearProgressIndicator(minHeight: 2),
+          if (_notice != null || error != null && page != SocialPage.edit)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
+              child: SelectableText(
+                _notice ?? contactProblem(error, widget.es),
+                style: TextStyle(
+                  color: _notice == null
+                      ? Theme.of(context).colorScheme.error
+                      : Theme.of(context).colorScheme.secondary,
                 ),
               ),
-            ],
-          );
-        },
-      ),
-    ),
+            ),
+          Flexible(
+            fit: _favoritesOnly ? FlexFit.loose : FlexFit.tight,
+            child: KeyedSubtree(
+              key: ValueKey((page, _history.length)),
+              child: switch (page) {
+                SocialPage.edit => ProfileEditor(
+                  appearance: (collection: editing!, look: look!),
+                  initialCover: _history.last.data?['cover'] as Uint8List?,
+                  favoritesOnly: _favoritesOnly,
+                  bannerCatalog: widget.bannerCatalog,
+                  medalBook: widget.medalBook,
+                  coverBook: _book,
+                  blur: widget.profileBlur,
+                  es: widget.es,
+                  community: c,
+                  onSaved: () {
+                    _back();
+                    setState(
+                      () => _notice = t('Perfil guardado.', 'Profile saved.'),
+                    );
+                  },
+                ),
+                SocialPage.chat =>
+                  c.friends.any((e) => e['code'] == person['code'])
+                      ? Conversation(
+                          community: c,
+                          es: widget.es,
+                          target: c.friends.firstWhere(
+                            (e) => e['code'] == person['code'],
+                          ),
+                          draft: _drafts.putIfAbsent(
+                            person['code'] as String,
+                            ChatDraft.new,
+                          ),
+                          openProfile: () => _profile(person['code'] as String),
+                        )
+                      : _empty(
+                          Icons.person_off_outlined,
+                          t(
+                            'Esta amistad ya no está disponible.',
+                            'This friendship is no longer active.',
+                          ),
+                        ),
+                _ => _people(),
+              },
+            ),
+          ),
+        ],
+      );
+      if (page == SocialPage.edit) {
+        return ProfileGlass(
+          width: _favoritesOnly ? 510 : 660,
+          blur: widget.profileBlur,
+          accent: look!.accent,
+          child: body,
+        );
+      }
+      return Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 610, maxHeight: 740),
+          child: body,
+        ),
+      );
+    },
+  );
+}
+
+// Building a tile can request the contact's avatar. Keep the initial set
+// small, even for public profiles with hundreds of visible connections.
+class _ProfileFriends extends StatefulWidget {
+  const _ProfileFriends({
+    required this.contacts,
+    required this.tile,
+    required this.es,
+  });
+
+  final List<Json> contacts;
+  final Widget Function(Json) tile;
+  final bool es;
+
+  @override
+  State<_ProfileFriends> createState() => _ProfileFriendsState();
+}
+
+class _ProfileFriendsState extends State<_ProfileFriends> {
+  int _limit = 4;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final contact in widget.contacts.take(_limit)) widget.tile(contact),
+      if (widget.contacts.length > _limit)
+        TextButton(
+          onPressed: () => setState(() => _limit += 8),
+          child: Text(widget.es ? 'Ver más amigos' : 'Show more friends'),
+        ),
+    ],
   );
 }

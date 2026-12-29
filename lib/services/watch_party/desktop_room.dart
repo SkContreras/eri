@@ -28,6 +28,7 @@ class DesktopRoom {
   late final session = PartySession(
     PartyPlayer(
       read: () => _player?.read(),
+      completed: () => _player?.completed?.call() ?? false,
       select: (id) => _player?.select(id) ?? false,
       seek: (ms) async => _player?.seek(ms),
       play: () async => _player?.play(),

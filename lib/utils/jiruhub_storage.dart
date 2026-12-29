@@ -1,6 +1,7 @@
 import 'package:jiruhub/edition.dart';
 import 'dart:convert';
 import 'package:jiruhub/services/accounts/credentials.dart';
+import 'package:jiruhub/services/watch_party/guild_directory.dart';
 import 'package:jiruhub/data/providers/tmdb_credential.dart';
 import 'dart:ffi' show Abi;
 import 'dart:io';
@@ -92,8 +93,10 @@ class JiruHubStorage {
       _credentials = vault;
       await Future.wait([
         vault.restore(SettingKey.aniListToken),
+        vault.restore(SettingKey.discordGuild),
         vault.restore(SettingKey.tmdbKey, publicOption: TmdbCredential.managed),
       ]);
+      discordGuild.value = GuildBinding.read(vault.value(SettingKey.discordGuild));
       try {
         await progress.sweep();
       } on FormatException {
@@ -234,7 +237,7 @@ class JiruHubStorage {
     }
     _initSetting(SettingKey.tmdbKey, "");
     _initSetting(SettingKey.autoCheckUpdate, true);
-    _initSetting(SettingKey.language, Platform.localeName.startsWith('es') ? 'es' : 'en');
+    _initSetting(SettingKey.language, isTvEdition || Platform.localeName.startsWith('es') ? 'es' : 'en');
     _initSetting(SettingKey.novelFontSize, 18.0);
     _initSetting(SettingKey.theme, 'system');
     _initSetting(SettingKey.enableNSFW, false);
@@ -266,7 +269,7 @@ class JiruHubStorage {
     _initSetting(SettingKey.homeFullPreview, false);
     _initSetting(SettingKey.homePerformanceProfile, 'balanced');
     _initSetting(SettingKey.homeRotation, true);
-    _initSetting(SettingKey.homeAnimations, true);
+    _initSetting(SettingKey.homeAnimations, !isTvEdition);
     _initSetting(SettingKey.homeRecommendationCount, 6);
     _initSetting(SettingKey.homeRotationSeconds, 12);
     _initSetting(SettingKey.windowSize, "1280,720");
@@ -275,11 +278,11 @@ class JiruHubStorage {
     _initSetting(SettingKey.windowsWebviewUA,
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0");
     _initSetting(SettingKey.discoverPreconnect, false);
-    _initSetting(SettingKey.discoverConcurrency, 5);
+    _initSetting(SettingKey.discoverConcurrency, isTvEdition ? 2 : 5);
     _initSetting(SettingKey.proxy, '');
     _initSetting(SettingKey.proxyType, 'DIRECT');
     _initSetting(SettingKey.saveLog, true);
-    _initSetting(SettingKey.subtitleFontSize, 46.0);
+    _initSetting(SettingKey.subtitleFontSize, isTvEdition ? 30.0 : 46.0);
     _initSetting(SettingKey.subtitleFontColor, Colors.white.value);
     _initSetting(SettingKey.subtitleFontWeight, 'bold');
     _initSetting(SettingKey.subtitleBackgroundColor, Colors.black.value);
@@ -316,6 +319,16 @@ class JiruHubStorage {
   };
 
   static AccountCredentials? _credentials;
+
+  // Only a random OS-keyring reference goes into this profile's Hive box.
+  static final discordGuild = ValueNotifier<GuildBinding?>(null);
+  static Future<void> saveDiscordGuild(GuildBinding? server) async {
+    final vault = _credentials;
+    if (vault == null) throw StateError('Profile not ready');
+    await vault.save(SettingKey.discordGuild, server?.credential ?? '');
+    discordGuild.value = server;
+  }
+
   static bool credentialPending(String key) => _credentials?.pending.contains(key) ?? false;
   static Future<void> saveAniListSession(String token, {String? userId}) {
     final extra = {if (userId != null) SettingKey.aniListUserId:userId};
@@ -392,6 +405,7 @@ class SettingKey {
   static const aniListToken = 'AniListToken';
   static const aniListUserId = 'AniListUserId';
   static const discordPresence = 'discord.presence.v1';
+  static const discordGuild = 'discord.guild.v1';
   static const viewerOptions = 'video.viewer.v1';
   static const aniSkip = 'video.aniSkip.enabled';
   static const introAutoSkip = 'video.aniSkip.autoIntro';
