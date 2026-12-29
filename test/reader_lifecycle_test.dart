@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -14,6 +15,9 @@ import 'package:jiruhub/models/history.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/pages/watch/reader/novel/novel_reader_content.dart';
 import 'package:jiruhub/views/pages/watch/reader/novel/novel_reader_settings.dart';
+import 'package:jiruhub/views/widgets/extension/extension_tile.dart';
+import 'package:jiruhub/views/widgets/watch/control_panel_header.dart';
+import 'package:jiruhub/views/widgets/watch/playlist.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 class _Source extends ExtensionService {
@@ -118,12 +122,89 @@ ExtensionMangaWatch _chapter(String id) =>
     ExtensionMangaWatch(urls: ['$id-0', '$id-1', '$id-2']);
 
 void main() {
+  final settings = _Settings();
+  setUpAll(() => JiruHubStorage.settings = settings);
+
+  testWidgets('closing reader and source menus disposes each controller', (
+    tester,
+  ) async {
+    const tag = 'menu-test';
+    const window = MethodChannel('window_manager');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(window, (call) async => false);
+    addTearDown(() => messenger.setMockMethodCallHandler(window, null));
+    final source = _Source();
+    final reader = _Reader(source);
+    Get.put<_Reader>(reader, tag: tag);
+    addTearDown(() => Get.reset());
+    for (var cycle = 0; cycle < 3; cycle++) {
+      await tester.pumpWidget(
+        fluent.FluentApp(
+          home: Column(
+            children: [
+              ControlPanelHeader<_Reader>(
+                tag,
+                buildSettings: (_) => const SizedBox.shrink(),
+              ),
+              ExtensionTile(source.extension),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final menus = tester
+          .widgetList<fluent.FlyoutTarget>(find.byType(fluent.FlyoutTarget))
+          .map((widget) => widget.controller)
+          .toList();
+      expect(menus, hasLength(3));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      for (final controller in menus) {
+        expect(() => controller.addListener(() {}), throwsFlutterError);
+      }
+    }
+    source.requests.single.complete(_chapter('a'));
+    await tester.pump();
+  });
+
+  testWidgets('the playlist selects one index even with repeated names', (
+    tester,
+  ) async {
+    final chosen = <int>[];
+    Future<void> show(List<String> names, int index) async {
+      await tester.pumpWidget(
+        fluent.FluentApp(
+          home: PlayList(
+            title: 'Book',
+            list: names,
+            selectIndex: index,
+            onChange: chosen.add,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    await show([], 0);
+    expect(find.byType(ScrollablePositionedList), findsNothing);
+    await show(['Special', 'Special'], 1);
+    final tiles = tester.widgetList<fluent.ListTile>(
+      find.byType(fluent.ListTile),
+    );
+    expect(tiles.map((tile) => tile.selected), [false, true]);
+    await tester.tap(find.text('Special').first);
+    await tester.pumpAndSettle();
+    expect(chosen, [0]);
+    await show(['Last'], 7);
+    expect(find.text('Last'), findsOneWidget);
+  });
+
   testWidgets(
     'novel keeps its list during scroll and persists one font choice',
     (tester) async {
       const tag = 'test-novel';
-      final settings = _Settings();
-      JiruHubStorage.settings = settings;
       final source = _Source(ExtensionType.fikushon);
       final reader = _Novel(source);
       Get.put<NovelController>(reader, tag: tag);

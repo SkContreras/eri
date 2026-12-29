@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -12,7 +14,7 @@ class SettingsSwitchTile extends StatefulWidget {
   final String title;
   final String Function()? buildSubtitle;
   final bool Function() buildValue;
-  final Function(bool) onChanged;
+  final FutureOr<void> Function(bool) onChanged;
   final bool isCard,enabled;
   @override
   State<SettingsSwitchTile> createState()=>_SettingsSwitchTileState();

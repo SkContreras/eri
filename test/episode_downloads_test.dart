@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:jiruhub/data/services/download_host_queue.dart';
 import 'package:jiruhub/data/services/episode_download_manager.dart';
 import 'package:jiruhub/data/services/episode_download_resolver.dart';
 import 'package:jiruhub/data/services/episode_download_transport.dart';
@@ -32,6 +33,19 @@ Future<void> until(bool Function() check) async {
 }
 
 void main() {
+  test('Retry-After accepts seconds and HTTP dates', () {
+    expect(DownloadHostQueue.retryAfter('15'), const Duration(seconds: 15));
+    expect(
+      DownloadHostQueue.retryAfter(
+        HttpDate.format(
+          DateTime.now().toUtc().add(const Duration(seconds: 25)),
+        ),
+      )!.inSeconds,
+      inInclusiveRange(23, 25),
+    );
+    expect(DownloadHostQueue.retryAfter('invalid'), isNull);
+  });
+
   test('offline presence requires a recorded non-adult source',(){
     final json=DownloadEntry(id:'example',title:'Test',group:'1',episode:'1',allowPresence:true).toJson();
     expect(DownloadEntry.fromJson(json,'example').allowPresence,isTrue);
@@ -41,8 +55,6 @@ void main() {
     expect(DownloadEntry.fromJson(json,'example').allowPresence,isFalse);
   });
   late Directory temp;
-  late HttpServer server;
-  late Uri base;
   late EpisodeDownloadTransport transport;
   var hits = <String,int>{};
   String? rangeHeader;
@@ -52,9 +64,16 @@ void main() {
     temp = await Directory.systemTemp.createTemp('episode-download-test');
     hits = {}; rangeHeader = null;
     releaseRange = Completer<void>();
-    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    base = Uri.parse('http://127.0.0.1:' + server.port.toString() + '/');
     transport = EpisodeDownloadTransport(allowLoopbackForTests: true, maxBytes: 1024 * 1024);
+  });
+
+  // Pure validation and library tests need neither a socket nor a network fixture.
+  Future<Uri> startServer() async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() async {
+      if (!releaseRange.isCompleted) releaseRange.complete();
+      await server.close(force: true);
+    });
     server.listen((req) async {
       final path = req.uri.path;
       hits[path] = (hits[path] ?? 0) + 1;
@@ -132,11 +151,10 @@ void main() {
         try { await response.close(); } catch (_) {}
       }
     });
-  });
+    return Uri(scheme: 'http', host: server.address.address, port: server.port, path: '/');
+  }
 
   tearDown(() async {
-    if (!releaseRange.isCompleted) releaseRange.complete();
-    await server.close(force: true);
     if (temp.existsSync()) await temp.delete(recursive: true);
   });
 
@@ -163,6 +181,7 @@ void main() {
 
   for (final type in ['mp4', 'hls']) {
     test('legacy $type episode completes and opens without a capability flag', () async {
+      final base = await startServer();
       final value = ExtensionBangumiWatch.fromJson({
         'type': type,
         'url': base.resolve(type == 'mp4' ? 'mp4' : 'master').toString(),
@@ -184,6 +203,7 @@ void main() {
   }
 
   test('an explicit refusal never reaches the network', () async {
+    final base = await startServer();
     final value = ExtensionBangumiWatch.fromJson({
       'type': 'mp4', 'url': base.resolve('mp4').toString(),
       'downloadAllowed': false,
@@ -212,6 +232,7 @@ void main() {
   });
 
   test('MP4 is streamed and verified with local subtitle', () async {
+    final base = await startServer();
     final dir = destination('direct');
     final result = await transport.transfer(
       DownloadMedia(base.resolve('mp4?token=secret'), hls: false,
@@ -225,6 +246,7 @@ void main() {
   });
 
   test('external audio is downloaded and verified, not silently discarded', () async {
+    final base = await startServer();
     final dir = destination('audio');
     final result = await transport.transfer(
       DownloadMedia(base.resolve('mp4'), hls:false, audio:base.resolve('mp4')),
@@ -239,6 +261,7 @@ void main() {
   });
 
   test('reject HTML and incomplete MP4', () async {
+    final base = await startServer();
     for (final path in ['html','truncated']) {
       await expectLater(transport.transfer(DownloadMedia(base.resolve(path), hls: false),
         destination(path), DownloadToken(), (_, __) {}), throwsA(isA<DownloadFailure>()));
@@ -246,6 +269,7 @@ void main() {
   });
 
   test('HLS master selects quality, local playlist contains only generated files', () async {
+    final base = await startServer();
     final dir = destination('hls');
     final result = await transport.transfer(DownloadMedia(base.resolve('master'), hls: true),
       dir, DownloadToken(), (_, __) {});
@@ -261,6 +285,7 @@ void main() {
   });
 
   test('low-data HLS selects smaller independent rendition', () async {
+    final base = await startServer();
     await transport.transfer(DownloadMedia(base.resolve('master'), hls: true, lowData: true),
       destination('low'), DownloadToken(), (_, __) {});
     expect(hits['/low'], 1);
@@ -268,6 +293,7 @@ void main() {
   });
 
   test('encrypted and non-final HLS do not request segments or keys', () async {
+    final base = await startServer();
     for (final path in ['encrypted','live']) {
       await expectLater(transport.transfer(DownloadMedia(base.resolve(path), hls: true),
         destination(path), DownloadToken(), (_, __) {}),
@@ -278,6 +304,7 @@ void main() {
   });
 
   test('duplicate clicks, fallback, persisted metadata, local open and delete', () async {
+    final base = await startServer();
     final root = destination('library');
     var resolutions = 0;
     Stream<DownloadMedia> resolve(EpisodeDownloadRequest r, DownloadToken t) async* {
@@ -308,6 +335,7 @@ void main() {
   });
 
   test('pause then restart in session, interrupted transfer never becomes ready', () async {
+    final base = await startServer();
     final root = destination('pause');
     var attempts = 0;
     final manager = EpisodeDownloadManager(directory: () => root, transport: transport,
@@ -326,6 +354,7 @@ void main() {
   });
 
   test('same representation resumes at exact offset with a strong ETag', () async {
+    final base = await startServer();
     final root = destination('range');
     final manager = EpisodeDownloadManager(directory: () => root, transport: transport,
       resolver: (_,__) async* { yield DownloadMedia(base.resolve('range'), hls:false); });
@@ -344,6 +373,7 @@ void main() {
   });
 
   test('one byte short keeps the checkpoint and resumes after a restart', () async {
+    final base = await startServer();
     final root = destination('range-limited');
     var free = 1024;
     var resolutions = 0;
@@ -385,6 +415,7 @@ void main() {
   });
 
   test('graceful shutdown restores public locator and verified partial without media secrets', () async {
+    final base = await startServer();
     final root = destination('restore-paused');
     final uri = base.resolve('range');
     final r = EpisodeDownloadRequest(identity:['restore'], title:'Fixture',
@@ -422,6 +453,7 @@ void main() {
   });
 
   test('verified alias prevents duplicate downloads when canonical catalog arrives', () async {
+    final base = await startServer();
     final root=destination('aliases');
     final original=EpisodeDownloadRequest(identity:['original'],seriesIdentity:['source-series'],
       title:'Original',group:'S1',episode:'1',candidates:const []);
@@ -459,7 +491,7 @@ void main() {
     var resolutions=0;
     final manager=EpisodeDownloadManager(directory:()=>destination('quota'),
       transport:transport,spaceProbe:(_) async=>100,diskReserveBytes:200,
-      resolver:(_,__) async* {resolutions++;yield DownloadMedia(base.resolve('mp4'),hls:false);});
+      resolver:(_,__) async* {resolutions++;});
     final r=request();
     await manager.enqueue(r);
     await until(()=>manager.entryFor(r.id)?.state==DownloadState.failed);
@@ -468,6 +500,7 @@ void main() {
   });
 
   test('byte reservation limits the total transfer', () async {
+    final base = await startServer();
     await expectLater(transport.transfer(DownloadMedia(base.resolve('mp4'),hls:false),
       destination('byte-limit'),DownloadToken(),(_,__) {},byteLimit:mp4.length-1),
       throwsA(isA<DownloadFailure>().having((e)=>e.code,'code','sizeLimit')));
@@ -484,6 +517,7 @@ void main() {
       freeSpace: false, fits: false),
   ]) {
     test('concurrent downloads recheck ${scenario.name} after an active transfer', () async {
+      final base = await startServer();
       final root = destination('concurrent-space');
       final first = request('first'), second = request('second');
       late EpisodeDownloadManager manager;
@@ -517,6 +551,7 @@ void main() {
   }
 
   test('a download waiting for space can be cancelled and retried', () async {
+    final base = await startServer();
     final root = destination('cancel-space-wait');
     final first = request('first'), second = request('second');
     final manager = EpisodeDownloadManager(
@@ -542,6 +577,7 @@ void main() {
   });
 
   test('capacity waiters keep their order ahead of newly started jobs', () async {
+    final base = await startServer();
     final root = destination('space-wait-order');
     final first = request('first'), second = request('second'), third = request('third');
     final resolved = <String>[];
@@ -570,6 +606,7 @@ void main() {
 
   for (final cancelSecond in [true, false]) {
     test('cancelling ${cancelSecond ? 'the first' : 'a later'} reservation waiter releases its turn', () async {
+      final base = await startServer();
       final root = destination('cancel-reservation-turn');
       final first = request('first'), second = request('second'), third = request('third');
       final cancelled = cancelSecond ? second : third;
@@ -610,6 +647,7 @@ void main() {
   });
 
   test('provider alternatives skip refusals and embeds then retry valid direct media', () async {
+    final base = await startServer();
     final value=ExtensionBangumiWatch.fromJson({
       'type':'browser','url':base.resolve('embed').toString(),
       'downloadAlternatives':[
@@ -643,6 +681,7 @@ void main() {
   });
 
   test('same-size corruption is detected before local playback', () async {
+    final base = await startServer();
     final root = destination('corruption');
     final manager = EpisodeDownloadManager(directory: () => root, transport: transport,
       resolver: (_,__) async* { yield DownloadMedia(base.resolve('mp4'), hls:false); });
@@ -657,6 +696,7 @@ void main() {
   });
 
   test('a missing sidecar survives restart and can be repaired without downloading', () async {
+    final base = await startServer();
     final root = destination('repair');
     EpisodeDownloadManager manager() => EpisodeDownloadManager(directory: () => root,
       transport: transport, resolver: (_,__) async* {
@@ -682,6 +722,7 @@ void main() {
 
   for (final staged in [false, true]) {
     test('recovers verified HLS journal with staged=$staged', () async {
+      final base = await startServer();
       final root = destination('journal');
       final first = EpisodeDownloadManager(directory: () => root, transport: transport,
         resolver: (_,__) async* { yield DownloadMedia(base.resolve('master'), hls: true); });
@@ -702,6 +743,7 @@ void main() {
   }
 
   test('a validated temporary record repairs torn metadata without another transfer',()async {
+    final base = await startServer();
     final root=destination('torn'),r=request();
     final first=EpisodeDownloadManager(directory:()=>root,transport:transport,
       resolver:(_,__) async*{yield DownloadMedia(base.resolve('mp4'),hls:false);});
@@ -734,6 +776,7 @@ void main() {
   });
 
   test('reopens unchanged media and detects changed bytes on later opens', () async {
+    final base = await startServer();
     final root = destination('reopen'), r = request();
     final manager = EpisodeDownloadManager(directory: () => root, transport: transport,
       resolver: (_,__) async* { yield DownloadMedia(base.resolve('mp4'), hls: false); });
@@ -750,6 +793,7 @@ void main() {
   });
 
   test('position writes are serialized, skip duplicates and preserve the manifest', () async {
+    final base = await startServer();
     final root = destination('position'), r = request();
     final manager = EpisodeDownloadManager(directory: () => root, transport: transport,
       resolver: (_,__) async* { yield DownloadMedia(base.resolve('mp4'), hls: false); });

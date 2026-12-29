@@ -1,10 +1,12 @@
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/data/services/anime_title_evidence.dart';
+import 'package:jiruhub/models/catalog_media.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/utils/public_cover_request.dart';
 
+export 'package:jiruhub/models/catalog_media.dart';
+
 typedef CatalogDestination = ({String package, String url});
-typedef CatalogMedia = Map<dynamic, dynamic>;
 
 class CatalogEvidence {
   const CatalogEvidence({

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:jiruhub/utils/i18n.dart';
 
-class DateTileDialog extends StatefulWidget {
+class DateTileDialog extends StatelessWidget {
   const DateTileDialog({
     super.key,
     required this.title,
@@ -9,48 +9,49 @@ class DateTileDialog extends StatefulWidget {
     required this.onChange,
     required this.onClear,
   });
+
   final String title;
   final DateTime? value;
-  final Function(DateTime) onChange;
-  final Function onClear;
+  final ValueChanged<DateTime> onChange;
+  final VoidCallback onClear;
 
-  @override
-  State<DateTileDialog> createState() => _DateTileDialogState();
-}
-
-class _DateTileDialogState extends State<DateTileDialog> {
-  Widget _buildContent() {
-    if (widget.value == null) {
-      return Text(widget.title);
-    }
-    return Text(widget.value.toString().split(' ')[0]);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () async {
-        // 日期选择器
-        final value = await showDatePicker(
-          context: context,
-          initialDate: widget.value,
-          firstDate: DateTime(1900),
-          lastDate: DateTime(2100),
-          cancelText: 'common.clear'.i18n,
-        );
-        if (value != null) {
-          widget.onChange(value);
-        } else {
-          widget.onClear();
-        }
-      },
-      child: Container(
-        color: Theme.of(context).cardColor,
-        child: Center(
-          child: _buildContent(),
-        ),
-      ),
+  Future<void> _pick(BuildContext context) async {
+    final first = DateTime(1900);
+    final last = DateTime(2100, 12, 31);
+    final current = value;
+    final selected = await showDatePicker(
+      context: context,
+      initialDate:
+          current == null || current.isBefore(first) || current.isAfter(last)
+          ? null
+          : current,
+      firstDate: first,
+      lastDate: last,
+      cancelText: 'common.cancel'.i18n,
     );
+    if (context.mounted && selected != null) onChange(selected);
   }
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).cardColor,
+    child: Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: () => _pick(context),
+            child: Center(
+              child: Text(value?.toIso8601String().split('T').first ?? title),
+            ),
+          ),
+        ),
+        if (value != null)
+          IconButton(
+            tooltip: 'common.clear'.i18n,
+            onPressed: onClear,
+            icon: const Icon(Icons.close, size: 18),
+          ),
+      ],
+    ),
+  );
 }

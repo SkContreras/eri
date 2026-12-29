@@ -1,12 +1,13 @@
 import 'dart:math' as math;
 
+import 'package:jiruhub/models/catalog_media.dart';
 import 'package:jiruhub/models/recommendation_config.dart';
 
 class UserTasteProfile {
   /// Safe tags retain their relevance weights. Genre weights are deliberately
   /// lower; the personalized candidate batch never determines trait frequency.
   static Map<String, double> features(
-    Map media, {
+    CatalogMedia media, {
     RecommendationConfig config = const RecommendationConfig(),
   }) {
     final result = <String, double>{};
@@ -18,7 +19,7 @@ class UserTasteProfile {
     }
     final tags = media['tags'];
     if (tags is List) {
-      for (final tag in tags.whereType<Map>()) {
+      for (final tag in tags.whereType<Map<Object?, Object?>>()) {
         final name = tag['name'];
         final rank = tag['rank'];
         if (name is! String ||
@@ -87,7 +88,7 @@ class TraitFrequency {
   final Map<String, int> counts;
   static const minimumDocuments = 80;
 
-  static TraitFrequency fromCatalog(Iterable<Map> media) {
+  static TraitFrequency fromCatalog(Iterable<CatalogMedia> media) {
     final seen = <int>{};
     final counts = <String, int>{};
     for (final item in media) {

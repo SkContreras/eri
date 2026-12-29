@@ -15,13 +15,13 @@ class ExtensionPageController extends GetxController {
     super.onInit();
   }
 
-  onRefresh() async {
+  void onRefresh() {
     extensions.assignAll(Map.of(ExtensionUtils.installedExtensions)
       ..removeWhere((key, value) => ExtensionUtils.internalPackage(value.package)));
     errors.assignAll(Map.of(ExtensionUtils.extensionErrorMap));
   }
 
-  callRefresh() {
+  void callRefresh() {
     if (isPageOpen) {
       onRefresh();
     } else {

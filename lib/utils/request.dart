@@ -87,13 +87,9 @@ class MiruRequest {
     await _storage.flush();
   }
 
-  static Future<void> setCookie(String cookies, String url) async {
-    final cookieList = cookies.split(';');
-    for (final cookie in cookieList) {
-      await _cookieJar.saveFromResponse(Uri.parse(url), [
-        Cookie.fromSetCookieValue(cookie),
-      ]);
-    }
+  static Future<void> setCookies(List<Cookie> cookies, String url) async {
+    if (cookies.isEmpty) return;
+    await _cookieJar.saveFromResponse(Uri.parse(url), cookies);
     await _storage.flush();
   }
 

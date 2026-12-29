@@ -33,6 +33,31 @@ void main() {
     HeroTmdbArtwork.clear();
   });
 
+  test('artwork reuses empty responses but retries malformed data', () async {
+    final dio = Dio(BaseOptions(baseUrl: TmdbCredential.baseUrl));
+    addTearDown(() => dio.close(force: true));
+    var calls = 0;
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      calls++;
+      handler.resolve(Response<Map<String, Object?>>(
+        requestOptions: options,
+        statusCode: 200,
+        data: {'results': calls == 1 ? null : <Object?>[], 'total_pages': 0},
+      ));
+    }));
+    Future<HeroTmdbImages> load(List<String> titles) => HeroTmdbArtwork.resolve(
+      titles: titles, year: 2023, format: 'TV', recommendation: true, dio: dio);
+    await load(['A|B']);
+    await load(['A|B']);
+    await load(['A|B']);
+    expect(calls, 2);
+    await load(['A', 'B']);
+    expect(calls, 3);
+    HeroTmdbArtwork.clear();
+    await load(['A|B']);
+    expect(calls, 4);
+  });
+
   const supported = {
     'MOVIE': 'movie',
     'TV': 'tv',
@@ -157,7 +182,7 @@ void main() {
     var requests = 0;
     dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
       requests++;
-      handler.resolve(Response(requestOptions: options, statusCode: 200, data: {}));
+      handler.resolve(Response(requestOptions: options, statusCode: 200, data: <String, Object?>{}));
     }));
 
     Future<void> check(String? format) async {

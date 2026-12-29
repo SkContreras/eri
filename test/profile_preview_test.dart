@@ -1,11 +1,12 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiruhub/views/community/profile_banner_studio.dart';
 import '../tools/community/preview_profile.dart';
+import 'support/preview_fonts.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -13,28 +14,7 @@ void main() {
   const key = Key('profile-preview');
   setUpAll(() async {
     if (destination == null) return;
-    final loader = FontLoader('Preview');
-    for (final weight in [
-      'Regular',
-      'Medium',
-      'SemiBold',
-      'Bold',
-      'ExtraBold',
-    ]) {
-      for (final folder in [
-        '/usr/share/fonts/noto',
-        '/usr/share/fonts/truetype/noto',
-      ]) {
-        final file = File('$folder/NotoSans-$weight.ttf');
-        if (!file.existsSync()) continue;
-        loader.addFont(file.readAsBytes().then(ByteData.sublistView));
-        break;
-      }
-    }
-    await loader.load();
-    await (FontLoader(
-      'MaterialIcons',
-    )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+    await loadPreviewFonts(family: 'Preview', preferNoto: true);
     await Directory(destination).create(recursive: true);
   });
 

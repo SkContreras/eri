@@ -51,7 +51,7 @@ class HeroTmdbSynopsis {
       return previous.overview;
     }
 
-    Future<Map> get(String path, [Map<String, dynamic> query = const {}]) async {
+    Future<Map<Object?, Object?>> get(String path, [Map<String, dynamic> query = const {}]) async {
       if (!allowed()) throw StateError('Synopsis lookup cancelled');
       final response = await TrailerProviderBackoff.shared.request<Response<dynamic>>(
         PreviewDiagnosticProvider.tmdb,
@@ -118,7 +118,7 @@ class HeroTmdbSynopsis {
     final preferred = {if (region != 'ES' || locale.length > 2) region, 'MX', 'ES'}.toList();
     String? best;
     var bestRank = preferred.length + 1;
-    for (final row in rows.whereType<Map>()) {
+    for (final row in rows.whereType<Map<Object?, Object?>>()) {
       if (row['iso_639_1'] != 'es') continue;
       final data = row['data'];
       final text = data is Map ? data['overview'] : null;

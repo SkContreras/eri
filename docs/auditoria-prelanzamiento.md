@@ -1,8 +1,43 @@
 # Auditoría previa al lanzamiento de Eri
 
-**Revisión en curso — 28 de diciembre de 2026, hora de Matamoros.** La rama `perf/auditoria-prelanzamiento` parte de [`feat/perfil-vitrina` en `5938d77`](https://github.com/SkContreras/eri/commit/5938d7739f56d92829b354f66d6290bb025b8f98). El [primer avance](https://github.com/SkContreras/eri/commit/3a691ee3bf59317e055f62e16ad1b8264552fd9e) dejó 64 archivos de código y pruebas revisados. La versión sigue en `0.1.28+28`. La auditoría no altera producción, el esquema de Supabase, las reglas de XP ni el catálogo de 50 logros.
+**Tercer avance documentado el 29 de diciembre de 2026 (UTC).** La rama `perf/auditoria-prelanzamiento` parte de [`feat/perfil-vitrina` en `5938d77`](https://github.com/SkContreras/eri/commit/5938d7739f56d92829b354f66d6290bb025b8f98). El [primer avance](https://github.com/SkContreras/eri/commit/3a691ee3bf59317e055f62e16ad1b8264552fd9e) dejó 64 archivos de código y pruebas revisados. La versión sigue en `0.1.28+28`. La auditoría no altera producción, el esquema de Supabase, las reglas de XP ni el catálogo de 50 logros.
 
 **Recomendación** — Mantener este avance en revisión hasta completar las comprobaciones de red, reproducción nativa y compilación de las plataformas de destino.
+
+## Resultado de la tercera pasada
+
+Se partió del [segundo avance](https://github.com/SkContreras/eri/commit/b153b2659870c405d48ba7cdb5c70e567de5c1d8). Se mantienen separadas esta rama, que incluye el perfil, y la [corrección de gráficos sobre el PR 72](https://github.com/SkContreras/eri/blob/fb752f3b1670fb97aaffa704e0613807417465c5/docs/conflictos-graficos.md). Para evaluar una versión con ambas mejoras hace falta integrar las dos.
+
+| Comprobación | Resultado local |
+| --- | --- |
+| Dart en `lib` y `test` | 0 errores y 0 advertencias, frente a 162 advertencias iniciales. Quedan 847 observaciones informativas. |
+| Duplicación en 526 archivos Dart de `lib`, sin código generado | 2 bloques de al menos 78 tokens y 184 tokens repetidos, frente a 20 bloques y 2.528 tokens iniciales. No quedan cuerpos de función idénticos de al menos 32 tokens. |
+| Flutter en Linux, 246 archivos de pruebas | **1.763 aprobadas, 151 omitidas, 0 fallidas**. |
+| Node y Python | 131 pruebas de Node aprobadas y una omitida por falta del servidor PostgreSQL local. 40 pruebas de Python aprobadas. |
+| Paquete de depuración de Flutter para Linux | Núcleo Dart y recursos generados. Flutter 3.50.1 dejó avisos de registro de `file_picker` en escritorio. |
+| Sitio web | TypeScript 6.0.3 comprobó en modo estricto los dos módulos nuevos y procesó 20 módulos TS y TSX. Se verificó la lógica de reproducción con cinco pruebas incluidas en el total de Node. |
+
+La ejecución utilizó el motor local `flutter_tester` con un proceso por archivo y el servicio de depuración desactivado. El lanzador habitual de Flutter necesita un puerto de escucha. La revisión automática rechazó su ejecución fuera del aislamiento. De las 151 omisiones, 128 dependían de sockets locales y 23 de otras condiciones como Windows, disco lleno, catálogo en línea o bibliotecas de vídeo. Se separó el servidor HTTP de los casos de descarga que solo validan datos o archivos. Se mantuvieron intactas las comprobaciones que sí ejercitan el transporte.
+
+Se generaron 31 capturas de perfil, seis de Store, una de comunidad y cuatro de Descubrir con recursos locales. Las de Descubrir emplearon imágenes de muestra del proyecto y cubrieron anchuras de 390, 1.480, 1.648 y 1.860 píxeles. Las pruebas de perfil, comunidad y Descubrir reutilizan [la carga de tipografías](../test/support/preview_fonts.dart).
+
+### Cambios que afectan al comportamiento
+
+- [Anime y recomendaciones](../lib/models/catalog_media.dart). El catálogo comparte un tipo para registros procedentes de JSON o Hive. Los límites entre datos almacenados y datos del modelo quedan explícitos. El análisis conserva la configuración estricta del proyecto.
+- [Portadas y logotipos](../lib/data/providers/hero_tmdb_artwork.dart). La selección respeta idioma, formato y resolución con una sola pasada. Un empate conserva el primer resultado válido. En 4.000 casos sintéticos sin empate se obtuvo la misma selección anterior. La mediana de 600 selecciones sobre galerías de 200 filas bajó de **100,163 a 14,185 ms** en 11 mediciones alternadas tras tres de calentamiento. La prueba mide la selección en memoria. Las búsquedas vacías válidas se recuerdan durante una hora. Los fallos de red y las búsquedas sin una lista de resultados permiten otro intento.
+- [Seguimiento en AniList](../test/tracking_fields_test.dart). Borrar un número o una fecha y cancelar la edición son acciones distintas. Las puntuaciones admiten coma decimal y los episodios exigen números enteros. Se rechazan los valores no finitos.
+- [Lector y extensiones](../test/reader_lifecycle_test.dart). Los menús liberan sus controladores, incluso después de aperturas sucesivas. La lista usa el índice para distinguir capítulos homónimos. Las respuestas tardías de ajustes se descartan al sustituir la extensión.
+- [Navegación de extensiones en Android](../test/extension_web_page_test.dart). La ficha resuelve rutas relativas y enlaces absolutos. Al cerrarla, una única escritura agrupa las cookies del mismo origen si la fuente sigue activa. La integración de escritorio mantiene su sesión independiente.
+- [Servidor de descargas](../test/bt_server_test.dart). Sin ejecutable instalado se cancela la consulta periódica. Abrir los ajustes o instalarlo vuelve a comprobar el estado. Las consultas simultáneas esperan el mismo resultado y se consumen las salidas del subproceso para evitar el bloqueo de sus tuberías. Una actualización descarga primero en una carpeta temporal junto al destino. Las pruebas usan respuestas locales simuladas y comprueban que una transferencia vacía o con longitud incorrecta conserva la instalación previa.
+- [Vídeo de fondo de la web](../Web/src/components/BackgroundVideo.tsx). Seis vistas comparten el componente. Se inicia al entrar en pantalla, se pausa si deja de verse o la pestaña está oculta y se libera al salir de la ruta. Con reducción de movimiento o ahorro de datos detectado se muestra un fondo estático sin solicitar el vídeo. El archivo de 7,6 MB se conserva. [Pruebas del ciclo de reproducción](../Web/test/background-video.test.mjs).
+
+### Prueba conjunta con los cambios de vídeo
+
+Se combinaron localmente los archivos de esta auditoría con [`fix/graficos-reproduccion` en `fb752f3`](https://github.com/SkContreras/eri/commit/fb752f3b1670fb97aaffa704e0613807417465c5) en una copia temporal sin modificar ninguna de las ramas. No hubo conflictos. Pasaron **338 pruebas de Flutter** en 40 archivos seleccionados, con 39 omisiones y cero fallos. Estos casos se solapan con las pasadas independientes y no se suman a ellas. También pasaron 24 pruebas de Store y 17 de scripts.
+
+La copia conjunta compiló el paquete de depuración en Linux y el complemento nativo de vídeo. Las pruebas con AddressSanitizer y UndefinedBehaviorSanitizer cubrieron la sustitución de texturas de Windows simulada y la cola Linux de GLib. La comprobación de fugas de LeakSanitizer quedó desactivada por las restricciones del entorno. La señal de entrega a Flutter no permite confirmar por sí sola qué se vio en un monitor físico.
+
+En la rama gráfica, las pruebas específicas dieron 225 casos aprobados y siete omitidos. El caso de Store con la detección de GPU ausente correspondía a la biblioteca de demostración anterior. El paquete de escritorio actual ya utilizaba su propio controlador. Los detalles y la lista de comprobaciones en Windows figuran en el [informe de gráficos](https://github.com/SkContreras/eri/blob/fb752f3b1670fb97aaffa704e0613807417465c5/docs/conflictos-graficos.md).
 
 ## Segunda pasada
 
@@ -65,10 +100,11 @@ Las cifras describen ensayos locales y cargas controladas. No permiten deducir F
 
 ## Comprobaciones pendientes
 
-1. Ejecutar la batería completa con la versión fijada de Flutter, red local habilitada y las bibliotecas nativas de CI. Repetir la compilación sobre la punta de esta rama. Confirmar la selección de archivos de escritorio por el aviso de `file_picker`.
+1. Ejecutar la batería completa con la versión fijada de Flutter, red local habilitada y las bibliotecas nativas de CI. Confirmar la selección de archivos de escritorio por el aviso de `file_picker`.
 2. Comprobar reproducción, apagado, subtítulos y vídeo musical con audio disponible. mpv se bloqueó también fuera de Eri con un vídeo local. Falta validar esas rutas en un equipo compatible.
-3. Instalar las dependencias web y compilar en un entorno con acceso al registro de npm. Aquí falló la resolución de nombres. Medir la carga del vídeo de fondo de 7,6 MB y valorar una variante sin audio para las seis vistas que repiten su marcado. Las vistas se muestran por ruta.
-4. Repetir la ejecución completa tras la segunda pasada. Los controles de episodios y las tarjetas de extensiones ya comparten su implementación en las variantes de interfaz.
+3. Ejecutar `npm ci`, las pruebas y el empaquetado de la web en un entorno con acceso al registro de npm. La resolución de nombres falló con `EAI_AGAIN`. Revisar visualmente la portada con movimiento reducido, ahorro de datos y reproducción normal. Medir si conviene preparar una variante sin la pista de audio que el sitio reproduce silenciada.
+4. Validar en Windows el controlador físico, WARP, la edición MSIX instalada y las transiciones entre 720p, 1080p y 4K. En Linux comprobar la presentación con EGL real. Para ambos sistemas falta la medición prolongada de memoria con reproducción, pausa y cierre.
+5. Ejecutar el proyecto de medición de red con su dependencia `dio_http2_adapter` disponible. Al analizar `tools` desde la raíz quedan cuatro errores previos. Tres se refieren a esa dependencia y otro corresponde al [ensayo de catálogo](../tools/discover_bench/catalog_test.dart), que CI copia a `test/` antes de ejecutarlo. El ensayo pasó en esa ubicación.
 
 ### Comandos de verificación
 
@@ -81,11 +117,14 @@ flutter test --no-pub --concurrency=2 --reporter expanded
 flutter build bundle --no-pub --debug --target-platform=linux-x64
 python3 -m unittest discover -s store
 python3 -m unittest discover -s scripts
+(cd Web && npm ci && node --test test/*.mjs && npm run build)
 ```
 
 Para comprobar los cambios de forma aislada se pueden ejecutar estos grupos.
 
 ```sh
+flutter test --no-pub test/tracking_fields_test.dart test/extension_web_page_test.dart \
+  test/bt_server_test.dart test/hero_artwork_test.dart test/reader_lifecycle_test.dart
 flutter test --no-pub test/extension_repository_layout_test.dart test/episode_download_lookup_test.dart \
   test/home_activity_store_test.dart test/serial_task_queue_test.dart test/playback_resource_lifecycle_test.dart \
   test/taste_signal_service_test.dart test/taste_profile_builder_test.dart

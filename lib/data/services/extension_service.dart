@@ -466,11 +466,8 @@ class ExtensionService {
     await MiruRequest.cleanCookie(extension.webSite);
   }
 
-  /// 添加 cookie
-  /// key=value; key=value
-  Future<void> setCookie(String cookies) async {
-    await MiruRequest.setCookie(cookies, extension.webSite);
-  }
+  Future<void> setCookies(List<Cookie> cookies) =>
+      MiruRequest.setCookies(cookies, extension.webSite);
 
   // 列出所有的 cookie
   Future<String> listCookie() async {

@@ -39,7 +39,7 @@ void main() {
     addTearDown(
       () => ExtensionUtils.installedExtensions.remove(source.package),
     );
-    await controller.onRefresh();
+    controller.onRefresh();
     final observed = controller.extensions.listen(
       expectAsync1(
         (extensions) => expect(extensions[source.package], same(source)),
@@ -49,7 +49,7 @@ void main() {
 
     ExtensionUtils.installedExtensions[source.package] = source;
     expect(controller.extensions.containsKey(source.package), isFalse);
-    await controller.onRefresh();
+    controller.onRefresh();
   });
 
   test('classifies links by their path and uses stable source identifiers', () {

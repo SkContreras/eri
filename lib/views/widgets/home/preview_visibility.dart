@@ -30,7 +30,7 @@ class PreviewVisibility {
       final clips = <Rect>[Offset.zero & logical];
       RenderObject child = object;
       while (child.parent is RenderObject) {
-        final parent = child.parent! as RenderObject;
+        final parent = child.parent!;
         if (parent is RenderOffstage && parent.offstage) return false;
         // The render tree's actual clip, including scroll viewports.
         // ignore: invalid_use_of_protected_member

@@ -57,7 +57,7 @@ void main() {
   test('friends and follows do not depend on display names or network order', () {
     final source = NewsExtension.fromJson({
       'name':'Kudasai', 'home':'https://somoskudasai.com/', 'article':'article',
-      'headline':'a', 'icon':'/icon.png', 'imageHosts':[], 'batch': 10,
+      'headline':'a', 'icon':'/icon.png', 'imageHosts':<String>[], 'batch': 10,
     });
     final story = NewsStory(source, 'Estreno', source.home.resolve('/estreno/'), null, null, category:'Cine');
     final f = NewsFeed(source)..visible = 1;

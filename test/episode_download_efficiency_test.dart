@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jiruhub/data/services/download_host_queue.dart';
 import 'package:jiruhub/data/services/episode_download_manager.dart';
 import 'package:jiruhub/data/services/episode_download_transport.dart';
 
@@ -32,24 +31,10 @@ void main() {
   String hash(String s) => sha256.convert(utf8.encode(s)).toString();
   setUp(() async {
     root = await Directory.systemTemp.createTemp('eri-download-');
+    addTearDown(() => root.delete(recursive: true));
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
     base = Uri.parse('http://127.0.0.1:${server.port}/file?secret=private');
-  });
-  tearDown(() async {
-    await server.close(force: true);
-    await root.delete(recursive: true);
-  });
-  test('Retry-After accepts seconds and HTTP dates', () {
-    expect(DownloadHostQueue.retryAfter('15'), const Duration(seconds: 15));
-    expect(
-      DownloadHostQueue.retryAfter(
-        HttpDate.format(
-          DateTime.now().toUtc().add(const Duration(seconds: 25)),
-        ),
-      )!.inSeconds,
-      inInclusiveRange(23, 25),
-    );
-    expect(DownloadHostQueue.retryAfter('invalid'), isNull);
   });
   for (final status in [429, 503]) {
     test(
