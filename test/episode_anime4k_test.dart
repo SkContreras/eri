@@ -162,12 +162,14 @@ void main() {
   late Size? display;
   late List<Anime4KNotice> notices;
   late Completer<void> qualityReduced;
+  late Completer<void> modelFallback;
   late _TextureClock clock;
   setUp(() {
     clock = _TextureClock();
     display = const Size(3840, 2160);
     notices = [];
     qualityReduced = Completer<void>();
+    modelFallback = Completer<void>();
     checks = StreamController<void>.broadcast();
     player = _Player();
     video = _Video();
@@ -209,6 +211,9 @@ void main() {
           notices.add(notice);
           if (notice == Anime4KNotice.reduced && !qualityReduced.isCompleted) {
             qualityReduced.complete();
+          }
+          if (notice == Anime4KNotice.modelFallback && !modelFallback.isCompleted) {
+            modelFallback.complete();
           }
         },
       );
@@ -1997,13 +2002,7 @@ void main() {
       await sample(2, 0);
       expect(player.shaders, isNot(contains('CNN')));
       await sample(4, 0);
-      for (
-        var i = 0;
-        i < 30 && !notices.contains(Anime4KNotice.modelFallback);
-        i++
-      ) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
+      await modelFallback.future.timeout(const Duration(seconds: 3));
       expect(player.props['vf'], isEmpty);
       expect(notices, contains(Anime4KNotice.modelFallback));
       expect(player.shaders, contains('Upscale_CNN_x2_S.glsl'));
