@@ -144,6 +144,64 @@ void main() {
     dio.close();
   });
 
+  test('desktop OAuth uses the registered public client and a fresh state', () async {
+    final states = <String>{};
+    for (var i = 0; i < 2; i++) {
+      Uri? request;
+      final flow = AniListLoopback();
+      final token = await flow.authorize((uri) async {
+        request = uri;
+        flow.cancel();
+        return true;
+      }, port: 0);
+      expect(token, isNull);
+      expect(request?.origin, 'https://anilist.co');
+      expect(request?.path, '/api/v2/oauth/authorize');
+      final params = request!.queryParameters;
+      expect(params['client_id'], AniListLoopback.clientId);
+      expect(params['response_type'], 'token');
+      expect(params.containsKey('client_secret'), isFalse);
+      final callback = Uri.parse(params['redirect_uri']!);
+      expect(callback.replace(port: 49328).toString(), AniListLoopback.redirect);
+      expect(params['state'], isNotEmpty);
+      states.add(params['state']!);
+    }
+    expect(states, hasLength(2));
+    expect(AniListLoopback.redirect, 'http://127.0.0.1:49328/eri/anilist');
+  });
+
+  test('occupied loopback port never launches the browser', () async {
+    final busy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => busy.close(force: true));
+    var opened = false;
+    final token = await AniListLoopback().authorize((_) async {
+      opened = true;
+      return false;
+    }, port: busy.port);
+    expect(token, isNull);
+    expect(opened, isFalse);
+  });
+
+  test('a denial with the expected state cancels without waiting for timeout', () async {
+    final client = HttpClient()..findProxy = (_) => 'DIRECT';
+    addTearDown(() => client.close(force: true));
+    final flow = AniListLoopback();
+    final denied = flow.authorize((uri) async {
+      final callback = Uri.parse(uri.queryParameters['redirect_uri']!);
+      final state = uri.queryParameters['state']!;
+      final request = await client.postUrl(callback.resolve('/eri/result'));
+      request.headers.set('origin', callback.origin);
+      request.headers.set('content-type', 'application/x-www-form-urlencoded');
+      final data = utf8.encode('state=$state&error=access_denied');
+      request.contentLength = data.length;
+      request.add(data);
+      final response = await request.close();
+      await response.drain<void>();
+      return true;
+    }, port: 0);
+    expect(await denied.timeout(const Duration(seconds: 3)), isNull);
+  });
+
   test('loopback requires exact origin, path and state, then stops listening',() async {
     final client=HttpClient()..findProxy=(_)=>'DIRECT';
     addTearDown(()=>client.close(force:true));
@@ -153,7 +211,9 @@ void main() {
       final state=uri.queryParameters['state']!;
       final page=await (await client.getUrl(cb)).close();
       statuses.add(page.statusCode);
-      await page.drain<void>();
+      final html = await utf8.decoder.bind(page).join();
+      expect(html, contains('history.replaceState'));
+      expect(html, isNot(contains(state)));
       Future<void> send(String origin,String value) async {
         final req=await client.postUrl(cb.resolve('/eri/result'));
         req.headers.set('origin',origin);

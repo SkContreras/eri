@@ -215,6 +215,9 @@ class AniListProvider {
                 }
                 title {
                   userPreferred
+                  romaji
+                  english
+                  native
                 }
               }
             }

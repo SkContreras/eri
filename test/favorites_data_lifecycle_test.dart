@@ -234,6 +234,62 @@ void main() {
   Favorite local(String source, int id, int media) =>
       _favorite(id, 'Sample $media', ExtensionType.bangumi)..package = source;
 
+  test('AniList translations and presentation labels share one card, never a binding', () {
+    mirror([77]);
+    final entry = AniListLibraryEntry.fromCollection({
+      'media': {
+        'id': 77,
+        'title': {
+          'userPreferred': 'Frieren: Beyond Journey’s End',
+          'romaji': 'Sousou no Frieren',
+          'english': 'Frieren: Beyond Journey’s End',
+          'native': '葬送のフリーレン',
+        },
+        'coverImage': {'large': 'https://s4.anilist.co/fixture.jpg'},
+      },
+      'progress': 7,
+    }, 'CURRENT')!;
+    final cached = AniListLibraryEntry.fromRecord(entry.toRecord())!;
+    expect(cached.aliases, ['Sousou no Frieren', '葬送のフリーレン']);
+    final rows = [
+      local('a', 1, 77)..title = 'Sousou no Frieren [1080p]',
+      local('b', 2, 77)..title = '葬送のフリーレン (Latino)',
+      local('c', 3, 77)..title = "Frieren: Beyond Journey's End",
+    ];
+    final group = LibraryGroup.build(
+      rows, const FavoriteReleases(), [cached], const {},
+    ).single;
+    expect(group.title, entry.title);
+    expect(group.cover, entry.cover);
+    expect(group.remote?.progress, 7);
+    expect(group.sources, rows);
+    expect(group.linked, isFalse);
+    expect(rows.first.title, 'Sousou no Frieren [1080p]');
+    expect(const FavoriteReleases().release(rows.first), isNull);
+    expect(LibraryGroup.build(
+      rows, const FavoriteReleases(), [cached], const {}, includeRemoteOnly: false,
+    ).single.sources, rows);
+  });
+
+  test('ambiguous aliases, movies, years and sequels do not merge', () {
+    mirror([77, 78]);
+    final entries = [
+      for (final id in [77, 78])
+        AniListLibraryEntry(id: id, title: 'Work $id', aliases: const ['Shared'],
+          status: 'CURRENT', progress: 0, adult: false),
+    ];
+    final rows = [
+      for (final name in ['Shared', 'Work 77 Movie', 'Work 77 Season 2',
+          'Work 77 (2020)', 'K-ON!', 'K-ON!!'])
+        local('a', 1, 77)..title = name,
+    ];
+    final groups = LibraryGroup.build(rows, const FavoriteReleases(), entries, const {});
+    expect(groups, hasLength(rows.length + 2));
+    expect(groups.where((g) => g.remote != null).every((g) => g.sources.isEmpty), isTrue);
+    expect(LibraryGroup.build(rows, const FavoriteReleases(), entries, const {},
+        includeRemoteOnly: false), hasLength(rows.length));
+  });
+
   test('offline aliases group sources without binding or merging other seasons', () {
     mirror([77, 78]);
     final a = local('a', 1, 77);
@@ -292,7 +348,7 @@ void main() {
         ..isinit = true;
       await fixture(
         t,
-        [local('a', 1, 77), local('b', 2, 77)],
+        [local('a', 1, 77)..title = 'Local name', local('b', 2, 77)],
         [details('a', 1, 77), details('b', 2, 77)],
       );
       expect(_titles(t), ['Sample 77']);
