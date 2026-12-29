@@ -409,21 +409,30 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     final grouping = DiscoverMotionPill(
       label: 'search.by-source'.i18n, selected: bySource,
       onTap: () => setState(() => bySource = !bySource), icon: Icons.layers_outlined);
-    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(.84, double.infinity);
     final desktop = width >= 1120 * scale;
     final heading = SectionHeading('search.discover'.i18n, compact: !desktop);
+    // Bound long translations and let each pill wrap its own label. The search
+    // field takes all the remaining space, including when there are no sources.
+    Widget action(Widget child, double fraction) => ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: width * fraction),
+      child: child,
+    );
+    final actions = <Widget>[
+      if (sources.isNotEmpty) ...[action(addSource, .22), const SizedBox(width: 8)],
+      action(filter, .15),
+      const SizedBox(width: 8),
+      action(grouping, .17),
+    ];
     return Column(key: const ValueKey('discover-toolbar'),
       crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (desktop)
           Row(children: [
-            Expanded(child: heading),
+            SizedBox(width: width * .18, child: heading),
             const SizedBox(width: 16),
-            SizedBox(width: (width * .34).clamp(260, 520).toDouble(), child: _search(scheme)),
+            Expanded(child: _search(scheme)),
             const SizedBox(width: 12),
-            if (sources.isNotEmpty) ...[addSource, const SizedBox(width: 8)],
-            filter,
-            const SizedBox(width: 8),
-            grouping,
+            ...actions,
             if (_hasPreferences) ...[const SizedBox(width: 8), _preferencesButton(scheme)],
           ])
         else ...[
@@ -432,8 +441,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
           const SizedBox(height: 10),
           if (width >= 860 * scale)
             Row(children: [Expanded(child: _search(scheme)), const SizedBox(width: 10),
-              if (sources.isNotEmpty) ...[addSource, const SizedBox(width: 8)],
-              filter, const SizedBox(width: 8), grouping])
+              ...actions])
           else ...[
             _search(scheme),
             const SizedBox(height: 10),

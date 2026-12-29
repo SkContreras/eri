@@ -156,7 +156,7 @@ void main() {
             );
           }),
         );
-        final unrelated = File('${dir.path}/keep.txt')
+        final unrelated = File.fromUri(dir.uri.resolve('keep.txt'))
           ..writeAsStringSync('keep');
         expect(store.installed, isFalse);
         expect(calls, isEmpty);
@@ -178,6 +178,7 @@ void main() {
         await store.remove();
         expect(store.installed, isFalse);
         expect(dir.listSync().single.path, unrelated.path);
+        expect(unrelated.readAsStringSync(), 'keep');
       },
     );
 

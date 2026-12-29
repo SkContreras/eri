@@ -44,8 +44,8 @@ void main() {
       tester.view.physicalSize = Size(1266 - rail, 713);
       await tester.pumpWidget(app);
       await tester.pumpAndSettle();
-      final y = tester.getCenter(find.text('Filtro')).dy;
-      for (final action in ['Agregar fuente', 'Filtro', 'Por fuente']) {
+      final y = tester.getCenter(find.byType(TextField)).dy;
+      for (final action in ['Agregar fuente', 'Filtros', 'Por fuente']) {
         expect(tester.getCenter(find.text(action)).dy, closeTo(y, 1));
       }
       expect(tester.getSize(toolbar).height, lessThan(110));

@@ -82,7 +82,7 @@ class HomePageController extends GetxController {
     final allowed = SearchSourceAccess.adultAllowed();
     resents.assignAll(allowed ? _allHistory : _allHistory.where(
       (row) => !_adultPackages.contains(row.package.toLowerCase()) &&
-          ExtensionUtils.savedSourceIsAdult(row.package) != true,
+          ExtensionUtils.savedSourceIsAdult(row.package) == false,
     ));
   }
 

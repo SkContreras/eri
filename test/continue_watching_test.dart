@@ -169,7 +169,9 @@ void main() {
     addTearDown(() async {
       Get.reset();
       Get.testMode = false;
-      ExtensionUtils.installedExtensions.remove('custom.fixture');
+      for (final package in ['regular.fixture', 'custom.fixture', 'tiohentai', 'hentaila.com']) {
+        ExtensionUtils.installedExtensions.remove(package);
+      }
       await settings.events.close();
     });
     History episode(String package, {bool restored = false}) =>
@@ -183,9 +185,18 @@ void main() {
           ..episodeTitle = 'Episode 2'
           ..progress = '300'
           ..totalProgress = '1200';
-    final regular = episode('removed-source');
+    final regular = episode('regular.fixture');
     final rows = [regular, episode('tiohentai'), episode('hentaila.com', restored: true),
       episode('custom.fixture')];
+    // Simulate classified sources with no running extension. The bundled index
+    // must override stale non-adult flags for both the package and its host.
+    for (final row in rows) {
+      ExtensionUtils.installedExtensions[row.package] = Extension(
+        package: row.package, author: 'test', version: '1', lang: 'es',
+        license: '', type: ExtensionType.bangumi, webSite: 'https://custom.test/',
+        name: 'Test', nsfw: false,
+      );
+    }
     final home = _Home(rows);
     await tester.pumpWidget(const SizedBox.shrink());
     // Use the real bundled index while keeping both history loads and the

@@ -69,7 +69,11 @@ class TvSearch extends StatelessWidget {
                     TvPad.of(context)?.go(0);
                     submit('');
                   },
-                  child: const Icon(Icons.close_rounded),
+                  child: const Tooltip(
+                    message: 'Borrar búsqueda',
+                    excludeFromSemantics: true,
+                    child: Icon(Icons.close_rounded),
+                  ),
                 ),
               ],
             ],
