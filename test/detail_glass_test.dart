@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +21,7 @@ void main() {
     final detail = AnimeDetailView(
       detail: ExtensionDetail(
         title: 'Serie',
+        backdrop: 'https://example.org/banner.jpg',
         episodes: [
           ExtensionEpisodeGroup(
             title: 'Temporada 1',
@@ -42,7 +41,10 @@ void main() {
       onFavorite: () {},
     );
 
-    Future<List<int>> margin(BackgroundPattern pattern) async {
+    Future<List<int>> sample(
+      BackgroundPattern pattern, {
+      bool banner = false,
+    }) async {
       await tester.pumpWidget(
         MaterialApp(
           home: RepaintBoundary(
@@ -55,7 +57,7 @@ void main() {
           ),
         ),
       );
-      scroll.jumpTo(scroll.position.maxScrollExtent);
+      scroll.jumpTo(banner ? 0 : scroll.position.maxScrollExtent);
       await tester.pumpAndSettle();
       final box =
           boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
@@ -63,6 +65,14 @@ void main() {
         final image = await box.toImage();
         try {
           final bytes = (await image.toByteData())!;
+          if (banner) {
+            // A switch of pattern must not alter the artwork, including
+            // the solid backing while the image is still downloading.
+            return [
+              for (int x = 0; x < image.width; x++)
+                bytes.getUint32((200 * image.width + x) * 4),
+            ];
+          }
           // Sample only the empty left margin alongside the episode rows.
           return [
             for (int y = 0; y < image.height; y++)
@@ -75,9 +85,11 @@ void main() {
       return pixels!;
     }
 
-    final plain = await margin(BackgroundPattern.plain);
-    final prism = await margin(BackgroundPattern.prism);
+    final banner = await sample(BackgroundPattern.plain, banner: true);
+    expect(await sample(BackgroundPattern.prism, banner: true), equals(banner));
+    final plain = await sample(BackgroundPattern.plain);
+    final prism = await sample(BackgroundPattern.prism);
     expect(prism, isNot(equals(plain)));
-    expect(await margin(BackgroundPattern.plain), equals(plain));
+    expect(await sample(BackgroundPattern.plain), equals(plain));
   });
 }

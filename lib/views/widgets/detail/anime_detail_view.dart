@@ -1440,6 +1440,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                           ? (width * .48).clamp(224.0, 296.0)
                           : (width * .315).clamp(426.0, 640.0)).floorToDouble(),
                       child: _BannerFade(children: [
+                        // Keep the pattern out of the image even while loading
+                        // or using a translucent poster as a fallback.
+                        ColoredBox(color: _background),
                         Opacity(
                           opacity: panoramic == null ? .30 : 1,
                           child: _DetailBackdrop(
@@ -1460,14 +1463,15 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                             gradient: LinearGradient(
                               colors: [
                                 _background.withValues(alpha: .96),
-                                _background.withValues(alpha: .91),
-                                _background.withValues(alpha: .73),
-                                _background.withValues(alpha: .06),
+                                _background.withValues(alpha: .89),
+                                _background.withValues(alpha: .69),
                                 _background.withValues(alpha: 0),
+                                _background.withValues(alpha: 0),
+                                _background.withValues(alpha: .23),
                               ],
                               stops: stacked
-                                  ? const [0, .1, .25, .50, 1]
-                                  : [0, copyEnd * .64, copyEnd - .045, copyEnd + .14, 1],
+                                  ? const [0, .08, .20, .44, .92, 1]
+                                  : [0, copyEnd * .59, copyEnd - .045, copyEnd + .10, .92, 1],
                             ),
                           ),
                         ),
@@ -1477,12 +1481,13 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                               colors: [
+                                _background.withValues(alpha: .18),
                                 _background.withValues(alpha: 0),
-                                _background.withValues(alpha: .06),
-                                _background.withValues(alpha: .48),
-                                _background.withValues(alpha: .75),
+                                _background.withValues(alpha: 0),
+                                _background.withValues(alpha: .40),
+                                _background.withValues(alpha: .82),
                               ],
-                              stops: const [0, .39, .77, .985],
+                              stops: const [0, .14, .63, .84, 1],
                             ),
                           ),
                         ),
@@ -2598,12 +2603,13 @@ class _BannerFade extends StatelessWidget {
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
     colors: [
-      Color(0xF5FFFFFF),
-      Color(0xEBFFFFFF),
-      Color(0xA8FFFFFF),
+      Color(0xFFFFFFFF),
+      Color(0xFFFFFFFF),
+      Color(0xE6FFFFFF),
+      Color(0x48FFFFFF),
       Color(0x00FFFFFF),
     ],
-    stops: [0, .50, .76, 1],
+    stops: [0, .72, .80, .93, 1],
   );
 
   @override
