@@ -77,12 +77,16 @@ class _DiscoverMotionPillState extends State<DiscoverMotionPill> {
   Widget build(BuildContext context) {
     final selected = widget.selected;
     final active = _hover || _focus;
-    final foreground = selected ? const Color(0xFF191828) : Colors.white;
+    final action = widget.icon != null;
+    final narrow = MediaQuery.sizeOf(context).width < 560;
+    final radius = BorderRadius.circular(action ? 8 : 24);
+    final foreground = selected || action ? Colors.white : DiscoverGlassTheme.muted;
     final scope = DiscoverEffectsScope.maybeOf(context);
     final shadows = (scope?.active ?? true) && (scope?.effects.shadows ?? true);
     final scheme = Theme.of(context).colorScheme;
     final halo = DiscoverGlassTheme.pillHalo(selected, shadows: shadows, scheme: scheme);
     final decoration = halo.copyWith(
+      borderRadius: radius,
       boxShadow: [
         ...?halo.boxShadow,
         if (shadows && active && !_pressed) BoxShadow(
@@ -98,10 +102,15 @@ class _DiscoverMotionPillState extends State<DiscoverMotionPill> {
       child: Material(
         type: MaterialType.transparency,
         child: Ink(
-          decoration: DiscoverGlassTheme.pill(selected, scheme: scheme),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            color: selected ? scheme.primary.withValues(alpha: .22)
+                : action ? const Color(0x18D3C3FF) : const Color(0x0A292037),
+            border: Border.all(color: selected ? scheme.primary : Colors.white.withValues(alpha: .16)),
+          ),
           child: InkWell(
             onTap: widget.onTap,
-            customBorder: const StadiumBorder(),
+            borderRadius: radius,
             splashFactory: DiscoverMotion.enabled(context) ? null : NoSplash.splashFactory,
             onHover: (v) => _change(hover: v),
             onFocusChange: (v) => _change(focus: v),
@@ -110,15 +119,14 @@ class _DiscoverMotionPillState extends State<DiscoverMotionPill> {
             focusColor: selected ? const Color(0x2461678C) : scheme.primary.withValues(alpha: .20),
             highlightColor: selected ? const Color(0x30505F87) : scheme.primary.withValues(alpha: .25),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: EdgeInsets.symmetric(horizontal: narrow ? 8 : 13, vertical: narrow ? 8 : 6),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (widget.icon != null) ...[
-                  Icon(widget.icon, size: 16,
-                    color: selected ? foreground : DiscoverGlassTheme.muted),
+                if (action) ...[
+                  Icon(widget.icon, size: 16, color: selected ? foreground : DiscoverGlassTheme.muted),
                   const SizedBox(width: 6),
                 ],
                 Flexible(child: Text(widget.label, style: TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 14, color: foreground))),
+                  fontWeight: FontWeight.w600, fontSize: narrow ? 12 : 13, color: foreground))),
               ]),
             ),
           ),
