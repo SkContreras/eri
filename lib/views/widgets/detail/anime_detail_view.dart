@@ -1428,7 +1428,6 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ColoredBox(color: _background),
                 if (backdrop != null)
                   Align(
                     alignment: Alignment.topCenter,
@@ -1440,7 +1439,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                       height: (stacked
                           ? (width * .48).clamp(224.0, 296.0)
                           : (width * .315).clamp(426.0, 640.0)).floorToDouble(),
-                      child: Stack(fit: StackFit.expand, children: [
+                      child: _BannerFade(children: [
                         Opacity(
                           opacity: panoramic == null ? .30 : 1,
                           child: _DetailBackdrop(
@@ -1460,9 +1459,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               colors: [
-                                _background,
-                                _background.withValues(alpha: .92),
-                                _background.withValues(alpha: .69),
+                                _background.withValues(alpha: .96),
+                                _background.withValues(alpha: .91),
+                                _background.withValues(alpha: .73),
                                 _background.withValues(alpha: .06),
                                 _background.withValues(alpha: 0),
                               ],
@@ -1480,8 +1479,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                               colors: [
                                 _background.withValues(alpha: 0),
                                 _background.withValues(alpha: .06),
-                                _background.withValues(alpha: .6),
-                                _background,
+                                _background.withValues(alpha: .48),
+                                _background.withValues(alpha: .75),
                               ],
                               stops: const [0, .39, .77, .985],
                             ),
@@ -2536,7 +2535,9 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
     return Theme(
       data: colors.materialTheme(Theme.of(context)),
       child: Material(
-        color: _background,
+        // Let the shell's selected pattern continue behind the whole sheet.
+        // Keep this tint fixed while the episodes scroll over it.
+        color: _background.withValues(alpha: .22),
         child: DefaultTextStyle.merge(
           style: const TextStyle(color: Colors.white),
           child: DiscoverEffectsScope(
@@ -2564,8 +2565,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                           gradient: LinearGradient(
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
-                            colors: [_surface.withValues(alpha: .8),
-                                colors.accentAlt.withValues(alpha: .035)],
+                            colors: [_surface.withValues(alpha: .48),
+                                _surface.withValues(alpha: .25)],
                           ),
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(color: colors.accentSoft.withValues(alpha: .14)),
@@ -2585,6 +2586,32 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
       ),
     );
   }
+}
+
+// Fade only the banner artwork and its scrims. The poster, text and player
+// stay crisp, and no scrolling content needs a full-screen backdrop blur.
+class _BannerFade extends StatelessWidget {
+  const _BannerFade({required this.children});
+  final List<Widget> children;
+
+  static const _fade = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      Color(0xF5FFFFFF),
+      Color(0xEBFFFFFF),
+      Color(0xA8FFFFFF),
+      Color(0x00FFFFFF),
+    ],
+    stops: [0, .50, .76, 1],
+  );
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (bounds) => _fade.createShader(bounds),
+    child: Stack(fit: StackFit.expand, children: children),
+  );
 }
 
 class _SeasonOption extends StatelessWidget {
@@ -3034,10 +3061,11 @@ class _EpisodeCardState extends State<_EpisodeCard> {
       child: AnimatedContainer(
         duration: DiscoverMotion.duration(context, DiscoverMotion.control),
         curve: DiscoverMotion.curve,
-        padding: const EdgeInsets.all(1),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(11),
-          color: active ? accent.withValues(alpha: .80) : const Color(0x20FFFFFF),
+          border: Border.all(
+            color: active ? accent.withValues(alpha: .80) : const Color(0x36FFFFFF),
+          ),
           boxShadow: active && effects.shadows
               ? [
                   BoxShadow(
@@ -3051,7 +3079,8 @@ class _EpisodeCardState extends State<_EpisodeCard> {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(10),
           child: Material(
-            color: Color.lerp(scheme.surface, const Color(0xFF131719), .68),
+            color: Color.lerp(scheme.surface, const Color(0xFF131719), .68)!
+                .withValues(alpha: .58),
             child: InkWell(
               onTap: w.onTap,
               onHover: (v) => setState(() => _hover = v),
