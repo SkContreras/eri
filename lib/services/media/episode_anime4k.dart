@@ -675,6 +675,21 @@ class _Session {
     }
   }
 
+  // The same player can open another server, even with identical dimensions.
+  // Retire the old filters once, but keep the existing serialized checks.
+  Future<void> _waitForAcceleration({required bool notify}) async {
+    final hadPlan = _active != null || _comparisonSurface != null || _reconcile;
+    if (hadPlan) {
+      logger.info('[Anime4K] Waiting for video acceleration, using original video.');
+      await _reset();
+    }
+    if (_stopped || _blockedDuringPlayback) return;
+    _analyzedInput = null;
+    viewport?.comparison.value = null;
+    control?._show(Anime4KState.unavailable, Anime4KNotice.noGpu);
+    if (notify || hadPlan) _notify(Anime4KNotice.noGpu);
+  }
+
   Future<void> _update(bool check) async {
     final params = native.state.videoParams;
     // stop() and open() publish empty parameters. Do not resize a surface
@@ -728,17 +743,13 @@ class _Session {
     // ANGLE or EGL initialization failed. No shaders on an unverified output.
     final renderer = readOutput(video);
     if (renderer == null) {
-      return _disable('GPU renderer unavailable', Anime4KNotice.noGpu);
+      return _waitForAcceleration(notify: true);
     }
-    final decoder = await _read('hwdec-current');
+    // mpv can briefly have no current decoder while replacing a track.
+    final decoder = await _read('hwdec-current').catchError((_) => '');
     if (_stale(params)) return;
     if (decoder.isEmpty || decoder == 'no' || decoder == 'none') {
-      if (_active != null) {
-        return _disable('lost hardware acceleration', Anime4KNotice.noGpu);
-      }
-      if (check) _notify(Anime4KNotice.noGpu);
-      control?._show(Anime4KState.unavailable, Anime4KNotice.noGpu);
-      return;
+      return _waitForAcceleration(notify: check);
     }
 
     final track = _track(params);

@@ -559,8 +559,9 @@ void main() {
     expect(notices.last, Anime4KNotice.noGpu);
     expect(control.state, Anime4KState.unavailable);
     expect(player.shaders, isEmpty);
-    expect(checks.hasListener, isFalse);
+    expect(checks.hasListener, isTrue);
     await player.release.single();
+    expect(checks.hasListener, isFalse);
     lease.release();
     final music = isolation.tryAcquirePreview();
     expect(music, isNotNull);
@@ -756,7 +757,7 @@ void main() {
   );
 
   test(
-    'requires acceleration and restores native size if the decoder falls back',
+    'same-resolution server switches recover only after acceleration returns',
     () async {
       player.decoder = 'no';
       await apply(EpisodeAnime4K.balanced);
@@ -771,10 +772,21 @@ void main() {
       expect(player.shaders, isEmpty);
       expect(video.sizes.last, (null, null));
       expect(notices, [Anime4KNotice.noGpu]);
-      player.decoder = 'd3d11va-copy';
+      final writes = player.writes.length;
+      player.data.change(const VideoParams());
+      await pumpEventQueue();
+      player.data.change(fullHD);
       await sample(6, 0);
+      expect(player.writes, hasLength(writes));
+      expect(notices, [Anime4KNotice.noGpu]);
+      final recovered = video.changes.stream.first;
+      player.decoder = 'd3d11va-copy';
+      await sample(8, 0);
+      expect(await recovered.timeout(const Duration(seconds: 2)), (3840, 2160));
+      expect(player.shaders, isNotEmpty);
+      expect(video.sizes, hasLength(3));
+      await player.release.single();
       expect(checks.hasListener, isFalse);
-      expect(video.sizes, hasLength(2));
     },
   );
 
@@ -914,8 +926,9 @@ void main() {
     expect(control.reason, Anime4KNotice.noGpu);
     expect(video.sizes, isEmpty);
     expect(player.writes, isEmpty);
-    expect(checks.hasListener, isFalse);
+    expect(checks.hasListener, isTrue);
     expect(notices, [Anime4KNotice.noGpu]);
+    await player.release.single();
   });
 
   test('renderer loss restores the source even with an accelerated decoder', () async {
@@ -926,7 +939,34 @@ void main() {
     expect(video.sizes.last, (null, null));
     expect(player.shaders, isEmpty);
     expect(notices, [Anime4KNotice.noGpu]);
+    player.decoder = 'no';
+    video.gpu = true;
+    await sample(4, 0);
+    expect(player.shaders, isEmpty);
+    player.decoder = 'd3d11va-copy';
+    final ready = video.changes.stream.first;
+    player.data.change(fullHD);
+    expect(await ready.timeout(const Duration(seconds: 2)), (3840, 2160));
+    await player.release.single();
     expect(checks.hasListener, isFalse);
+  });
+
+  test('Vanguard protection still wins during a server change', () async {
+    final guard = ValueNotifier(false);
+    final control = Anime4KControl(blocked: () => guard.value, blockChanges: guard);
+    addTearDown(guard.dispose);
+    addTearDown(control.dispose);
+    await apply(EpisodeAnime4K.high, control: control);
+    player.decoder = 'none';
+    await sample(2, 0);
+    expect(control.status.mode, Anime4KMode.noGpu);
+    guard.value = true;
+    player.decoder = 'd3d11va-copy';
+    await sample(4, 0);
+    expect(control.reason, Anime4KNotice.vanguard);
+    expect(player.shaders, isEmpty);
+    expect(checks.hasListener, isFalse);
+    await player.release.single();
   });
 
   test('GPU output ABI keeps the frame and budget flag separate', () {
