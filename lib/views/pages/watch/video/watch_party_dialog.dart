@@ -1,5 +1,6 @@
 import 'package:jiruhub/services/external_browser_service.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
+import 'package:jiruhub/views/community/discord_share.dart';
 import 'package:jiruhub/views/community/profile_art.dart';
 import 'dart:async';
 import 'dart:io';
@@ -16,7 +17,6 @@ import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/views/pages/settings/profile_settings.dart'
     show profileColors;
-import 'package:share_plus/share_plus.dart';
 
 part 'watch_party_layout.dart';
 
@@ -153,6 +153,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
   List<InternetAddress>? networks;
   InternetAddress? chosen;
   String? warning;
+  String? discordNotice;
   bool copied = false, reveal = false, shareProfile = false;
   bool _fromInvitation = false;
   String t(String es, String en) => widget.es ? es : en;
@@ -231,6 +232,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
     if (room.active) return;
     setState(() {
       warning = null;
+      discordNotice = null;
       copied = false;
       reveal = false;
     });
@@ -364,6 +366,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       if (mounted &&
           PartyInvite.parse(room.invitation ?? '')?.shareable == code) {
         setState(() {
+          discordNotice = null;
           copied = true;
           warning = null;
         });
@@ -384,31 +387,19 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
   Future<void> inviteOnDiscord() async {
     final invite = PartyInvite.parse(room.invitation ?? '');
     if (invite == null) return;
-    setState(() => warning = null);
-    try {
-      if (Platform.isAndroid || Platform.isIOS) {
-        await Share.share(invite.message);
-        return;
-      }
-      // Keep room information out of URLs, browser history and Rich Presence.
-      await Clipboard.setData(ClipboardData(text: invite.message));
-      if (!mounted || room.invitation != invite.code) return;
-      setState(() => copied = true);
-      final opened = await widget.openExternal(
-        Uri.https('discord.com', '/channels/@me'),
-      );
-      if (opened) return;
-    } catch (_) {
-      // The code remains selectable if the platform integration is missing.
-    }
-    if (mounted) {
-      setState(
-        () => warning = t(
-          'Copia la invitación y pégala en un mensaje privado de Discord.',
-          'Copy the invitation and paste it into a Discord direct message.',
-        ),
-      );
-    }
+    final notice = await shareViaDiscord(
+      context,
+      message: invite.message,
+      es: widget.es,
+      stillValid: () => room.active && room.invitation == invite.code,
+      openExternal: widget.openExternal,
+    );
+    if (!mounted || notice == null || room.invitation != invite.code) return;
+    setState(() {
+      copied = false;
+      warning = null;
+      discordNotice = notice;
+    });
   }
 
   final _sent = <(String, String)>{};
@@ -520,7 +511,9 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
                             'room': roomCode,
                           });
                           if (ok && mounted) {
-                            setState(() => _sent.add((roomCode, p['code'] as String)));
+                            setState(
+                              () => _sent.add((roomCode, p['code'] as String)),
+                            );
                           }
                         },
                   child: Text(
@@ -1036,19 +1029,20 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
       ),
       OutlinedButton.icon(
         onPressed: inviteOnDiscord,
-        icon: const Icon(Icons.share_outlined),
+        icon: const Icon(Icons.discord),
         label: Text(t('Invitar por Discord', 'Invite via Discord')),
       ),
       Text(
-        Platform.isAndroid || Platform.isIOS
-            ? t(
-                'Elige Discord y selecciona a quién invitar.',
-                'Choose Discord and select a recipient.',
-              )
-            : t(
-                'Se copiará el mensaje y se abrirá Discord. Pégalo en un chat privado para enviarlo.',
-                'The invitation will be copied and Discord will open. Paste it in a private chat to send it.',
-              ),
+        discordNotice ??
+            (Platform.isAndroid || Platform.isIOS
+                ? t(
+                    'Elige Discord y selecciona a quién invitar.',
+                    'Choose Discord and select a recipient.',
+                  )
+                : t(
+                    'Elige el destinatario en Discord o usa el enlace de su chat privado.',
+                    'Choose someone in Discord or use their direct message link.',
+                  )),
         style: const TextStyle(fontSize: 13, color: Colors.white70),
       ),
     ],
@@ -1169,6 +1163,7 @@ class _WatchPartyDialogState extends State<WatchPartyDialog> {
             onPressed: () {
               unawaited(room.leave());
               setState(() {
+                discordNotice = null;
                 copied = reveal = false;
                 warning = null;
               });

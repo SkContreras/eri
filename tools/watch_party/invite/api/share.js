@@ -1,8 +1,11 @@
-import { animeLink, releases } from '../links.js';
+import { animeLink, origin, releases } from '../links.js';
+import { animeDescription, createAnimeLookup } from '../lib/anime_preview.js';
 
-// An external link is a hand-off only. Never load post content, account info
-// or a remote image for a crawler, and never redirect automatically.
-export function GET(request) {
+const lookup = createAnimeLookup();
+
+// Only public anime IDs can trigger a catalogue lookup. Never fetch the
+// linked post, account data or a URL supplied by the sender.
+export async function GET(request) {
   const url = new URL(request.url);
   // Vercel can keep the public pathname and append the rewrite parameter.
   // In that case it must describe exactly the same destination.
@@ -31,20 +34,33 @@ export function GET(request) {
     href = 'sameeri://post/' + post[1];
   }
   if (href?.length > 620) href = null;
-  const heading = !href ? 'Enlace no válido' : post ? 'Publicación de la comunidad'
-    : anime[2] ? 'Episodio ' + anime[2] : 'Anime compartido';
   const safe = value => value.replaceAll('&','&amp;').replaceAll('<','&lt;')
     .replaceAll('>','&gt;').replaceAll('"','&quot;');
+  const item = href && anime ? await lookup(Number(anime[1])) : null;
+  const heading = !href ? 'Enlace no válido' : post ? 'Publicación de la comunidad'
+    : safe(item?.search ?? 'Anime compartido') + (anime[2] ? ' · Episodio ' + anime[2] : '');
+  const description = safe(animeDescription(item));
+  const image = item?.cover ?? item?.banner;
+  const meta = href && anime ? `
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Sameeri">
+  <meta property="og:title" content="${heading}">
+  <meta property="og:description" content="${description}">
+  <meta property="og:url" content="${safe(href.replace('sameeri://', origin + '/'))}">
+  <meta property="og:image" content="${safe(image ?? origin + '/images/friends.jpg')}">
+  <meta property="og:image:alt" content="${image ? heading : 'Sameeri'}">
+  <meta name="theme-color" content="#ef85ac">
+  <meta name="twitter:card" content="summary">` : '';
   const html = `<!doctype html><html lang="es"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="referrer" content="no-referrer"><title>${heading} · Eri</title>
+  <meta name="referrer" content="no-referrer"><title>${heading} · Eri</title>${meta}
   <link rel="stylesheet" href="/style.css"></head>
   <body class="landing"><header class="shell top"><a class="brand" href="/">
   <img src="/mark.svg" width="43" height="24" alt="">eri</a></header>
   <main class="shell landing-body"><div class="invite-card">
-  <img class="invite-hero" src="/images/city.webp" alt=""><section class="invite-info">
+  <img class="invite-hero${item?.cover ? ' anime-cover' : ''}" src="${safe(image ?? '/images/city.webp')}" alt=""><section class="invite-info">
   <span class="eyebrow">Comunidad · Eri</span><h1>${heading}</h1>
-  ${href ? `<p>${anime ? safe([...title].slice(0,130).join('')) : 'Abre Eri con tu perfil de Comunidad para leer el debate.'}</p>
+  ${href ? `<p>${item ? description : anime ? safe([...title].slice(0,130).join('')) : 'Abre Eri con tu perfil de Comunidad para leer el debate.'}</p>
   <a class="button solid launch" href="${safe(href)}">Abrir en Eri ↗</a>` : ''}
   <p><a class="link" href="${releases}">Descargar Eri</a></p>
   </section></div></main></body></html>`;

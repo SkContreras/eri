@@ -214,7 +214,7 @@ void main() {
   });
 
   testWidgets(
-    'Discord opens a clean inbox and the code stays in the clipboard',
+    'Discord waits for confirmation and keeps the room key out of the URL',
     (tester) async {
       final session = _Hosting();
       final messenger = tester.binding.defaultBinaryMessenger;
@@ -246,7 +246,15 @@ void main() {
       await tester.ensureVisible(find.text('Invitar por Discord'));
       await tester.tap(find.text('Invitar por Discord'));
       await tester.pumpAndSettle();
+      expect(copied, isNull);
+      expect(destination, isNull);
+      expect(find.textContaining(session.invitation), findsNothing);
+      expect(find.textContaining('revisa el mensaje'), findsOneWidget);
+      await tester.tap(find.text('Copiar y abrir Discord'));
+      await tester.pumpAndSettle();
       expect(PartyInvite.parse(copied!)?.code, session.invitation);
+      expect(find.textContaining('Invitación copiada.'), findsOneWidget);
+      expect(find.text('Código copiado'), findsNothing);
       expect(destination, 'https://discord.com/channels/@me');
       expect(destination, isNot(contains(session.invitation)));
     },
