@@ -74,7 +74,9 @@ class NewsExtension {
       final url = resolve(link?.localName == 'a' ? link?.attributes['href'] : null);
       if (url == null || url.path == '/' || url.path == home.path ||
           (articlePath != null && !url.path.startsWith(articlePath!)) ||
-          label.isEmpty || label.length > 400) continue;
+          label.isEmpty || label.length > 400) {
+        continue;
+      }
       Uri? image;
       for (final pic in card.querySelectorAll('img, [data-img-url]').take(5)) {
         for (final key in const ['data-img-url', 'data-src', 'data-lazy-src', 'src']) {
@@ -83,7 +85,7 @@ class NewsExtension {
         }
         if (image != null) break;
       }
-      final date = _published(card.querySelector('time[datetime]')?.attributes['datetime'], url);
+      final (date, dayOnly) = _published(card.querySelector('time[datetime]')?.attributes['datetime'], url);
       String snippet(String selector, int limit) {
         final value = card.querySelector(selector)?.text.replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
         return value.runes.length > limit ? String.fromCharCodes(value.runes.take(limit)) + '…' : value;
@@ -91,7 +93,7 @@ class NewsExtension {
       final excerpt = snippet('p, .excerpt, .entry-summary', 260);
       final category = snippet('a[rel~=category], .cat-links a, .category a, a[href*="/category/"]', 42);
       if (!stories.containsKey(url) || (stories[url]!.date == null && date != null)) {
-        stories[url] = NewsStory(this, label, url, image, date,
+        stories[url] = NewsStory(this, label, url, image, date, dayOnly: dayOnly,
             summary: excerpt == label ? '' : excerpt, category: category);
       }
     }
@@ -102,15 +104,18 @@ class NewsExtension {
     return NewsBatch(stories.values.toList(), more);
   }
 
-  static DateTime? _published(String? iso, Uri url) {
-    final published = DateTime.tryParse(iso?.trim() ?? '');
-    if (published != null) return published.toUtc();
-    // Dated WordPress permalinks remain useful if a theme omits <time>.
-    final path = RegExp(r'^/(\d{4})/(\d{2})/(\d{2})/').firstMatch(url.path);
-    if (path == null) return null;
-    final date = path.group(0)!.substring(1, 11).replaceAll('/', '-');
-    final parsed = DateTime.tryParse(date + 'T00:00:00Z');
-    return parsed != null && parsed.toIso8601String().startsWith(date) ? parsed : null;
+  static (DateTime?, bool) _published(String? iso, Uri url) {
+    final text = iso?.trim() ?? '';
+    final published = DateTime.tryParse(text);
+    if (published != null && text.length > 10) return (published.toUtc(), false);
+    // A calendar date is not a UTC timestamp. Midnight UTC would display
+    // as the previous day west of Greenwich.
+    final path = RegExp(r'^/(\d{4}/\d{2}/\d{2})/').firstMatch(url.path);
+    final date = published == null ? path?.group(1)?.replaceAll('/', '-') : text;
+    if (date == null) return (null, false);
+    final parsed = DateTime.tryParse(date);
+    return parsed != null && parsed.toIso8601String().startsWith(date)
+        ? (parsed, true) : (null, false);
   }
 
   Future<NewsBatch> fetch(Dio client, int number, CancelToken token) async {
@@ -157,7 +162,9 @@ class NewsExtension {
 }
 
 class NewsStory {
-  NewsStory(this.source, this.title, this.url, this.image, this.date, {this.summary = '', this.category = ''});
+  NewsStory(this.source, this.title, this.url, this.image, this.date,
+      {this.summary = '', this.category = '', this.dayOnly = false});
+  final bool dayOnly;
   final String summary, category;
   final NewsExtension source;
   final String title;
@@ -177,7 +184,7 @@ class NewsStory {
           !const {'fbclid', 'gclid', 'msclkid'}.contains(name);
     }).where((part) => part.isNotEmpty).toList()..sort();
     return uri.origin + uri.path.replaceFirst(RegExp(r'/+$'), '') +
-        (query.isEmpty ? '' : '?' + query.join('&'));
+        (query.isEmpty ? '' : '?${query.join('&')}');
   }
 
   static String _headline(String value) {

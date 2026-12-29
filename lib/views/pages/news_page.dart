@@ -73,7 +73,7 @@ class _NewsPageState extends State<NewsPage> with WidgetsBindingObserver {
   void didChangeDependencies() {
     super.didChangeDependencies();
     // RetainedTabs keeps the widget mounted but mutes its TickerMode.
-    _visible = TickerMode.of(context) && (ModalRoute.isCurrentOf(context) ?? true);
+    _visible = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
     _syncRefresh();
   }
 
@@ -378,10 +378,10 @@ class _NewsPageState extends State<NewsPage> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  String _time(DateTime? when) {
+  String _time(DateTime? when, {bool dayOnly = false}) {
     if (when == null) return '';
     final delta = _now.difference(when);
-    if (delta.isNegative || delta.inHours >= 24) {
+    if (dayOnly || delta.isNegative || delta.inHours >= 24) {
       return MaterialLocalizations.of(context).formatShortDate(when.toLocal());
     }
     if (delta.inMinutes == 0) return t('Ahora', 'Now');
@@ -432,7 +432,7 @@ class _NewsPageState extends State<NewsPage> with WidgetsBindingObserver {
     return _panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _author(SourceIcon(s.source.name, s.source.resolve(s.source.icon, image: true)?.toString(),
         size: 36, enabled: enabled), s.source.name,
-        [if (read) t('Leída','Read'), s.source.home.host, _time(s.date), s.category]
+        [if (read) t('Leída','Read'), s.source.home.host, _time(s.date, dayOnly: s.dayOnly), s.category]
             .where((s) => s.isNotEmpty).join('  ·  '),
         PopupMenuButton<String>(
           onSelected: (v) {
@@ -522,7 +522,7 @@ class _NewsPageState extends State<NewsPage> with WidgetsBindingObserver {
     final formats = MaterialLocalizations.of(context);
     final time = formats.formatTimeOfDay(TimeOfDay.fromDateTime(local), alwaysUse24HourFormat: true);
     final day = DateUtils.isSameDay(local, _now.toLocal()) ? '' : '${formats.formatShortDate(local)} · ';
-    return t('Actualizado', 'Updated') + ' · $day$time';
+    return '${t('Actualizado', 'Updated')} · $day$time';
   }
 
   Widget _sourceList([StateSetter? update]) => Column(

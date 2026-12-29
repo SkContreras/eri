@@ -59,7 +59,9 @@ void main() {
       <a class="next" href="/category/noticias-anime/page/2/">Next</a>
     ''', 1);
     expect(batch.more, isTrue);
-    expect(batch.items.single.date, DateTime.utc(2026, 12, 15));
+    expect(batch.items.single.dayOnly, isTrue);
+    expect(batch.items.single.date?.isUtc, isFalse);
+    expect(batch.items.single.date, DateTime(2026, 12, 15));
     final feed = NewsFeed(second);
     await feed.advance((page) async => batch);
     await feed.advance((page) async => throw const SocketException('offline'));

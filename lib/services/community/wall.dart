@@ -73,7 +73,7 @@ class WallPrefs {
         final uri = source.resolve(row['url'] as String);
         if (uri == null || uri.path == '/') continue;
         savedNews[uri] = NewsStory(source, row['title'] as String, uri, null,
-            DateTime.tryParse(row['date']?.toString() ?? ''));
+            DateTime.tryParse(row['date']?.toString() ?? ''), dayOnly: row['dayOnly'] == true);
       }
     }
   }
@@ -86,7 +86,7 @@ class WallPrefs {
     'disabled': disabled.toList(),
     'links': [for (final story in savedNews.values)
       {'host': story.source.home.host, 'url': story.url.toString(),
-        'title': story.title, 'date': story.date?.toIso8601String()}],
+        'title': story.title, 'date': story.date?.toIso8601String(), 'dayOnly': story.dayOnly}],
   };
 
   bool enabled(NewsExtension source) => !disabled.contains(source.home.host);
