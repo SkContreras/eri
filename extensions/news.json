@@ -11,6 +11,34 @@
     "batch": 12
   },
   {
+    "name": "Ramen Para Dos",
+    "home": "https://ramenparados.com/anime/",
+    "icon": "",
+    "article": ".td-module-container",
+    "headline": "h3.entry-title a[href]",
+    "imageHosts": [],
+    "batch": 12
+  },
+  {
+    "name": "ANMO Sugoi",
+    "home": "https://anmosugoi.com/categoria/noticias/anime/",
+    "icon": "",
+    "article": ".list-holder, .grid-box",
+    "headline": ".entry-title a[href]",
+    "imageHosts": ["img.anmosugoi.com"],
+    "batch": 10
+  },
+  {
+    "name": "Areajugones",
+    "home": "https://areajugones.sport.es/anime/",
+    "icon": "",
+    "article": ".relacionada, .listado2-3 .row",
+    "headline": "a[href] h2",
+    "articlePath": "/anime/",
+    "imageHosts": [],
+    "batch": 12
+  },
+  {
     "name": "Okami Sama TV",
     "home": "https://okamisamatv.com/category/noticias-anime/",
     "icon": "/wp-content/uploads/2026/02/cropped-logo-okami-Post-para-Instagram-Cuadrado-1-2-180x180.png",

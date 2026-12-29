@@ -19,7 +19,8 @@ import 'package:jiruhub/views/widgets/shell/section_heading.dart';
 
 /// One feed with independent cursors for the public forum and each publisher.
 class NewsPage extends StatefulWidget {
-  const NewsPage({super.key, this.community, this.sources, this.fetch, this.bannerBuilder});
+  const NewsPage({super.key, this.community, this.sources, this.fetch, this.bannerBuilder, this.clock});
+  final DateTime Function()? clock;
   final Community? community;
   final Widget Function(Uri)? bannerBuilder;
   final List<NewsExtension>? sources;
@@ -28,7 +29,12 @@ class NewsPage extends StatefulWidget {
   State<NewsPage> createState() => _NewsPageState();
 }
 
-class _NewsPageState extends State<NewsPage> {
+class _NewsPageState extends State<NewsPage> with WidgetsBindingObserver {
+  static const _interval = Duration(minutes: 15);
+  static const _returnAge = Duration(minutes: 5);
+  Timer? _timer;
+  bool _visible = false, _foreground = true;
+  DateTime get _now => widget.clock?.call() ?? DateTime.now();
   late final c = widget.community ?? Community.shared;
   final client = Dio(BaseOptions(connectTimeout: const Duration(seconds: 9),
       receiveTimeout: const Duration(seconds: 12)));
@@ -54,10 +60,48 @@ class _NewsPageState extends State<NewsPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
     prefs = WallPrefs(c.code);
     c.addListener(_identity);
     scroll.addListener(_nearEnd);
     _start();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // RetainedTabs keeps the widget mounted but mutes its TickerMode.
+    _visible = TickerMode.of(context) && (ModalRoute.isCurrentOf(context) ?? true);
+    _syncRefresh();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _syncRefresh();
+  }
+
+  void _syncRefresh() {
+    if (!_visible || !_foreground) {
+      _timer?.cancel();
+      _timer = null;
+    } else if (_timer == null) {
+      _timer = Timer.periodic(_interval, (_) => _refreshDue());
+      _refreshDue();
+    }
+  }
+
+  void _refreshDue() {
+    if (!mounted || !ready || !_visible || !_foreground) return;
+    final now = _now;
+    for (final f in visibleSources) {
+      final last = f.lastAttempt;
+      if (last == null || now.isBefore(last) || now.difference(last) >= _returnAge) {
+        unawaited(_load(f, refresh: last != null, automatic: true));
+      }
+    }
   }
 
   void _identity() {
@@ -111,9 +155,7 @@ class _NewsPageState extends State<NewsPage> {
       feeds = sources.map(NewsFeed.new).toList();
       ready = true;
     });
-    for (final f in feeds.where((f) => prefs.enabled(f.source))) {
-      unawaited(_load(f));
-    }
+    _refreshDue();
     if (c.linked) unawaited(_social());
   }
 
@@ -164,15 +206,23 @@ class _NewsPageState extends State<NewsPage> {
     }
   }
 
-  Future<void> _load(NewsFeed f, {bool refresh = false}) async {
+  bool get _holdPosition => !_visible || !_foreground || search.text.isNotEmpty ||
+      (scroll.hasClients && scroll.offset > 0);
+
+  Future<void> _load(NewsFeed f, {bool refresh = false, bool automatic = false}) async {
     if (f.loading || !prefs.enabled(f.source) || !feeds.contains(f)) return;
     final token = tokens[f] = CancelToken();
     final result = f.advance((n) => widget.fetch?.call(f.source, n) ??
-        f.source.fetch(client, n, token), refresh: refresh);
+        f.source.fetch(client, n, token), refresh: refresh, clock: widget.clock,
+        defer: automatic ? () => _holdPosition : null);
     setState(() {});
     await result;
     tokens.remove(f);
-    if (mounted && feeds.contains(f)) setState(() {});
+    if (mounted && feeds.contains(f)) {
+      setState(() {
+        if (refresh && !f.failed && !_holdPosition) prefs.resumeOrder();
+      });
+    }
   }
 
   Iterable<NewsFeed> get visibleSources => feeds.where((f) =>
@@ -184,13 +234,14 @@ class _NewsPageState extends State<NewsPage> {
       visibleSources.any((f) => f.hasNext && !f.failed);
 
   void _nearEnd() {
-    if (scroll.hasClients && scroll.position.extentAfter < 220 &&
+    if (_visible && _foreground && scroll.hasClients && scroll.position.extentAfter < 220 &&
         scroll.position.pixels > 0 && search.text.isEmpty && !busy && hasMore) {
       _advance();
     }
   }
 
   void _advance({bool refresh = false}) {
+    if (refresh) _acceptUpdates();
     if (social && (refresh || more && !forumFailed)) {
       unawaited(_social(next: !refresh));
     }
@@ -199,12 +250,22 @@ class _NewsPageState extends State<NewsPage> {
     }
   }
 
-  void _select(WallFilter next, [NewsExtension? source]) {
-    setState(() { filter = next; only = source; });
+  void _acceptUpdates() {
+    setState(() {
+      prefs.resumeOrder();
+      for (final feed in visibleSources) { feed.acceptUpdates(); }
+    });
     if (scroll.hasClients) scroll.jumpTo(0);
   }
 
+  void _select(WallFilter next, [NewsExtension? source]) {
+    setState(() { filter = next; only = source; });
+    _acceptUpdates();
+    _refreshDue();
+  }
+
   void _toggle(NewsFeed f) {
+    if (!feeds.contains(f)) return;
     setState(() {
       final host = f.source.home.host;
       if (!prefs.disabled.remove(host)) {
@@ -236,8 +297,22 @@ class _NewsPageState extends State<NewsPage> {
     if (mounted && c.linked && c.code == owner) await _social();
   }
 
+  void _mark(NewsStory s, {bool read = true}) {
+    if (prefs.hasRead(s) == read) return;
+    setState(() {
+      prefs.holdOrder();
+      prefs.markRead(s, read: read);
+    });
+    unawaited(_save());
+  }
+
   Future<void> _original(NewsStory s) async {
-    if (!await ExternalBrowserService.open(s.url) && mounted) {
+    final owner = prefs;
+    final opened = await ExternalBrowserService.open(s.url);
+    if (!mounted || owner != prefs) return;
+    if (opened) {
+      _mark(s);
+    } else {
       _notice(t('No se pudo abrir el enlace.', 'Could not open link.'));
     }
   }
@@ -252,9 +327,16 @@ class _NewsPageState extends State<NewsPage> {
   }
 
   Future<void> _reader(NewsStory s) async {
+    final owner = prefs;
     final cancel = CancelToken();
     final request = s.source.read(client, s.url, cancel)
-        .onError((Object _, StackTrace _) => const <String>[]);
+        .onError((Object _, StackTrace _) => const <String>[])
+        .then((paragraphs) {
+          if (mounted && owner == prefs && !cancel.isCancelled && paragraphs.isNotEmpty) {
+            _mark(s);
+          }
+          return paragraphs;
+        });
     try {
       await showDialog<void>(context: context, builder: (ctx) => Dialog(
         child: SizedBox(width: 700, child: Column(children: [
@@ -286,6 +368,8 @@ class _NewsPageState extends State<NewsPage> {
 
   @override
   void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     c.removeListener(_identity);
     for (final token in tokens.values) { token.cancel(); }
     client.close(force: true);
@@ -296,7 +380,7 @@ class _NewsPageState extends State<NewsPage> {
 
   String _time(DateTime? when) {
     if (when == null) return '';
-    final delta = DateTime.now().difference(when);
+    final delta = _now.difference(when);
     if (delta.isNegative || delta.inHours >= 24) {
       return MaterialLocalizations.of(context).formatShortDate(when.toLocal());
     }
@@ -342,22 +426,35 @@ class _NewsPageState extends State<NewsPage> {
 
   Widget _story(NewsStory s) {
     final enabled = prefs.enabled(s.source);
+    final read = prefs.hasRead(s);
     final saved = prefs.savedNews.containsKey(s.url);
     final image = s.image;
     return _panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _author(SourceIcon(s.source.name, s.source.resolve(s.source.icon, image: true)?.toString(),
         size: 36, enabled: enabled), s.source.name,
-        [s.source.home.host, _time(s.date), s.category].where((s) => s.isNotEmpty).join('  ·  '),
+        [if (read) t('Leída','Read'), s.source.home.host, _time(s.date), s.category]
+            .where((s) => s.isNotEmpty).join('  ·  '),
         PopupMenuButton<String>(
-          onSelected: (v) => v == 'copy' ? _copy(s) : _original(s),
+          onSelected: (v) {
+            if (v == 'read') {
+              _mark(s, read: !read);
+            } else if (v == 'copy') {
+              unawaited(_copy(s));
+            } else {
+              unawaited(_original(s));
+            }
+          },
           itemBuilder: (_) => [
+            PopupMenuItem(value: 'read', child: Text(read
+                ? t('Marcar como no leída', 'Mark as unread') : t('Marcar como leída', 'Mark as read'))),
             PopupMenuItem(value: 'copy', child: Text(t('Copiar enlace', 'Copy link'))),
             PopupMenuItem(value: 'open', child: Text(t('Fuente original', 'Original article'))),
           ],
         )),
       const SizedBox(height: 14),
       InkWell(onTap: () => _reader(s), child: Text(s.title,
-        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, height: 1.26))),
+        style: TextStyle(fontSize: 19, fontWeight: read ? FontWeight.w500 : FontWeight.w700,
+            color: read ? colors.onSurfaceVariant : colors.onSurface, height: 1.26))),
       if (s.summary.isNotEmpty)
         Padding(padding: const EdgeInsets.only(top: 8), child: Text(s.summary,
           maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(color: colors.onSurfaceVariant, height: 1.45))),
@@ -420,12 +517,21 @@ class _NewsPageState extends State<NewsPage> {
     ]), padding: const EdgeInsets.fromLTRB(16, 14, 16, 6));
   }
 
+  String _checked(DateTime value) {
+    final local = value.toLocal();
+    final formats = MaterialLocalizations.of(context);
+    final time = formats.formatTimeOfDay(TimeOfDay.fromDateTime(local), alwaysUse24HourFormat: true);
+    final day = DateUtils.isSameDay(local, _now.toLocal()) ? '' : '${formats.formatShortDate(local)} · ';
+    return t('Actualizado', 'Updated') + ' · $day$time';
+  }
+
   Widget _sourceList([StateSetter? update]) => Column(
     crossAxisAlignment: CrossAxisAlignment.start, children: [
       for (final f in feeds)
         SwitchListTile.adaptive(
           dense: true, contentPadding: EdgeInsets.zero,
           title: Text(f.source.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          subtitle: f.lastSuccess == null ? null : Text(_checked(f.lastSuccess!)),
           secondary: SourceIcon(f.source.name, f.source.resolve(f.source.icon, image: true)?.toString(),
               size: 24, enabled: prefs.enabled(f.source)),
           value: prefs.enabled(f.source),
@@ -470,6 +576,13 @@ class _NewsPageState extends State<NewsPage> {
           WallFilter.news => t('Noticias','News'),
           WallFilter.saved => t('Guardados','Saved'),
         }), selected: filter == f && only == null, onSelected: (_) => _select(f)),
+    if (visibleSources.isNotEmpty)
+      FilterChip(label: Text(t('Priorizar sin leer', 'Unread first')), selected: prefs.unreadFirst,
+        onSelected: (on) {
+          prefs.unreadFirst = on;
+          _acceptUpdates();
+          unawaited(_save());
+        }),
     for (final feed in feeds.where((f) => prefs.enabled(f.source)))
       ChoiceChip(showCheckmark: false, label: Text(feed.source.name),
         avatar: SourceIcon(feed.source.name, feed.source.resolve(feed.source.icon, image: true)?.toString(), size: 20),
@@ -481,10 +594,16 @@ class _NewsPageState extends State<NewsPage> {
   ]);
 
   Widget _header(bool wide) {
+    DateTime? latest;
+    for (final feed in visibleSources) {
+      final date = feed.lastSuccess;
+      if (date != null && (latest == null || date.isAfter(latest))) latest = date;
+    }
     final title = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SectionHeading(t('Comunidad y noticias','Community and news'), compact: true),
       const SizedBox(height: 4),
-      Text(t('Tu gente y la actualidad del anime y manga.', 'People you follow and the latest in anime and manga.'),
+      Text(latest != null ? _checked(latest) :
+          t('Tu gente y la actualidad del anime y manga.', 'People you follow and the latest in anime and manga.'),
           style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13)),
     ]);
     final controls = Row(children: [
@@ -609,7 +728,7 @@ class _NewsPageState extends State<NewsPage> {
         child: LayoutBuilder(builder: (_, box) {
           final wide = box.maxWidth >= 940 && box.maxHeight >= 540 &&
               MediaQuery.textScalerOf(context).scale(14) < 19;
-          final timeline = ListView.builder(
+          final list = ListView.builder(
             controller: scroll, itemCount: items.length + 2,
             itemBuilder: (_, i) {
               if (i == 0) return _intro(wide, topics, items.isEmpty &&
@@ -621,6 +740,13 @@ class _NewsPageState extends State<NewsPage> {
               final item = items[i - 1];
               return item is NewsStory ? _story(item) : _post(item as WallPost);
             });
+          final timeline = Stack(fit: StackFit.expand, children: [
+            list,
+            if (visibleSources.any((f) => f.hasUpdates))
+              Positioned(top: 8, left: 0, right: 0, child: Center(child: FilledButton.icon(
+                onPressed: _acceptUpdates, icon: const Icon(Icons.arrow_upward, size: 18),
+                label: Text(t('Ver noticias nuevas', 'Show new stories'))))),
+          ]);
           return Padding(padding: EdgeInsets.symmetric(horizontal: wide ? 24 : 12),
             child: wide ? Column(children: [
               _header(true),

@@ -69,7 +69,7 @@ Si publicas tus propias series, consulta la [guía para crear y compartir extens
 
 ## Cambios en 0.1.16
 
-- **Comunidad y noticias** reúne en la barra izquierda las publicaciones y las noticias de SomosKudasai y Okami Sama TV. Busca, guarda y lee artículos dentro de Eri. Los guardados y seguimientos son locales. Los filtros de amigos y seguidos requieren que el servicio de Comunidad tenga la actualización del muro.
+- **Comunidad y noticias** reúne las publicaciones y las noticias de SomosKudasai, Ramen Para Dos, ANMO Sugoi, Areajugones y Okami Sama TV. El muro consulta los medios visibles cada 15 minutos y al volver si pasaron al menos 5 minutos desde la última consulta. Puedes elegir fuentes, buscar, guardar y leer artículos dentro de Eri. Los guardados, las lecturas y los seguimientos son locales. Los filtros de amigos y seguidos requieren que el servicio de Comunidad tenga la actualización del muro.
 - **Comentarios** abre la conversación del episodio identificado, con respuestas desplegables y opción de ocultar spoilers.
 - **Extensiones** permite elegir iconos locales y recordar un servidor por fuente. El selector separa el audio cuando el sitio lo identifica. [Consulta los medios y las fuentes compatibles](docs/fuentes-comentarios-noticias.md).
 - **Ajustes → Cuentas vinculadas** reúne AniList, el acceso social con Google o Discord y TMDB opcional. «Pegar y vincular» facilita el acceso a AniList en escritorio. Las credenciales personales utilizan el llavero del sistema. El catálogo básico funciona sin clave de TMDB. [Detalle de acceso y disponibilidad](docs/cuentas-vinculadas.md).

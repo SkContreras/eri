@@ -8,7 +8,36 @@ import 'package:jiruhub/data/services/news_extension.dart';
 void main() {
   final sources = (jsonDecode(File('extensions/news.json').readAsStringSync()) as List)
       .cast<Map<String, dynamic>>().map(NewsExtension.fromJson).toList();
-  final first = sources.first, second = sources.last;
+  NewsExtension site(String host) => sources.singleWhere((s) => s.home.host == host);
+  final first = site('somoskudasai.com'), second = site('okamisamatv.com');
+  test('Spanish anime sections parse linked headings, lazy images and local timestamps', () {
+    final ramen = site('ramenparados.com').parse('''
+      <div class="td-module-container"><span data-img-url="/wp-content/cover.jpg"></span>
+      <h3 class="entry-title"><a href="/estreno/">Estreno</a></h3>
+      <time datetime="2026-12-28T11:45:20+01:00"></time></div>
+    ''', 1).items.single;
+    expect(ramen.image?.path, '/wp-content/cover.jpg');
+    expect(ramen.date, DateTime.utc(2026, 12, 28, 10, 45, 20));
+    final anmo = site('anmosugoi.com').parse('''
+      <div class="grid-box"><h2 class="entry-title"><a href="/cine/">Cine</a></h2></div>
+      <div class="list-holder"><h2 class="entry-title"><a href="/cine/">Cine</a></h2>
+      <img data-src="https://img.anmosugoi.com/cine.webp">
+      <time datetime="2026-12-28T23:09:53-06:00"></time></div>
+    ''', 1).items.single;
+    expect(anmo.image?.host, 'img.anmosugoi.com');
+    expect(anmo.date, DateTime.utc(2026, 12, 29, 5, 9, 53));
+    final area = site('areajugones.sport.es').parse('''
+      <div class="relacionada"><a href="/cine/otro/"><h2>Otro</h2></a></div>
+      <div class="relacionada"><a href="https://otro.test/anime/"><h2>Otro</h2></a></div>
+      <div class="listado2-3"><div class="row">
+      <a href="/anime/serie/"><h2>Serie</h2></a>
+      <img data-lazy-src="/cover.jpg" src="data:image/gif;base64,">
+      <time datetime="2026-12-28T10:00:00Z"></time></div></div>
+    ''', 1).items.single;
+    expect(area.title, 'Serie');
+    expect(area.image?.path, '/cover.jpg');
+    expect(area.date, DateTime.utc(2026, 12, 28, 10));
+  });
   test('Kudasai keeps article links and drops unsafe destinations and duplicate cards', () {
     final batch = first.parse('''
       <article><a href="/wrong">Tag</a><h2><a href="/anime/a/">A &amp; B</a></h2>
@@ -30,6 +59,7 @@ void main() {
       <a class="next" href="/category/noticias-anime/page/2/">Next</a>
     ''', 1);
     expect(batch.more, isTrue);
+    expect(batch.items.single.date, DateTime.utc(2026, 12, 15));
     final feed = NewsFeed(second);
     await feed.advance((page) async => batch);
     await feed.advance((page) async => throw const SocketException('offline'));
@@ -59,6 +89,31 @@ void main() {
     });
     expect(feed.failed, isFalse);
     expect(feed.items.length, 12);
+  });
+  test('defer only new URLs and keep the last successful refresh on failure', () async {
+    final feed = NewsFeed(first);
+    var now = DateTime(2026, 12, 28, 9);
+    NewsBatch batch(String path) => first.parse(
+        '<article><h2><a href="/anime/$path">Nota</a></h2></article>', 1);
+    await feed.advance((_) async => batch('a/'), clock: () => now);
+    await feed.advance((_) async => batch('a?utm_source=test'), refresh: true,
+        clock: () => now, defer: () => true);
+    expect(feed.hasUpdates, isFalse);
+    now = DateTime(2026, 12, 28, 10);
+    await feed.advance((_) async => batch('b/'), refresh: true,
+        clock: () => now, defer: () => true);
+    expect(feed.hasUpdates, isTrue);
+    expect(feed.items.single.url.path, '/anime/a/');
+    final good = now;
+    now = DateTime(2026, 12, 28, 11);
+    await feed.advance((_) async => throw const SocketException('offline'),
+        refresh: true, clock: () => now);
+    expect(feed.lastAttempt, now);
+    expect(feed.lastSuccess, good);
+    expect(feed.failed, isTrue);
+    feed.acceptUpdates();
+    expect(feed.items.single.url.path, '/anime/b/');
+    expect(feed.hasUpdates, isFalse);
   });
   if (Platform.environment['ERI_CHECK_NEWS'] == '1') {
     for (final source in sources) {

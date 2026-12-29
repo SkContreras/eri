@@ -43,13 +43,24 @@ Eri usa los datos que ya aporta su servicio. «Recientes» conserva el orden del
 
 El hilo usa el identificador de AniList y el número del episodio. Los episodios ambiguos, sin identificar o de fuentes para adultos quedan fuera del acceso desde el reproductor. Las imágenes siguen disponibles para publicaciones. Las valoraciones públicas corresponden a la obra.
 
-## Dos extensiones de noticias
+## Noticias de anime en español
 
-[El registro de noticias](../extensions/news.json) define los selectores, orígenes de imágenes y tamaño de cada tanda. No ejecuta código del sitio. Las solicitudes usan un cliente independiente de las sesiones de video. La [prueba con los dos sitios](https://github.com/SkContreras/eri/actions/runs/49559108554/job/152593613066) obtuvo 27 titulares únicos de SomosKudasai y 10 de la primera página de Okami Sama TV. Comprobó que la segunda página añadía noticias distintas. Las cifras cambian cuando se actualiza una portada.
+[El registro de noticias](../extensions/news.json) define los selectores, los orígenes de imágenes y el tamaño de cada tanda. Las solicitudes usan un cliente independiente de las sesiones de video. Eri no ejecuta código del sitio.
+
+El muro consulta las portadas cada 15 minutos con la pestaña visible y la aplicación activa. Al volver, consulta cada medio seleccionado si han pasado al menos 5 minutos desde el último intento. También puedes pulsar «Actualizar». Si un medio falla, conserva los artículos cargados y la hora de su última consulta correcta. El encabezado indica la consulta correcta más reciente entre los medios visibles. Puedes revisar la hora de cada uno en «Gestionar fuentes».
+
+Si estás leyendo más abajo o tienes una búsqueda activa, pulsa «Ver noticias nuevas» para incorporar los titulares pendientes y volver al principio. Las novedades dependen de lo que publique cada medio.
+
+Eri combina los artículos por fecha, descarta enlaces repetidos y conserva la copia más reciente de titulares largos iguales tras normalizar acentos, signos y mayúsculas. Los artículos sin fecha se muestran al final. «Priorizar sin leer» da preferencia a lo pendiente dentro de cada día local. Desactívalo para ver el orden cronológico estricto. El orden se conserva al cerrar una noticia hasta actualizar o cambiar de filtro.
+
+El lector marca el artículo como leído cuando obtiene texto o se abre el original. El menú de la tarjeta permite cambiar la marca. El perfil local guarda hasta 500 identificadores de lectura calculados a partir de los enlaces, sin almacenar el texto de los artículos.
 
 | Medio | Lectura | Navegación e icono |
 | --- | --- | --- |
 | [SomosKudasai](https://somoskudasai.com/) | Enlaces en h2 y h3 de cada artículo. Se descartan enlaces duplicados y ajenos al medio. | Tandas de 12 sobre la portada ya cargada. /page/2/ devolvió 404. [PNG de 180 px](https://somoskudasai.com/assets/img/favicon180x180.png). |
+| [Ramen Para Dos](https://ramenparados.com/anime/) | Sección Anime. Titulares en h3 e imágenes en data-img-url. | Tandas de 12 sobre la portada. |
+| [ANMO Sugoi](https://anmosugoi.com/categoria/noticias/anime/) | Categoría de noticias de anime. Tarjetas de lista y cuadrícula. | Tandas de 10 sobre la portada. |
+| [Areajugones](https://areajugones.sport.es/anime/) | Titulares en h2 dentro de enlaces a la sección de anime. | Tandas de 12 sobre la portada. |
 | [Okami Sama TV](https://okamisamatv.com/category/noticias-anime/) | h3 dentro de article.latest-posts-list. | Páginas de 10. Solo se avanza si la página actual enlaza con la siguiente de la categoría. [PNG de 180 px](https://okamisamatv.com/wp-content/uploads/2026/02/cropped-logo-okami-Post-para-Instagram-Cuadrado-1-2-180x180.png). |
 
 ## Cómo repetir las comprobaciones
