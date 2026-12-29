@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show PlatformDispatcher, Size;
@@ -187,6 +188,30 @@ void _deliverNotice(void Function(Anime4KNotice)? callback, Anime4KNotice notice
   }
 }
 
+// Only the community Windows plugin exports this optional status.
+// Query by texture ID so that a preview cannot affect the episode player.
+final _resizeStatus = _loadResizeStatus();
+
+int Function(int)? _loadResizeStatus() {
+  if (!Platform.isWindows) return null;
+  try {
+    final directory = File(Platform.resolvedExecutable).parent;
+    return ffi.DynamicLibrary.open('${directory.path}/media_kit_video_plugin.dll')
+        .lookupFunction<ffi.Int32 Function(ffi.Int64), int Function(int)>(
+          'SameeriResizeDeferred',
+        );
+  } on ArgumentError {
+    return null;
+  }
+}
+
+bool _deferred(VideoController video) {
+  final status = _resizeStatus;
+  if (status == null) return false;
+  final id = video.id.value;
+  return id != null && id > 0 && status(id) != 0;
+}
+
 /// Leave the user's decoder, stream, subtitles and existing shaders alone.
 Future<void> attachEpisodeAnime4K(
   NativePlayer native,
@@ -197,6 +222,7 @@ Future<void> attachEpisodeAnime4K(
   AssetBundle? assets,
   Stream<void>? checks,
   Duration textureTimeout = const Duration(seconds: 8),
+  bool Function(VideoController) resizeDeferred = _deferred,
   Stopwatch? textureClock,
   Anime4KControl? control,
   Size? Function() displaySize = _displaySize,
@@ -216,6 +242,7 @@ Future<void> attachEpisodeAnime4K(
       assets: assets,
       checks: checks,
       textureTimeout: textureTimeout,
+      resizeDeferred: resizeDeferred,
       textureClock: textureClock,
       control: control,
       displaySize: displaySize,
@@ -256,6 +283,7 @@ Future<void> attachEpisodeAnime4K(
       onNotice,
       textureTimeout,
       textureClock ?? Stopwatch(),
+      resizeDeferred,
       control,
     );
     native.release.add(session.dispose);
@@ -286,6 +314,7 @@ class _Session {
     this.onNotice,
     this.textureTimeout,
     this._textureWait,
+    this.resizeDeferred,
     this.control,
   );
 
@@ -332,6 +361,8 @@ class _Session {
   bool _reconcile = false;
   final Duration textureTimeout;
   final Stopwatch _textureWait;
+  final bool Function(VideoController) resizeDeferred;
+  bool _reportedDeferral = false;
   final Anime4KControl? control;
   bool _enabled = true;
   bool _blockedDuringPlayback = false;
@@ -766,10 +797,20 @@ class _Session {
           logger.info('${_textureReport(output)} state=waiting');
           return;
         }
-        logger.warning('${_textureReport(output)} state=timeout');
-        return _disable('requested texture unavailable');
+        if (rect == null || rect.width <= 1 || rect.height <= 1 ||
+            !resizeDeferred(video)) {
+          logger.warning('${_textureReport(output)} state=timeout');
+          return _disable('requested texture unavailable');
+        }
+        // The old texture is still published. Do not claim the requested
+        // resolution or stop monitoring stalls while native retries.
+        if (!_reportedDeferral) {
+          _reportedDeferral = true;
+          logger.info('${_textureReport(output)} state=deferred');
+        }
+      } else {
+        _textureReady(output);
       }
-      _textureReady(output);
     }
     final count = (await _number('frame-drop-count'))?.toInt();
     final sync = await _number('avsync');
@@ -850,6 +891,7 @@ class _Session {
   }
 
   void _startTextureWait() {
+    _reportedDeferral = false;
     _textureWait
       ..reset()
       ..start();

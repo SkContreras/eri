@@ -677,6 +677,22 @@ class _SettingsPageState extends State<SettingsPage> {
     title: _t('Motor de vídeo', 'Video engine'),
     content: Column(
       children: [
+        if (Platform.isWindows)
+          SettingsSwitchTile(
+            key: const ValueKey('settings-vanguard-compatibility'),
+            title: _t('Compatibilidad con Vanguard', 'Vanguard compatibility'),
+            buildValue: () => VanguardGuard.shared.monitoring,
+            buildSubtitle: () => _t(
+              'Actívala solo si tienes problemas con Vanguard. Cuando se detecte, Eri usará la CPU y pausará las mejoras, los avances, el vídeo web y las actualizaciones. Vuelve a abrir el episodio después de cambiar esta opción.',
+              'Enable only for issues with Vanguard. When detected, Eri uses the CPU and pauses enhancements, previews, web video and updates. Reopen the episode after changing this option.',
+            ),
+            onChanged: (enabled) async {
+              await JiruHubStorage.setSetting(
+                SettingKey.windowsVanguardCompatibility, enabled,
+              );
+              VanguardGuard.shared.configureForPlayback(enabled);
+            },
+          ),
         if (VanguardGuard.shared.protected) _compatibilityNotice(),
         if (Platform.isLinux || Platform.isWindows)
           SettingsRadiosTile<String>(

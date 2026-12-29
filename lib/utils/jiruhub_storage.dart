@@ -376,6 +376,7 @@ class SettingKey {
   static const extensionEnabledPrefix = 'ExtensionEnabled:';
   static const videoPlayer = 'VideoPlayer';
   static const episodeRenderMode = 'SameeriEpisodeRenderMode';
+  static const windowsVanguardCompatibility = 'WindowsVanguardCompatibility';
   static const episodeRestoration = 'SameeriEpisodeRestoration';
   static const episodeVideoDetail = 'SameeriEpisodeVideoDetail';
   static const episodeAnime4K = 'SameeriEpisodeAnime4K';

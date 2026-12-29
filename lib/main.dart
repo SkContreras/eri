@@ -1,6 +1,7 @@
 import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/services/windows_timings.dart';
+import 'package:jiruhub/services/windows_exit_binding.dart';
 import 'package:jiruhub/services/accounts/account_preferences.dart';
 import 'package:jiruhub/services/accounts/account_library.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
@@ -48,6 +49,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
 import 'package:jiruhub/services/media/playback_shutdown.dart';
 import 'package:jiruhub/services/app_resources.dart';
+import 'package:jiruhub/services/windows_memory.dart';
 
 void main(List<String> args) async {
   if (!isStoreEdition && args.contains('--episode-web-probe') &&
@@ -67,7 +69,11 @@ void main(List<String> args) async {
   }
 
   runZonedGuarded(() async {
-    WidgetsFlutterBinding.ensureInitialized();
+    if (Platform.isWindows && args.firstOrNull != 'multi_window') {
+      WindowsExitBinding();
+    } else {
+      WidgetsFlutterBinding.ensureInitialized();
+    }
     MiruLog.ensureInitialized();
     FlutterError.onError = (FlutterErrorDetails details) {
       FlutterError.presentError(details);
@@ -106,7 +112,6 @@ void main(List<String> args) async {
 
     // Paint a real first frame before potentially slow initialization.
     runApp(const _StartupScreen());
-    if (Platform.isWindows) VanguardGuard.shared.start();
     unawaited(LinuxLinks.migrate());
     try {
     // Metadata, the window channel and profile files are independent.
@@ -123,11 +128,18 @@ void main(List<String> args) async {
       await JiruHubStorage.ensureInitialized(beforeDatabase: () async {
         // The profile's logging preference is known now, before native Isar.
         MiruLog.enableFileLogging();
-        if (Platform.isWindows) VanguardGuard.shared.reportState();
         logger.info('Opening local database');
         stderr.writeln('サメeri: opening local database');
         await MiruLog.flush();
       });
+      if (Platform.isWindows) {
+        final guard = VanguardGuard.shared;
+        guard.configureForPlayback(
+          JiruHubStorage.getSetting(SettingKey.windowsVanguardCompatibility),
+        );
+        logger.info('[Window] optionalCompatibility=${guard.monitoring}');
+        guard.reportState();
+      }
     }
     await Future.wait<void>([
       openProfile(),
@@ -316,7 +328,10 @@ class _MainAppState extends State<MainApp> {
   @override
   void initState() {
     super.initState();
-    _resources = AppResources(widget.budget)..start();
+    _resources = AppResources(
+      widget.budget,
+      memoryLow: Platform.isWindows ? lowWindowsMemory : null,
+    )..start();
     c = Get.put(ApplicationController());
     _logLifecycle = AppLifecycleListener(
       onResume: VanguardGuard.shared.refresh,

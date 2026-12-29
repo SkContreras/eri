@@ -13,6 +13,8 @@ import 'package:jiruhub/data/services/anime_lists_store.dart';
 import 'package:jiruhub/data/services/episode_download_manager.dart';
 import 'package:jiruhub/data/services/episode_download_resolver.dart';
 import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/services/windows_vanguard.dart';
+import 'package:jiruhub/views/widgets/settings/settings_switch_tile.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 import 'package:jiruhub/utils/application.dart';
 import 'package:jiruhub/utils/i18n.dart';
@@ -172,6 +174,34 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Windows compatibility is optional and preserves video settings',
+      (tester) async {
+    final guard = VanguardGuard.shared;
+    addTearDown(() => guard.configureForPlayback(false));
+    await tester.runAsync(() => prefs.putAll({
+      SettingKey.episodeRenderMode: 'hardware',
+      SettingKey.episodeAnime4K: 'remaster',
+      SettingKey.episodeRestoration: {'render4K': true},
+    }));
+    final before = prefs.toMap();
+    await _show(tester);
+    await _open(tester, 'nav-advanced');
+    await _open(tester, 'open-engine');
+    SettingsSwitchTile tile() =>
+        tester.widget<SettingsSwitchTile>(_key('vanguard-compatibility'));
+    expect(tile().buildValue(), isFalse);
+    for (final enabled in [true, false]) {
+      final change = tile().onChanged;
+      await tester.runAsync(() async => await change(enabled));
+      await tester.pumpAndSettle();
+      expect(tile().buildValue(), enabled);
+      expect(guard.monitoring, enabled);
+      expect(prefs.toMap(), {
+        ...before, SettingKey.windowsVanguardCompatibility: enabled,
+      });
+    }
+  }, skip: !Platform.isWindows);
 
   testWidgets('daily preferences keep technical controls in Advanced', (
     tester,

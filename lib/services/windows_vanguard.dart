@@ -119,6 +119,22 @@ class VanguardGuard extends ChangeNotifier {
   VanguardState get state => _state;
   bool get protected => _state != VanguardState.inactive;
   int get revision => _revision;
+  bool get monitoring => _timer != null;
+
+  /// Only a local, explicit opt-in enables the legacy restrictions. The
+  /// presence of the Riot driver says nothing about GPU or decoder health.
+  /// With normal playback there is no timer, foreground SCM call or worker.
+  void configureForPlayback(Object? preference) {
+    if (preference == true) {
+      start();
+      return;
+    }
+    stop();
+    if (_state == VanguardState.inactive) return;
+    _state = VanguardState.inactive;
+    ++_revision;
+    notifyListeners();
+  }
 
   void start() {
     if (_timer != null) return;
@@ -150,7 +166,9 @@ class VanguardGuard extends ChangeNotifier {
     notifyListeners();
   }
 
-  void reportState() => _timings.reportState(_state.name);
+  void reportState() {
+    if (monitoring) _timings.reportState(_state.name);
+  }
 
   Future<void> _tick() async {
     final poll = backgroundPoll;

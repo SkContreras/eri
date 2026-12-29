@@ -178,6 +178,7 @@ void main() {
     AssetBundle? assets,
     EpisodeViewport? viewport,
     Duration? timeout,
+    bool deferred = false,
     Anime4KControl? control,
   }) =>
       attachEpisodeAnime4K(
@@ -192,6 +193,7 @@ void main() {
         control: control,
         textureClock: clock,
         textureTimeout: timeout ?? const Duration(seconds: 8),
+        resizeDeferred: (_) => deferred,
         displaySize: () => display,
         onNotice: (notice) {
           notices.add(notice);
@@ -784,6 +786,24 @@ void main() {
     expect(video.sizes.last, (null, null));
     expect(notices, [Anime4KNotice.unavailable]);
     expect(checks.hasListener, isFalse);
+  });
+
+  test('a live deferred texture keeps filtering and later reaches UHD', () async {
+    final control = Anime4KControl();
+    addTearDown(control.dispose);
+    await apply(EpisodeAnime4K.high, deferred: true, control: control);
+    video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
+    await sample(2, 0);
+    clock.elapsed = const Duration(seconds: 10);
+    await sample(4, 0);
+    expect(player.shaders, isNotEmpty);
+    expect(checks.hasListener, isTrue);
+    expect(control.state, Anime4KState.waiting);
+    video.rect.value = const Rect.fromLTWH(0, 0, 3840, 2160);
+    await sample(6, 0);
+    expect(control.state, Anime4KState.upscale);
+    expect(clock.isRunning, isFalse);
+    expect(notices, isEmpty);
   });
 
   test('a late texture is accepted and stops the deadline', () async {

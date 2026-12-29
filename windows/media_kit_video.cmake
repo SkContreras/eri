@@ -11,6 +11,10 @@ function(sameeri_video_textures)
     configure_file("${plugin}/${file}" "${copy}/${file}" @ONLY NEWLINE_STYLE UNIX)
   endforeach()
   configure_file("${patch}" "${copy}/texture.patch" @ONLY NEWLINE_STYLE UNIX)
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/media_kit_memory.patch"
+                 "${copy}/memory.patch" @ONLY NEWLINE_STYLE UNIX)
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/sameeri_video_memory.h"
+                 "${copy}/sameeri_video_memory.h" COPYONLY)
   # Do not let git discover the outer repository and silently skip paths
   # outside the working directory when building under the checkout.
   execute_process(
@@ -19,6 +23,13 @@ function(sameeri_video_textures)
   file(STRINGS "${copy}/video_output.cc" marker REGEX "^void VideoOutput::RetireTexture")
   if(NOT status EQUAL 0 OR NOT marker)
     message(FATAL_ERROR "Cannot apply the media_kit_video 2.0.1 texture fix: ${details}")
+  endif()
+  execute_process(
+    COMMAND "${GIT_EXECUTABLE}" --git-dir=. -c core.autocrlf=false apply --no-index memory.patch
+    WORKING_DIRECTORY "${copy}" RESULT_VARIABLE status ERROR_VARIABLE details)
+  file(STRINGS "${copy}/video_output.cc" memory_marker REGEX "SameeriResizeDeferred")
+  if(NOT status EQUAL 0 OR NOT memory_marker)
+    message(FATAL_ERROR "Cannot apply the media_kit_video memory fix: ${details}")
   endif()
   # Use the same headers in every translation unit (including the C API).
   get_target_property(sources ${target} SOURCES)

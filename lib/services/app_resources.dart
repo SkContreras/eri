@@ -60,15 +60,22 @@ bool appVisible(AppLifecycleState? state) =>
 /// Short focus changes (including an embedded browser) are not a hide event.
 /// A real memory warning takes precedence over every visibility transition.
 class AppResources with WidgetsBindingObserver {
-  AppResources(this.budget, {ImageCache? images, ExtensionParsePool? pool})
-    : _images = images ?? PaintingBinding.instance.imageCache,
-      _pool = pool ?? ExtensionParsePool.shared;
+  AppResources(
+    this.budget, {
+    ImageCache? images,
+    ExtensionParsePool? pool,
+    this.memoryLow,
+  }) : _images = images ?? PaintingBinding.instance.imageCache,
+       _pool = pool ?? ExtensionParsePool.shared;
   final ResourceBudget budget;
+  // null means that no native reading is available. Keep Flutter's
+  // memory-pressure observer working independently of platform polling.
+  final bool? Function(bool restricted)? memoryLow;
   final ImageCache _images;
   final ExtensionParsePool _pool;
   late final int _originalBytes = _images.maximumSizeBytes;
   late final int _originalWorkers = _pool.scheduler.concurrency;
-  Timer? _hide, _recover;
+  Timer? _hide, _recover, _monitor;
   bool _active = false, _hidden = false, _pressure = false;
 
   void start() {
@@ -79,6 +86,23 @@ class AppResources with WidgetsBindingObserver {
     _apply();
     final state = binding.lifecycleState;
     if (state != null) didChangeAppLifecycleState(state);
+    if (memoryLow != null) {
+      _sampleMemory();
+      _monitor = Timer.periodic(
+        const Duration(seconds: 5),
+        (_) => _sampleMemory(),
+      );
+    }
+  }
+
+  void _sampleMemory() {
+    if (memoryLow?.call(_pressure) == true) {
+      if (_pressure) {
+        _scheduleRecovery();
+      } else {
+        didHaveMemoryPressure();
+      }
+    }
   }
 
   void _apply() {
@@ -127,7 +151,16 @@ class AppResources with WidgetsBindingObserver {
     _apply();
     CatalogPageCache.shared.clear();
     CatalogDetailCache.shared.clear();
+    _scheduleRecovery();
+  }
+
+  void _scheduleRecovery() {
+    _recover?.cancel();
     _recover = Timer(const Duration(seconds: 45), () {
+      if (memoryLow?.call(true) == true) {
+        _scheduleRecovery();
+        return;
+      }
       _pressure = false;
       _recover = null;
       _apply();
@@ -140,7 +173,8 @@ class AppResources with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _hide?.cancel();
     _recover?.cancel();
-    _hide = _recover = null;
+    _monitor?.cancel();
+    _hide = _recover = _monitor = null;
     _hidden = _pressure = false;
     ThumbnailReuse.of(_images).configure(0);
     _images.maximumSizeBytes = _originalBytes;
