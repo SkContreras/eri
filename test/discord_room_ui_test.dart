@@ -108,6 +108,11 @@ void main() {
     expect(opened, isNull);
     copied = null;
     await tap('Invitar por Discord');
+    // Opening the chooser must not copy a private code or launch Discord.
+    expect(copied, isNull);
+    expect(opened, isNull);
+    expect(find.textContaining(room.invitation!), findsNothing);
+    await tap('Copiar y abrir Discord');
     expect(copied, link.url);
     expect(opened, 'https://discord.com/channels/@me');
     await tap('Mostrar invitación privada');
