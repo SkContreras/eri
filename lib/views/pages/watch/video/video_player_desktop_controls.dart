@@ -19,7 +19,7 @@ import 'package:jiruhub/controllers/watch/video_controller.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/views/pages/watch/video/episode_media_details.dart';
-import 'package:jiruhub/views/widgets/cache_network_image.dart';
+import 'video_source_status.dart';
 import 'package:jiruhub/views/widgets/watch/playlist.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -95,117 +95,8 @@ class _VideoPlayerDesktopControlsState
                 child: VideoPlayerSubtitles(controller: _c),
               ),
               Positioned.fill(
-                child: SizedBox.expand(
-                  child: Center(
-                    child: Obx(() {
-                      if (_c.error.value.isNotEmpty) {
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'video.streamlink-error'.i18n,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Button(
-                                  child: Text('common.error-message'.i18n),
-                                  onPressed: () {
-                                    showDialog(
-                                      context: context,
-                                      builder: (context) => ContentDialog(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 500,
-                                        ),
-                                        title:
-                                            Text('common.error-message'.i18n),
-
-                                        content: SelectableText(_c.error.value),
-                                        actions: [
-                                          Button(
-                                            child: Text('common.close'.i18n),
-                                            onPressed: () {
-                                              if (_c.isFullScreen.value) { unawaited(_c.toggleFullscreen()); }
-                          else { router.pop(); }
-                                            },
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                  },
-                                ),
-                                const SizedBox(width: 10),
-                                Button(
-                                  child: Text('common.retry'.i18n),
-                                  onPressed: () {
-                                    _c.error.value = '';
-                                    _c.play();
-                                  },
-                                ),
-                              ],
-                            )
-                          ],
-                        );
-                      }
-                      if (!_c.isGettingWatchData.value) {
-                        return StreamBuilder(
-                          stream: _c.player.stream.buffering,
-                          builder: (context, snapshot) {
-                            if (snapshot.hasData && snapshot.data! ||
-                                _c.player.state.buffering) {
-                              return const ProgressRing();
-                            }
-                            return const SizedBox.shrink();
-                          },
-                        );
-                      }
-                      return Card(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (_c.runtime.extension.icon != null)
-                              Container(
-                                decoration: const BoxDecoration(
-                                  shape: BoxShape.circle,
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                margin: const EdgeInsets.only(right: 10),
-                                child: CacheNetWorkImagePic(
-                                  _c.runtime.extension.icon!,
-                                  width: 30,
-                                  height: 30,
-                                ),
-                              ),
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _c.runtime.extension.name,
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Text(
-                                  'video.getting-streamlink'.i18n,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w300,
-                                  ),
-                                ),
-                              ],
-                            )
-                          ],
-                        ),
-                      );
-                    }),
-                  ),
+                child: Center(
+                  child: VideoSourceStatus(controller: _c, mobile: false),
                 ),
               ),
               Positioned.fill(
@@ -659,22 +550,22 @@ class _VolumeState extends State<_Volume> {
     _controller.dispose();
   }
 
+  Widget _volumeIcon() => Obx(() {
+    final value = _volume.value;
+    return Icon(switch (value) {
+      <= 0 => FluentIcons.volume0,
+      < 50 => FluentIcons.volume1,
+      < 100 => FluentIcons.volume2,
+      _ => FluentIcons.volume3,
+    });
+  });
+
   @override
   Widget build(BuildContext context) {
     return FlyoutTarget(
       controller: _controller,
       child: IconButton(
-        icon: Obx(
-          () => Icon(
-            _volume.value == 0
-                ? FluentIcons.volume0
-                : _volume.value < 50
-                    ? FluentIcons.volume1
-                    : _volume.value < 100
-                        ? FluentIcons.volume2
-                        : FluentIcons.volume3,
-          ),
-        ),
+        icon: _volumeIcon(),
         onPressed: () {
           _controller.showFlyout<void>(
             barrierDismissible: false,
@@ -689,17 +580,7 @@ class _VolumeState extends State<_Volume> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Obx(
-                          () => Icon(
-                            _volume.value == 0
-                                ? FluentIcons.volume0
-                                : _volume.value < 50
-                                    ? FluentIcons.volume1
-                                    : _volume.value < 100
-                                        ? FluentIcons.volume2
-                                        : FluentIcons.volume3,
-                          ),
-                        ),
+                        _volumeIcon(),
                         const SizedBox(width: 10),
                         Obx(
                           () => SizedBox(

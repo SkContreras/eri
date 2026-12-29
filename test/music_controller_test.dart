@@ -108,6 +108,37 @@ class _AdjustablePlayer extends ControlledMusicPlayer implements MusicVolume {
 }
 
 void main() {
+  test('position ticks do not invalidate the track and queue', () async {
+    final isolation = PlaybackIsolation();
+    final backend = ControlledMusicPlayer();
+    final music = MusicController(
+      enabled: true,
+      isolation: isolation,
+      createPlayer: () => backend,
+    )..setQueue([song('1')]);
+    addTearDown(() async {
+      await music.close();
+      music.dispose();
+      isolation.dispose();
+    });
+    await music.play(0);
+    backend.durationEvents.add(const Duration(seconds: 90));
+    var updates = 0;
+    var ticks = 0;
+    music.addListener(() => updates++);
+    music.positionChanges.addListener(() => ticks++);
+    for (var tick = 1; tick <= 120; tick++) {
+      backend.positionEvents.add(Duration(milliseconds: tick * 50));
+    }
+    backend.positionEvents.add(const Duration(seconds: 6));
+    backend.durationEvents.add(const Duration(seconds: 90));
+    expect(music.position, const Duration(seconds: 6));
+    expect(ticks, 120);
+    expect(updates, 0);
+    await music.pause();
+    expect(updates, greaterThan(0));
+  });
+
   test('only an actively playing theme reaches the profile, never the queue or progress stream', () async {
     final feed = PlaybackFeed();
     final isolation = PlaybackIsolation();

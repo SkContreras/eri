@@ -63,11 +63,7 @@ class DiscoverIdentityIndex {
   final _variants = <String, Set<int>>{};
   static final _yearSuffix = RegExp(r'\s*[\[(](19\d{2}|20\d{2})[\])]\s*$');
 
-  // Keep punctuation and season/part numbers significant. No fuzzy matching.
-  static String titleKey(String value) =>
-      value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ')
-      .replaceAll(RegExp('[‘’＇]'), "'")
-      .replaceAll(RegExp('[‐‑‒–—−]'), '-').replaceAll('：', ':');
+  static String titleKey(String value) => AnimeTitleEvidence.catalogKey(value);
   /// CDN artwork is corroboration, not an authoritative identity.
   static String? artworkKey(String? value) {
     final address = PublicCoverRequest.url(value);

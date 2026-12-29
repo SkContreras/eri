@@ -6,7 +6,6 @@ import 'package:quickjs_engine/extensions/fetch.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/data/services/extension_parser.dart';
 import 'package:jiruhub/data/services/extension_public_page.dart';
-import 'package:jiruhub/data/services/extension_jscore_plugin.dart';
 import 'package:jiruhub/data/services/extension_libraries.dart';
 import 'package:jiruhub/data/services/extension_javascript_runtime.dart';
 import 'package:jiruhub/utils/log.dart';
@@ -44,13 +43,9 @@ class ExtensionService {
 
   bool get isAvailable => !_retired && (isinit || _deferred);
 
-  static const bool _useLegacyJscBridge = false;
   late ExtensionJavascriptRuntime runtime;
   late Extension extension;
-  String _cuurentRequestUrl = '';
-  String evalString = '';
-  late JsBridge jsBridge;
-  static Map<dynamic, dynamic> evalMap = {};
+  String _currentRequestUrl = '';
   String className = '';
   bool isinit = false;
   final _operations = ExtensionOperationQueue();
@@ -145,7 +140,7 @@ class ExtensionService {
       scope?.throwIfCancelled();
       final url = args[0] as String;
       final options = Map<String, dynamic>.from(args[1] as Map);
-      _cuurentRequestUrl = url;
+      _currentRequestUrl = url;
       final headers = Map<String, dynamic>.from(options['headers'] as Map? ?? {});
       if (headers['User-Agent'] == null) {
         headers['User-Agent'] = JiruHubStorage.getUASetting();
@@ -234,200 +229,13 @@ class ExtensionService {
         'querySelectorAll', (dynamic args) => jsQuerySelectorAll(args));
     // css 选择器
     runtime.onMessage('querySelector', (arg) => jsQuerySelector(arg));
-    if (_useLegacyJscBridge) {
-      handleDartBridge(String channelName, Function fn) {
-        jsBridge.setHandler(channelName, (message) async {
-          try {
-            final args = jsonDecode(message as String);
-            final result = await fn(args);
-            await jsBridge.sendMessage(channelName, result);
-          } catch (e) {
-            // Send null so the JS promise resolves instead of hanging forever,
-            // which would crash the JavascriptCore runtime on Linux.
-            try {
-              await jsBridge.sendMessage(channelName, null);
-            } catch (_) {}
-          }
-        });
-      }
-
-      jsBridge = JsBridge(jsRuntime: runtime);
-      handleDartBridge('cleanSettings$className', jsCleanSettings);
-      handleDartBridge('request$className', jsRequest);
-      handleDartBridge('log$className', jsLog);
-      handleDartBridge('queryXPath$className', jsQueryXPath);
-      handleDartBridge('removeSelector$className', jsRemoveSelector);
-      handleDartBridge("getAttributeText$className", jsGetAttributeText);
-      handleDartBridge('querySelectorAll$className', jsQuerySelectorAll);
-      handleDartBridge('querySelector$className', jsQuerySelector);
-      handleDartBridge('registerSetting$className', jsRegisterSetting);
-      handleDartBridge('getSetting$className', jsGetMessage);
-    }
     // 初始化运行扩展
     await _initRunExtension(content);
   }
 
   Future<void> _initRunExtension(String extScript) async {
     await ExtensionLibraries.install(runtime);
-    final bootstrap = runtime.evaluate(_useLegacyJscBridge
-        ? '''
-class Element {
-  constructor(content, selector) {
-    this.content = content;
-    this.selector = selector || "";
-  }
-  async querySelector(selector) {
-    return new Element(await this.execute(), selector);
-  }
-
-  async execute(fun) {
-    return await handlePromise("querySelector$className",JSON.stringify([this.content, this.selector, fun]));
-  }
-
-  async removeSelector(selector) {
-    this.content = await handlePromise("removeSelector$className",JSON.stringify([await this.outerHTML, selector]));
-    return this;
-  }
-
-  async getAttributeText(attr) {
-    return await handlePromise("getAttributeText$className",JSON.stringify([await this.outerHTML, this.selector, attr]));
-  }
-
-  get text() {
-    return this.execute("text");
-  }
-
-  get outerHTML() {
-    return this.execute("outerHTML");
-  }
-
-  get innerHTML() {
-    return this.execute("innerHTML");
-  }
-}
-class XPathNode {
-  constructor(content, selector) {
-    this.content = content;
-    this.selector = selector;
-  }
-
-  async excute(fun) {
-    return await handlePromise("queryXPath$className",JSON.stringify([this.content, this.selector, fun]));
-  }
-
-  get attr() {
-    return this.excute("attr");
-  }
-
-  get attrs() {
-    return this.excute("attrs");
-  }
-
-  get text() {
-    return this.excute("text");
-  }
-  
-  get allHTML() {
-    return this.excute("allHTML");
-  }
-
-  get outerHTML() {
-    return this.excute("outerHTML");
-  }
-}
-
-// 重写 console.log
-console.log = function (message) {
-  if (typeof message === "object") {
-    message = JSON.stringify(message);
-  }
-  DartBridge.sendMessage("log$className", JSON.stringify([message.toString()]));
-};
-class Extension {
-  package = ${jsonEncode(extension.package)};
-  name = ${jsonEncode(extension.name)};
-  // 在 load 中注册的 keys
-  settingKeys = [];
-  
-  querySelector(content, selector) {
-    return new Element(content, selector);
-  }
-   async request(url, options) {
-    options = options || {};
-    options.headers = options.headers || {};
-    const miruUrl = options.headers["Miru-Url"] || ${jsonEncode(extension.webSite)};
-    options.method = options.method || "get";
-    const message = await handlePromise("request$className",JSON.stringify([miruUrl + url, options,${jsonEncode(extension.package)}]));
-    try {
-      return JSON.parse(message);
-    }catch(e){
-      return message;
-    }
-  }
-  queryXPath(content, selector) {
-    return new XPathNode(content, selector);
-  }
-  async querySelectorAll(content, selector) {
-    const arg = await handlePromise("querySelectorAll$className",JSON.stringify({content:content, selector:selector}));
-    const message = JSON.parse(arg);
-    const elements = [];
-    for(const e of message){
-      elements.push(new Element(e, selector));
-    }
-    return elements;
-  }
-  async getAttributeText(content, selector, attr) {
-    const waitForChange  = new Promise(resolve=>{DartBridge.setHandler("getAttributeText$className", async (arg) => {
-      resolve(arg);
-    })});
-    DartBridge.sendMessage("getAttributeText$className",  JSON.stringify([content, selector, attr]));
-    const elements = await waitForChange;
-    return elements;
-  }
-  latest(page) {
-    throw new Error("not implement latest");
-  }
-  search(kw, page, filter) {
-    throw new Error("not implement search");
-  }
-  createFilter(filter){
-    throw new Error("not implement createFilter");
-  }
-  detail(url) {
-    throw new Error("not implement detail");
-  }
-  watch(url) {
-    throw new Error("not implement watch");
-  }
-  checkUpdate(url) {
-    throw new Error("not implement checkUpdate");
-  }
-  async getSetting(key) {
-    return await handlePromise("getSetting$className",JSON.stringify([key]));
-  }
-  async registerSetting(settings) {
-    console.log(JSON.stringify([settings]));
-    this.settingKeys.push(settings.key);
-    return await handlePromise("registerSetting$className",JSON.stringify([settings]));
-  }
-  async load() {}
-}
-async function handlePromise(channelName,message){
-  const waitForChange  = new Promise(resolve=>{DartBridge.setHandler(channelName, async (arg) => {
-    resolve(arg);
-  })});
-  DartBridge.sendMessage(channelName,  message);
-  return await waitForChange
-}
-async function stringify(callback) {
-  const data = await callback();
-  return typeof data === "object" ? JSON.stringify(data) : data;
-}
-
-
-
-            '''
-        : '''
+    final bootstrap = runtime.evaluate('''
           // 重写 console.log
           var window = (global = globalThis);
           class Element {
@@ -687,7 +495,7 @@ async function stringify(callback) {
         }
         _checkActive();
         scope?.throwIfCancelled();
-        _discovery = scope != null;
+        _discovery = scope?.useDiscoveryLimits ?? false;
         _activeOperation = operation;
         if (_runtimeCreated) operation.onCancel(runtime.cancelPending);
         detach = scope?.onCancel(operation.cancel);
@@ -749,7 +557,7 @@ async function stringify(callback) {
 
   Future<Map<String, String>> get _defaultHeaders async {
     return {
-      "Referer": _cuurentRequestUrl,
+      "Referer": _currentRequestUrl,
       "User-Agent": JiruHubStorage.getUASetting().toString(),
       if (!publicOnly) "Cookie": await listCookie(),
     };
@@ -822,57 +630,36 @@ async function stringify(callback) {
     })()''');
   }
 
-  Future<List<ExtensionListItem>> _catalogCall(String expression) {
-    return runExtension(() async {
-      final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(_useLegacyJscBridge
-            ? expression
-            : 'stringify(()=>$expression)'),
-        timeout: _promiseTimeout,
-      );
-
-      if (jsResult.isError) throw StateError(jsResult.stringResult);
-      return _parseCatalog(jsResult.stringResult);
-    });
+  // Only call from inside runExtension. A single queue slot covers evaluation,
+  // all promise callbacks and parsing, even if the caller stops waiting.
+  Future<String> _evaluate(String expression) async {
+    final result = await runtime.handlePromise(
+      await runtime.evaluateAsync('stringify(()=>$expression)'),
+      timeout: _promiseTimeout,
+    );
+    if (result.isError) throw StateError(result.stringResult);
+    return result.stringResult;
   }
+
+  Future<List<ExtensionListItem>> _catalogCall(String expression) =>
+      runExtension(() async => _parseCatalog(await _evaluate(expression)));
 
   Future<List<ExtensionListItem>> search(
     String kw,
     int page, {
     Map<String, List<String>>? filter,
-  }) async {
-    return runExtension(() async {
-      final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(_useLegacyJscBridge
-            ? '${className}Instance.search(${jsonEncode(kw)},$page,${filter == null ? null : jsonEncode(filter)})'
-            : 'stringify(()=>${className}Instance.search(${jsonEncode(kw)},$page,${filter == null ? null : jsonEncode(filter)}))'),
-        timeout: _promiseTimeout,
-      );
-      if (jsResult.isError) throw StateError(jsResult.stringResult);
-      return _parseCatalog(jsResult.stringResult);
-    });
-  }
+  }) => _catalogCall(
+    '${className}Instance.search(${jsonEncode(kw)},$page,${jsonEncode(filter)})',
+  );
 
   Future<Map<String, ExtensionFilter>> createFilter({
     Map<String, List<String>>? filter,
-  }) async {
-    late String eval;
-    if (filter == null) {
-      eval = _useLegacyJscBridge
-          ? '${className}Instance.createFilter()'
-          : 'stringify(()=>${className}Instance.createFilter())';
-    } else {
-      eval = _useLegacyJscBridge
-          ? '${className}Instance.createFilter(${jsonEncode(filter)})'
-          : 'stringify(()=>${className}Instance.createFilter(${jsonEncode(filter)}))';
-    }
+  }) {
+    final args = filter == null ? '' : jsonEncode(filter);
     return runExtension(() async {
-      final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(eval),
-        timeout: _promiseTimeout,
-      );
-      if (jsResult.isError) throw StateError(jsResult.stringResult);
-      final result = await _documents.decode<Object?>(jsResult.stringResult,jsonDecode) as Map<String, dynamic>;
+      final payload = await _evaluate('${className}Instance.createFilter($args)');
+      final result = await _documents.decode<Object?>(payload, jsonDecode)
+          as Map<String, dynamic>;
       return result.map(
         (key, value) => MapEntry(
           key,
@@ -884,14 +671,10 @@ async function stringify(callback) {
 
   Future<ExtensionDetail> detail(String url) async {
     return runExtension(() async {
-      final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(_useLegacyJscBridge
-            ? '${className}Instance.detail("$url")'
-            : 'stringify(()=>${className}Instance.detail(${jsonEncode(url)}))'),
-        timeout: _promiseTimeout,
+      final payload = await _evaluate(
+        '${className}Instance.detail(${jsonEncode(url)})',
       );
-      if (jsResult.isError) throw StateError(jsResult.stringResult);
-      final result = await _documents.decode(jsResult.stringResult,ExtensionParser.detail);
+      final result = await _documents.decode(payload, ExtensionParser.detail);
       result.headers ??= await _defaultHeaders;
       return result;
     });
@@ -907,18 +690,14 @@ async function stringify(callback) {
 
   Future<Object?> _watch(String url, {bool forDownload = false}) async {
     return runExtension(() async {
-      final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(_useLegacyJscBridge
-            ? '${className}Instance.watch(${jsonEncode(url)})'
-            : forDownload && extension.type == ExtensionType.bangumi
-              ? 'stringify(()=>typeof ${className}Instance.downloadEpisode === "function"'
-                '? ${className}Instance.downloadEpisode(${jsonEncode(url)})'
-                ': ${className}Instance.watch(${jsonEncode(url)}))'
-              : 'stringify(()=>${className}Instance.watch(${jsonEncode(url)}))'),
-        timeout: _promiseTimeout,
-      );
-      if (jsResult.isError) throw StateError(jsResult.stringResult);
-      final decoded = await _documents.decode<Object?>(jsResult.stringResult,jsonDecode);
+      final instance = '${className}Instance';
+      final arg = jsonEncode(url);
+      final expression = forDownload && extension.type == ExtensionType.bangumi
+          ? 'typeof $instance.downloadEpisode === "function"'
+            '? $instance.downloadEpisode($arg): $instance.watch($arg)'
+          : '$instance.watch($arg)';
+      final payload = await _evaluate(expression);
+      final decoded = await _documents.decode<Object?>(payload, jsonDecode);
       if (forDownload && (decoded == null || decoded == false)) return null;
       final data = decoded as Map<String, dynamic>;
 
@@ -978,14 +757,7 @@ async function stringify(callback) {
     });
   }
 
-  Future<String> checkUpdate(Object? url) async {
-    return runExtension(() async {
-      final jsResult = await runtime.handlePromise(
-        await runtime.evaluateAsync(
-            'stringify(()=>${className}Instance.checkUpdate(${jsonEncode(url)}))'),
-        timeout: _promiseTimeout,
-      );
-      return jsResult.stringResult;
-    });
-  }
+  Future<String> checkUpdate(Object? url) => runExtension(
+    () => _evaluate('${className}Instance.checkUpdate(${jsonEncode(url)})'),
+  );
 }

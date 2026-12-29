@@ -16,13 +16,13 @@ class _ConnectedShowcaseState extends State<_ConnectedShowcase> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(sync.refresh());
+      if (mounted) unawaited(sync.refreshIfStale());
     });
     poll = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted &&
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
           ModalRoute.isCurrentOf(context) == true) {
-        unawaited(sync.refresh());
+        unawaited(sync.refreshIfStale());
       }
     });
   }

@@ -622,38 +622,10 @@ abstract final class AnimeScenePlayback {
     Future<T> Function() work,
     bool Function() active,
     Duration timeout,
-  ) async {
-    final operation = DiscoverCancellation(isCurrent: active);
-    final result = Completer<T>();
-    final stop = operation.onCancel((reason) {
-      if (!result.isCompleted) result.completeError(reason);
-    });
-    final detach = DiscoverCancellation.current?.onCancel(operation.cancel);
-    final timer = Timer(
-      timeout,
-      () => operation.cancel(
-        TimeoutException('Scene source request timed out', timeout),
-      ),
-    );
-    try {
-      if (!operation.cancelled) {
-        unawaited(
-          Future<T>.sync(() => operation.run(work)).then(
-            (value) {
-              if (!result.isCompleted) result.complete(value);
-            },
-            onError: (Object error, StackTrace stack) {
-              if (!result.isCompleted) result.completeError(error, stack);
-            },
-          ),
-        );
-      }
-      return await result.future;
-    } finally {
-      timer.cancel();
-      detach?.call();
-      stop();
-      operation.cancel('Scene source request completed');
-    }
-  }
+  ) => DiscoverCancellation.runWithTimeout(
+    work,
+    timeout: timeout,
+    isCurrent: active,
+    label: 'Scene source request',
+  );
 }

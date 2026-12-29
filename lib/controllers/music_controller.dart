@@ -51,7 +51,8 @@ class MusicController extends ChangeNotifier {
   final MusicSourceFactory _createPlayer;
   final bool preferVideo;
   final bool? _youtubeOverride;
-  bool get _allowYouTube => !VanguardGuard.shared.protected &&
+  bool get _allowYouTube =>
+      !VanguardGuard.shared.protected &&
       (_youtubeOverride ?? (preferVideo && embeddedYouTubeAvailable));
 
   void _compatibilityChanged() {
@@ -63,6 +64,7 @@ class MusicController extends ChangeNotifier {
       notifyListeners();
     }
   }
+
   bool _youtubeSurfaceFits = true;
   bool _floating = false, _audioOnly = false;
 
@@ -235,6 +237,10 @@ class MusicController extends ChangeNotifier {
 
   MusicPlaybackState _state = MusicPlaybackState.idle;
   MusicPlaybackIssue? _issue;
+  // Clock ticks have their own channel. Queue, artwork and video listeners
+  // only need notifications for changes to the player itself.
+  final _playhead = ValueNotifier(Duration.zero);
+  Listenable get positionChanges => _playhead;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
 
@@ -269,7 +275,10 @@ class MusicController extends ChangeNotifier {
       _reported = track;
       _activity.report(this, track == null ? null : ActivityItem.song(track));
     }
-    if (!_disposed) notifyListeners();
+    if (!_disposed) {
+      _playhead.value = _position;
+      notifyListeners();
+    }
   }
 
   /// Cancels in-flight creation synchronously. Turning the permission back on
@@ -554,9 +563,11 @@ class MusicController extends ChangeNotifier {
       player.playing.listen((playing) {
         if (!active()) return;
         if (playing || _state != MusicPlaybackState.loading) {
-          _state = playing
+          final next = playing
               ? MusicPlaybackState.playing
               : MusicPlaybackState.paused;
+          if (next == _state) return;
+          _state = next;
           _notify();
         }
       }),
@@ -566,11 +577,13 @@ class MusicController extends ChangeNotifier {
         if (_duration > Duration.zero && _position > _duration) {
           _position = _duration;
         }
-        _notify();
+        _playhead.value = _position;
       }),
       player.duration.listen((duration) {
         if (!active()) return;
-        _duration = duration < Duration.zero ? Duration.zero : duration;
+        final next = duration < Duration.zero ? Duration.zero : duration;
+        if (next == _duration) return;
+        _duration = next;
         if (_duration > Duration.zero && _position > _duration) {
           _position = _duration;
         }
@@ -641,7 +654,8 @@ class MusicController extends ChangeNotifier {
     if (player != null) {
       try {
         await WindowsTimings.shared.measure<void>(
-          WindowsOperation.musicStop, player.stop,
+          WindowsOperation.musicStop,
+          player.stop,
         );
       } catch (_) {
         // stop failure does not excuse releasing the native player.
@@ -650,7 +664,8 @@ class MusicController extends ChangeNotifier {
       // created while this one might still own audio resources.
       try {
         await WindowsTimings.shared.measure<void>(
-          WindowsOperation.musicRelease, player.dispose,
+          WindowsOperation.musicRelease,
+          player.dispose,
         );
       } catch (error, stack) {
         // UI commands report a playback issue, but application shutdown must
@@ -703,6 +718,7 @@ class MusicController extends ChangeNotifier {
     // The coordinator retains the error for the exit request. Widget disposal
     // cannot await it and must not produce a separate unhandled zone error.
     unawaited(close().catchError((Object _, StackTrace __) {}));
+    _playhead.dispose();
     super.dispose();
   }
 }

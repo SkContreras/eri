@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
@@ -76,6 +77,59 @@ void main() {
       expect(book.earnedOn(Prize.seed), DateTime(2027, 1, 4));
     },
   );
+  test('coalesces a burst of changes into one complete snapshot', () async {
+    await book.flush();
+    expect(writes, 1); // First visit from setUp has already been persisted.
+    writes = 0;
+    for (var day = 1; day <= 30; day++) {
+      book.visit(now.add(Duration(days: day)));
+    }
+    await book.flush();
+    expect(writes, 1);
+    expect(disk['days'], hasLength(31));
+    load(disk);
+    expect(book.count(Milestone.days), 31);
+  });
+
+  test(
+    'a slow save keeps one pending snapshot, including later edits',
+    () async {
+      final started = Completer<void>();
+      final release = Completer<void>();
+      final snapshots = <Map<String, Object>>[];
+      final slow = MedalBook(clock: () => now)
+        ..start(null, (snapshot) async {
+          snapshots.add(snapshot);
+          if (snapshots.length == 1) {
+            started.complete();
+            await release.future;
+          }
+        });
+      await started.future;
+      for (var day = 1; day <= 30; day++) {
+        slow.visit(now.add(Duration(days: day)));
+      }
+      slow.markSeen();
+      expect(snapshots, hasLength(1));
+      final pending = slow.flush();
+      release.complete();
+      await pending;
+      expect(snapshots.map((e) => (e['days'] as List<Object?>).length), [1, 31]);
+      load(snapshots.last);
+      expect(book.count(Milestone.days), 31);
+      expect(book.hasNew, isFalse);
+    },
+  );
+
+  test('unchanged XP is reused until progression changes', () {
+    final before = book.experience!;
+    expect(book.experience, same(before));
+    play(1);
+    expect(book.experience!.episodes, 1);
+    expect(book.experience!.total, greaterThan(before.total));
+    expect(book.experience, same(book.experience));
+  });
+
   test('seeks, pauses and loops cannot complete an episode', () async {
     play(1, to: 40);
     play(1, from: 90, to: 99);

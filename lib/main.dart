@@ -328,7 +328,7 @@ class _MainAppState extends State<MainApp> {
       onResume: () {
         VanguardGuard.shared.refresh();
         MedalBook.shared.visit();
-        unawaited(MedalAccount.shared.sync.refresh());
+        unawaited(MedalAccount.shared.sync.refreshIfStale());
       },
       onPause: _flushPending,
       onDetach: _flushPending,

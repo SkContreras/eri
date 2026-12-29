@@ -199,16 +199,6 @@ class DetailPageController extends GetxController {
     if(officialStructure.value!=null&&_catalogSources.isNotEmpty)_publishCatalog();
   }
 
-  String? get backgorund {
-    String? bg;
-    if (tmdbDetail != null && tmdbDetail!.backdrop != null) {
-      bg = TmdbApi.getImageUrl(tmdbDetail!.backdrop!) ?? '';
-    } else {
-      bg = detail?.cover;
-    }
-    return bg;
-  }
-
   JiruHubDetail? _miruDetail;
 
   int _tmdbID = -1;

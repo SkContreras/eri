@@ -67,7 +67,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
       _allowed && _currentRuntime != null &&
       identical(_currentRuntime, ExtensionUtils.runtimes[widget.package]);
   late String _keyWord = widget.keyWord ?? '';
-  final List<ExtensionListItem> _data = [];
+  List<ExtensionListItem> _data = const [];
   int _page = 1;
   bool _isLoading = true;
   final EasyRefreshController _easyRefreshController = EasyRefreshController();
@@ -103,7 +103,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
       _currentRuntime = runtime;
       _initializing = runtime != null;
       _isLoading = runtime != null;
-      _data.clear();
+      _data = const [];
       _pageFailed = false;
       _page = 1;
       _noProgress = 0;
@@ -170,7 +170,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
       _noProgress = 0;
       _end = null;
       _pageFailed = false;
-      _data.clear();
+      _data = const [];
     });
     await _onLoad();
   }
@@ -203,7 +203,8 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
       if (!current()) return;
       final advance = DiscoverPagination.advance(_data, data,
         page: page, noProgress: _noProgress, limit: DiscoverPagination.maxIndividualItems);
-      _data..clear()..addAll(advance.items);
+      // Empty and duplicate-only batches intentionally return the old list.
+      _data = advance.items;
       _page = advance.page + 1;
       _noProgress = advance.noProgress;
       _end = advance.end;
@@ -351,46 +352,58 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
             ),
         ],
       ),
-      body: Column(children: [
-        _pageStatus(),
-        Expanded(child: InfiniteScroller(
-        onRefresh: _onRefresh,
-        onLoad: _onLoad,
-        refreshOnStart: false,
-        enableInfiniteScroll: !_initializing && _hasMore && !_pageFailed,
-        easyRefreshController: _easyRefreshController,
-        child: LayoutBuilder(
-          builder: (context, constraints) => GridView.builder(
-            controller: _scroll,
-            cacheExtent: 220,
-            addAutomaticKeepAlives: false,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: (constraints.maxWidth ~/ 120).clamp(1, 20).toInt(),
-              childAspectRatio: 0.7,
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
-            ),
-            itemCount: _data.length,
-            itemBuilder: (context, index) {
-              final item = _data[index];
-              return ExtensionItemCard(
-                key: ValueKey((widget.package, item.url)),
-                thumbnail: true,
-                title: item.title,
-                url: item.url,
-                package: widget.package,
-                canOpen: () => _currentAccess(_accessGeneration) && _data.any((row) => row.url == item.url),
-                cover: item.cover,
-                update: item.update,
-                headers: item.headers,
-                catalogHint: SearchCatalogHint.fromSource(source: _runtime.extension, item: item),
-              );
-            },
+      body: Column(
+        children: [_pageStatus(), Expanded(child: _results(mobile: true))],
+      ),
+    );
+  }
+
+  Widget _results({required bool mobile}) {
+    final access = _accessGeneration;
+    final query = _queryGeneration;
+    final rows = _data;
+    final source = _runtime.extension;
+    return InfiniteScroller(
+      onRefresh: _onRefresh,
+      onLoad: _onLoad,
+      refreshOnStart: false,
+      enableInfiniteScroll: !_initializing && _hasMore && !_pageFailed,
+      easyRefreshController: mobile ? _easyRefreshController : null,
+      child: LayoutBuilder(
+        builder: (context, constraints) => GridView.builder(
+          controller: _scroll,
+          cacheExtent: 220,
+          addAutomaticKeepAlives: false,
+          padding: mobile
+              ? const EdgeInsets.symmetric(horizontal: 16)
+              : const EdgeInsets.all(16),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: (constraints.maxWidth ~/ (mobile ? 120 : 160))
+                .clamp(1, 20),
+            childAspectRatio: mobile ? 0.7 : 0.6,
+            crossAxisSpacing: 16,
+            mainAxisSpacing: 16,
           ),
+          itemCount: rows.length,
+          itemBuilder: (context, index) {
+            final item = rows[index];
+            return ExtensionItemCard(
+              key: ValueKey((widget.package, item.url)),
+              thumbnail: true,
+              title: item.title,
+              url: item.url,
+              package: widget.package,
+              // Pagination only appends. A refresh, filter or a new source
+              // invalidates old cards even if the same URL reappears.
+              canOpen: () => _currentAccess(access) && query == _queryGeneration,
+              cover: item.cover,
+              update: item.update,
+              headers: item.headers,
+              catalogHint: SearchCatalogHint.fromSource(source: source, item: item),
+            );
+          },
         ),
-      )),
-      ]),
+      ),
     );
   }
 
@@ -470,44 +483,7 @@ class _ExtensionSearcherPageState extends fluent.State<ExtensionSearcherPage> {
         ),
         const SizedBox(height: 16),
         _pageStatus(),
-        Expanded(
-          child: InfiniteScroller(
-            onRefresh: _onRefresh,
-            onLoad: _onLoad,
-            refreshOnStart: false,
-            enableInfiniteScroll: !_initializing && _hasMore && !_pageFailed,
-            child: LayoutBuilder(
-              builder: ((context, constraints) => GridView.builder(
-                    controller: _scroll,
-            cacheExtent: 220,
-            addAutomaticKeepAlives: false,
-                    padding: const EdgeInsets.all(16),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: (constraints.maxWidth ~/ 160).clamp(1, 20).toInt(),
-                      childAspectRatio: 0.6,
-                      crossAxisSpacing: 16,
-                      mainAxisSpacing: 16,
-                    ),
-                    itemCount: _data.length,
-                    itemBuilder: (context, index) {
-                      final item = _data[index];
-                      return ExtensionItemCard(
-                key: ValueKey((widget.package, item.url)),
-                thumbnail: true,
-                        title: item.title,
-                        url: item.url,
-                        package: widget.package,
-                        canOpen: () => _currentAccess(_accessGeneration) && _data.any((row) => row.url == item.url),
-                        cover: item.cover,
-                        update: item.update,
-                        headers: item.headers,
-                        catalogHint: SearchCatalogHint.fromSource(source: _runtime.extension, item: item),
-                      );
-                    },
-                  )),
-            ),
-          ),
-        )
+        Expanded(child: _results(mobile: false)),
       ],
     );
   }
@@ -556,7 +532,7 @@ class _ExtensionFilterWidget extends StatefulWidget {
   final Map<String, ExtensionFilter> filters;
   final Map<String, List<String>> selectedFilters;
   final ValueChanged<bool> onPendingChanged;
-  final Function(
+  final void Function(
     Map<String, List<String>> selectedFilters,
     Map<String, ExtensionFilter> filters,
   ) onSelectFilter;

@@ -11,6 +11,7 @@ import 'package:jiruhub/utils/i18n.dart';
 import 'music_artwork_thumbnail.dart';
 import 'music_waveform.dart';
 import 'package:jiruhub/views/widgets/music/music_share.dart';
+import 'package:jiruhub/views/widgets/music/music_position_builder.dart';
 
 /// Presentation only: the parent detail page owns both the permission and the
 /// controller, so changing tabs does not tear down active audio.
@@ -620,7 +621,13 @@ class _MusicControls extends StatefulWidget {
 }
 
 class _MusicControlsState extends State<_MusicControls> {
-  double? _seeking;
+  final _seeking = ValueNotifier<double?>(null);
+
+  @override
+  void dispose() {
+    _seeking.dispose();
+    super.dispose();
+  }
 
   String _time(Duration value) {
     final seconds = value.inSeconds.clamp(0, 359999);
@@ -633,10 +640,7 @@ class _MusicControlsState extends State<_MusicControls> {
     final controller = widget.controller;
     final duration = controller.duration.inMilliseconds.toDouble();
     final available = duration > 0 && !controller.loading;
-    final maximum = available ? duration : 1.0;
-    final position = (_seeking ?? controller.position.inMilliseconds.toDouble())
-        .clamp(0.0, maximum)
-        .toDouble();
+    final maximum = duration > 0 ? duration : 1.0;
     final accent = widget.accent;
     final buttons = Row(
       mainAxisSize: MainAxisSize.min,
@@ -721,30 +725,39 @@ class _MusicControlsState extends State<_MusicControls> {
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
             ),
-            child: Slider(
-              key: const ValueKey('music-progress'),
-              min: 0,
-              max: maximum,
-              value: position,
-              semanticFormatterCallback: (value) =>
-                  '${'detail.music-position'.i18n}: ${_time(Duration(milliseconds: value.round()))}',
-              onChanged: available
-                  ? (value) => setState(() => _seeking = value)
-                  : null,
-              onChangeEnd: available
-                  ? (value) {
-                      setState(() => _seeking = null);
-                      unawaited(
-                        controller.seek(Duration(milliseconds: value.round())),
-                      );
-                    }
-                  : null,
+            child: MusicPositionBuilder(
+              player: controller,
+              preview: _seeking,
+              builder: (position) => Slider(
+                key: const ValueKey('music-progress'),
+                min: 0,
+                max: maximum,
+                value: position,
+                semanticFormatterCallback: (value) =>
+                    '${'detail.music-position'.i18n}: ${_time(Duration(milliseconds: value.round()))}',
+                onChanged: available ? (value) => _seeking.value = value : null,
+                onChangeEnd: available
+                    ? (value) {
+                        _seeking.value = null;
+                        unawaited(
+                          controller.seek(
+                            Duration(milliseconds: value.round()),
+                          ),
+                        );
+                      }
+                    : null,
+              ),
             ),
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(_time(Duration(milliseconds: position.round()))),
+              MusicPositionBuilder(
+                player: controller,
+                preview: _seeking,
+                builder: (position) =>
+                    Text(_time(Duration(milliseconds: position.round()))),
+              ),
               Text(_time(controller.duration)),
             ],
           ),

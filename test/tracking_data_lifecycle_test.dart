@@ -211,6 +211,17 @@ void main() {
     await settings.events.close();
   });
 
+  test('invalid token without a mounted page preserves the transport error', () async {
+    final result = AniListProvider.postRequest(queryString: 'query { Viewer { id } }');
+    final expected = expectLater(result, throwsA(isA<DioException>()));
+    await _flushRequestEvents();
+    adapter.requests.single.result.complete(
+      ResponseBody.fromString('Invalid token', 400),
+    );
+    await expected;
+    expect(Get.isRegistered<TrackingPageController>(), isFalse);
+  });
+
   test(
     'accepts an authorization URL and validates the account before storing it',
     () async {
@@ -635,6 +646,30 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await _pumpRequests(tester);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a changed account hides the previous collection while loading the viewer',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(const AnilistMorePage(anilistType: AnilistType.anime)),
+      );
+      await _pumpRequests(tester);
+      adapter.requests.single.answer(_collection(current: 1));
+      await tester.pumpAndSettle();
+      expect(find.byType(GridItemTile), findsOneWidget);
+
+      await Get.find<TrackingPageController>().updateAniListToken('token-B');
+      await _pumpRequests(tester);
+      expect(adapter.requests.last.query, contains('Viewer'));
+      expect(find.byType(GridItemTile), findsNothing);
+      adapter.requests.last.answer(_viewer(99));
+      await _pumpRequests(tester);
+      adapter.requests.last.answer(_collection(current: 2, firstId: 100));
+      await tester.pumpAndSettle();
+      expect(find.byType(GridItemTile), findsNWidgets(2));
+      await tester.pumpWidget(const SizedBox());
     },
   );
 

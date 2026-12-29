@@ -27,6 +27,7 @@ class CacheNetWorkImagePic extends StatelessWidget {
     this.headers,
     this.placeholder,
     this.canFullScreen = false,
+    this.fullScreenUrl,
     this.mode = ExtendedImageMode.none,
   });
   final String url;
@@ -37,6 +38,8 @@ class CacheNetWorkImagePic extends StatelessWidget {
   final Widget? fallback;
   final Map<String, String>? headers;
   final bool canFullScreen;
+  /// When present, a tap opens and saves the original instead of the preview.
+  final String? fullScreenUrl;
   final Widget? placeholder;
   final ExtendedImageMode mode;
 
@@ -71,13 +74,13 @@ class CacheNetWorkImagePic extends StatelessWidget {
       },
     );
 
-    if (canFullScreen) {
+    if (canFullScreen || fullScreenUrl != null) {
       return MouseRegion(
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
           onTap: () {
             final thumnailPage = _ThumnailPage(
-              url: url,
+              url: fullScreenUrl ?? url,
               headers: headers,
             );
             if (Platform.isAndroid) {

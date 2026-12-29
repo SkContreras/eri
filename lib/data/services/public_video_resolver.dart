@@ -9,6 +9,7 @@ import 'package:jiruhub/data/services/episode_playback_options.dart';
 import 'package:jiruhub/data/services/extension_parse_pool.dart';
 import 'package:jiruhub/data/services/extension_parser.dart';
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
+import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/extension.dart';
 
@@ -32,21 +33,6 @@ class PublicVideoResolver {
       !uri.authority.contains('@') &&
       (uri.port == 80 || uri.port == 443);
 
-  static bool _publicAddress(InternetAddress address) {
-    final bytes = address.rawAddress;
-    if (bytes.length == 16) return bytes[0] & 0xe0 == 0x20;
-    final a = bytes[0], b = bytes[1];
-    return a != 0 &&
-        a != 10 &&
-        a != 127 &&
-        a < 224 &&
-        !(a == 100 && b >= 64 && b <= 127) &&
-        !(a == 169 && b == 254) &&
-        !(a == 172 && b >= 16 && b <= 31) &&
-        !(a == 192 && (b == 0 || b == 168)) &&
-        !(a == 198 && (b == 18 || b == 19));
-  }
-
   static Future<ConnectionTask<Socket>> _connect(
     Uri uri,
     String? proxyHost,
@@ -57,7 +43,7 @@ class PublicVideoResolver {
     }
     final addresses = (await InternetAddress.lookup(
       uri.host,
-    )).where(_publicAddress);
+    )).where(PublicSourcePage.publicAddress);
     if (addresses.isEmpty) {
       throw const SocketException('No public player address');
     }
@@ -152,7 +138,7 @@ class PublicVideoResolver {
                     link.host,
                   ).timeout(remaining);
                   if (!active()) return null;
-                  publicHosts[link.host] = addresses.any(_publicAddress);
+                  publicHosts[link.host] = addresses.any(PublicSourcePage.publicAddress);
                 }
                 if (!publicHosts[link.host]!) continue;
               } on SocketException {
@@ -304,7 +290,7 @@ class PublicVideoResolver {
             continue;
           }
           final ip = InternetAddress.tryParse(uri.host);
-          if (ip != null && !_publicAddress(ip)) continue;
+          if (ip != null && !PublicSourcePage.publicAddress(ip)) continue;
           if (mediaType(uri) != null ||
               RegExp(
                 r'^/(?:e|embed|player|videoembed)/[^/]',

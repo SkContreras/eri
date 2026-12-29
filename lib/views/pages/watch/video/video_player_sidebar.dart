@@ -531,6 +531,35 @@ class _SideBarSettingsState extends State<_SideBarSettings> {
     );
   }
 
+  Widget _subtitleColors(Rx<Color> selection) => Obx(() {
+    final selected = selection.value;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final color in ColorUtils.baseColors)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: GestureDetector(
+                onTap: () => selection.value = color,
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: color,
+                    border: selected == color
+                        ? Border.all(color: Colors.grey, width: 2)
+                        : null,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  });
+
   Widget _buildAndroid(BuildContext context) {
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
@@ -571,81 +600,11 @@ class _SideBarSettingsState extends State<_SideBarSettings> {
         const SizedBox(height: 10),
         Text('video.sidebar.subtitle.font-color'.i18n),
         const SizedBox(height: 10),
-        Obx(
-          () {
-            final selectColor = _c.subtitleFontColor.value;
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final color in ColorUtils.baseColors) ...[
-                    GestureDetector(
-                      onTap: () {
-                        _c.subtitleFontColor.value = color;
-                      },
-                      child: Container(
-                        decoration: BoxDecoration(
-                          border: selectColor == color
-                              ? Border.all(
-                                  color: Colors.grey,
-                                  width: 2,
-                                )
-                              : null,
-                          color: color,
-                          borderRadius: const BorderRadius.all(
-                            Radius.circular(16),
-                          ),
-                        ),
-                        height: 32,
-                        width: 32,
-                      ),
-                    ),
-                    const SizedBox(width: 10)
-                  ],
-                ],
-              ),
-            );
-          },
-        ),
+        _subtitleColors(_c.subtitleFontColor),
         const SizedBox(height: 10),
         Text('video.sidebar.subtitle.background-color'.i18n),
         const SizedBox(height: 10),
-        Obx(
-          () {
-            final selectColor = _c.subtitleBackgroundColor.value;
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final color in ColorUtils.baseColors) ...[
-                    GestureDetector(
-                      onTap: () {
-                        _c.subtitleBackgroundColor.value = color;
-                      },
-                      child: Container(
-                        decoration: BoxDecoration(
-                          border: selectColor == color
-                              ? Border.all(
-                                  color: Colors.grey,
-                                  width: 2,
-                                )
-                              : null,
-                          color: color,
-                          borderRadius: const BorderRadius.all(
-                            Radius.circular(16),
-                          ),
-                        ),
-                        height: 32,
-                        width: 32,
-                      ),
-                    ),
-                    const SizedBox(width: 10)
-                  ],
-                ],
-              ),
-            );
-          },
-        ),
+        _subtitleColors(_c.subtitleBackgroundColor),
         const SizedBox(height: 10),
         Text(
           'video.sidebar.subtitle.background-opacity'.i18n,

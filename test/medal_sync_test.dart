@@ -91,6 +91,43 @@ void main() {
   }
 
   test(
+    'automatic refreshes share a short window without hiding a new day, session or manual read',
+    () async {
+      var now = DateTime(2026, 12, 28, 23, 59, 55);
+      final reads = <String>[];
+      final sync = MedalSync(
+        (owner, op, args) async {
+          expect(op, 'read');
+          reads.add(owner);
+          return snapshot();
+        },
+        local: book,
+        clock: () => now,
+      )..bind('a', allowed: true, card: true);
+      await sync.idle;
+      for (var i = 0; i < 10; i++) {
+        await sync.refreshIfStale();
+      }
+      expect(reads, ['a']);
+      now = now.add(const Duration(seconds: 5));
+      await sync.refreshIfStale();
+      await sync.refresh();
+      expect(reads, ['a', 'a', 'a']);
+      now = now.add(const Duration(seconds: 15));
+      await sync.refreshIfStale();
+      now = now.subtract(const Duration(seconds: 1));
+      await sync.refreshIfStale();
+      expect(reads, hasLength(5));
+      sync.bind('b', allowed: true, card: true);
+      await sync.idle;
+      expect(reads.last, 'b');
+      sync.bind(null, allowed: false, card: false);
+      await sync.refreshIfStale();
+      expect(reads, hasLength(6));
+    },
+  );
+
+  test(
     'no uploads before consent or after sign-out and no import of local wins',
     () async {
       final messages = <Json>[];

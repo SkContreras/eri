@@ -6,6 +6,7 @@ import 'package:jiruhub/models/extension.dart' show ExtensionType;
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
 import 'package:jiruhub/views/widgets/music/music_workspace.dart';
+import 'package:jiruhub/views/widgets/music/music_position_builder.dart';
 import 'package:jiruhub/controllers/music_discovery.dart';
 import 'package:jiruhub/data/providers/music_catalog.dart';
 import 'package:jiruhub/data/services/music_playlists.dart';
@@ -98,11 +99,17 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
       });
     }
     if (changed) {
+      _seeking.value = null;
       _animeRequest?.cancel('Track changed');
       _requestRelated();
     }
-    // Drive sampling from playback ticks. No timer or second player.
-    if (!native ||
+    _sampleIfDue();
+  }
+
+  // Keep the live palette driven by playback, without rebuilding the queue.
+  void _sampleIfDue() {
+    if (!mounted ||
+        _player.source != MusicSource.video ||
         !_visible ||
         !_foreground ||
         !_player.playing ||
@@ -168,7 +175,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
       ? _playlists[_local] ?? const []
       : _discovery.result.tracks;
   bool get _public => _local == null && _section != MusicTab.favorites;
-  double? _seeking;
+  final _seeking = ValueNotifier<double?>(null);
   final _sync = AnimeThemesSync.shared;
   late final _refreshTimer = VisibleRefresh(() {
     if (!_sync.busy) unawaited(_sync.sync());
@@ -221,6 +228,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
         ? _discovery.related
         : const [];
     _player.addListener(_trackChanged);
+    _player.positionChanges.addListener(_sampleIfDue);
     _discovery.addListener(_received);
     unawaited(_sync.sync());
   }
@@ -758,6 +766,8 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     _discovery.dispose();
     _player.relatedAtEnd = null;
     _player.removeListener(_trackChanged);
+    _player.positionChanges.removeListener(_sampleIfDue);
+    _seeking.dispose();
     if (!_shared) _player.dispose();
     super.dispose();
   }
@@ -1993,8 +2003,6 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
         _player.enabled && theme != null && _player.sourcesFor(theme).isEmpty;
     final duration = _player.duration.inMilliseconds.toDouble();
     final maximum = duration > 0 ? duration : 1.0;
-    final position = (_seeking ?? _player.position.inMilliseconds.toDouble())
-        .clamp(0.0, maximum);
     return AnimatedContainer(
       duration: _colorDuration,
       decoration: BoxDecoration(
@@ -2048,23 +2056,27 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
             ),
-            child: Slider(
-              key: const ValueKey('music-library-progress'),
-              max: maximum,
-              value: position,
-              semanticFormatterCallback: (value) =>
-                  _clock(Duration(milliseconds: value.round())),
-              onChanged: !_player.canSeek
-                  ? null
-                  : (value) => setState(() => _seeking = value),
-              onChangeEnd: !_player.canSeek
-                  ? null
-                  : (value) {
-                      setState(() => _seeking = null);
-                      unawaited(
-                        _player.seek(Duration(milliseconds: value.round())),
-                      );
-                    },
+            child: MusicPositionBuilder(
+              player: _player,
+              preview: _seeking,
+              builder: (position) => Slider(
+                key: const ValueKey('music-library-progress'),
+                max: maximum,
+                value: position,
+                semanticFormatterCallback: (value) =>
+                    _clock(Duration(milliseconds: value.round())),
+                onChanged: !_player.canSeek
+                    ? null
+                    : (value) => _seeking.value = value,
+                onChangeEnd: !_player.canSeek
+                    ? null
+                    : (value) {
+                        _seeking.value = null;
+                        unawaited(
+                          _player.seek(Duration(milliseconds: value.round())),
+                        );
+                      },
+              ),
             ),
           ),
           Padding(
@@ -2187,11 +2199,15 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
                       ),
                   ],
                 );
-                final time = Text(
-                  '${_clock(Duration(milliseconds: position.round()))} / ${_clock(_player.duration)}',
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                final time = MusicPositionBuilder(
+                  player: _player,
+                  preview: _seeking,
+                  builder: (position) => Text(
+                    '${_clock(Duration(milliseconds: position.round()))} / ${_clock(_player.duration)}',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
                 );
                 if (wide) {

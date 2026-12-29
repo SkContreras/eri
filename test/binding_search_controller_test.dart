@@ -26,7 +26,9 @@ void main() {
       loadPage: (query, page, token) {
         final result = Completer<List<String>>();
         requests.add((query: query, page: page, token: token, result: result));
-        return result.future;
+        return result.future.then(
+          (items) => (items: items, hasMore: items.isNotEmpty),
+        );
       },
       onEmpty: () => emptyPages++,
       onError: errors.add,
@@ -34,6 +36,46 @@ void main() {
   });
 
   tearDown(() => controller.dispose());
+
+  test(
+    'clearing a query cancels its page and does not search for blanks',
+    () async {
+      final first = controller.refresh(' A ');
+      expect(requests.single.query, 'A');
+      await controller.refresh('   ');
+      expect(requests.single.token.isCancelled, isTrue);
+      requests.single.result.complete(['late']);
+      await first;
+      await controller.loadNext();
+      expect(requests, hasLength(1));
+      expect(controller.items, isEmpty);
+      expect(controller.isLoading, isFalse);
+      expect(controller.hasMore, isFalse);
+      expect(emptyPages, 0);
+      expect(errors, isEmpty);
+    },
+  );
+
+  test(
+    'a final page containing rows never causes a speculative request',
+    () async {
+      var calls = 0;
+      final pages = BindingSearchController<int>(
+        initialQuery: 'A',
+        loadPage: (_, page, token) async {
+          calls++;
+          return (items: [page], hasMore: page < 2);
+        },
+      );
+      addTearDown(pages.dispose);
+      await pages.refresh('A');
+      await pages.loadNext();
+      await pages.loadNext();
+      expect(pages.items, [1, 2]);
+      expect(pages.hasMore, isFalse);
+      expect(calls, 2);
+    },
+  );
 
   test(
     'a replaced search cannot publish after the new search completes',

@@ -15,13 +15,16 @@ typedef MedalRequest =
 /// One network stream per account. Local data and playback remain usable
 /// independently of network state. Never retry a lease on a different session.
 class MedalSync extends ChangeNotifier implements PlaybackWitness {
-  MedalSync(this._call, {required this.local}) {
+  MedalSync(this._call, {required this.local, DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now {
     verified = MedalBook.verified(
       (pins, sky) => unawaited(style(pins, sky, sharing)),
     );
   }
   final MedalBook local;
   final MedalRequest _call;
+  final DateTime Function() _clock;
+  DateTime? _lastRead;
   late final MedalBook verified;
   String? _owner;
   String? get owner => _owner;
@@ -38,7 +41,7 @@ class MedalSync extends ChangeNotifier implements PlaybackWitness {
   Future<void> get idle => _tail;
   _Watch? _current;
   DateTime? _retry;
-  bool get _cooling => _retry?.isAfter(DateTime.now()) ?? false;
+  bool get _cooling => _retry?.isAfter(_clock()) ?? false;
 
   void bind(String? next, {required bool allowed, required bool card}) {
     allowed = allowed && next != null;
@@ -51,6 +54,7 @@ class MedalSync extends ChangeNotifier implements PlaybackWitness {
     }
     _epoch++;
     _owner = next;
+    _lastRead = null;
     enabled = allowed;
     linked = card;
     _tail = Future.value();
@@ -81,7 +85,7 @@ class MedalSync extends ChangeNotifier implements PlaybackWitness {
         await job(owner, epoch);
       } catch (_) {
         if (epoch == _epoch) {
-          _retry = DateTime.now().add(const Duration(seconds: 25));
+          _retry = _clock().add(const Duration(seconds: 25));
           _current = null;
           problem = 'offline';
           notifyListeners();
@@ -111,10 +115,30 @@ class MedalSync extends ChangeNotifier implements PlaybackWitness {
   }
 
   Future<void> _read(String owner, int epoch) async {
+    final requested = _clock();
     final reply = await _call(owner, 'read', {
-      'offset': DateTime.now().timeZoneOffset.inMinutes.clamp(-720, 840),
+      'offset': requested.timeZoneOffset.inMinutes.clamp(-720, 840),
     });
-    if (epoch == _epoch) _accept(reply);
+    if (epoch != _epoch) return;
+    _accept(reply);
+    if (reply['book'] != null) _lastRead = requested;
+  }
+
+  /// Binding, resuming and opening the showcase may occur seconds apart.
+  /// Only reuse successful automatic reads for this account and local day.
+  Future<void> refreshIfStale() async {
+    final last = _lastRead;
+    if (ready && problem == null && last != null) {
+      final now = _clock();
+      final age = now.difference(last);
+      if (!age.isNegative &&
+          age < const Duration(seconds: 15) &&
+          now.day == last.day &&
+          now.timeZoneOffset == last.timeZoneOffset) {
+        return;
+      }
+    }
+    await refresh();
   }
 
   Future<void> refresh() async {

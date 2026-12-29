@@ -2,10 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:jiruhub/utils/anime_synopsis.dart';
 import 'package:jiruhub/utils/catalog_labels.dart';
 import 'package:get/get.dart';
-import 'package:jiruhub/data/providers/tmdb_provider.dart';
+import 'package:jiruhub/views/widgets/detail/detail_artwork.dart';
 import 'package:jiruhub/controllers/detail_controller.dart';
 import 'package:jiruhub/utils/i18n.dart';
-import 'package:jiruhub/views/widgets/cache_network_image.dart';
 
 class DetailOverView extends StatelessWidget {
   const DetailOverView({
@@ -29,10 +28,8 @@ class DetailOverView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Obx(() {
-              if (c.tmdbDetail == null || c.tmdbDetail!.backdrop == null) {
-                return const SizedBox();
-              }
-              final images = [c.tmdbDetail!.backdrop!, ...c.tmdbDetail!.images];
+              final paths = DetailArtwork.backdrops(c.tmdbDetail);
+              if (paths.isEmpty) return const SizedBox.shrink();
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -44,32 +41,7 @@ class DetailOverView extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  SizedBox(
-                    height: 160,
-                    child: ListView.builder(
-                      scrollDirection: Axis.horizontal,
-                      itemBuilder: (context, index) {
-                        final image = images[index];
-                        final url = TmdbApi.getImageUrl(image);
-                        if (url == null) {
-                          return const SizedBox();
-                        }
-                        return Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          margin: const EdgeInsets.only(right: 8),
-                          child: CacheNetWorkImagePic(
-                            url,
-                            height: 160,
-                            canFullScreen: true,
-                          ),
-                        );
-                      },
-                      itemCount: images.length,
-                    ),
-                  ),
+                  DetailBackdropStrip(paths: paths, height: 160),
                   const SizedBox(height: 20),
                 ],
               );

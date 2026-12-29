@@ -165,11 +165,11 @@ class MedalBook extends ChangeNotifier {
   final _finished = <String>{};
   // Each completed anime is keyed by the stamp of episode one.
   final _anime = <String>{};
-  Experience? _verifiedXp;
+  Experience? _verifiedXp, _localXp;
   Experience? get experience {
     if (verified) return _verifiedXp;
     if (_writer == null) return null;
-    return Experience.local(
+    return _localXp ??= Experience.local(
       episodes: count(Milestone.episodes),
       anime: _anime.length,
       earned: _earned.keys,
@@ -198,7 +198,7 @@ class MedalBook extends ChangeNotifier {
   int _today = 0, _todayCount = 0;
   final _seen = <Prize>{};
   SaveMedals? _writer;
-  bool _dirty = false, _failed = false;
+  bool _dirty = false, _failed = false, _flushScheduled = false;
   Future<void> _tail = Future.value();
 
   bool get failed => _failed;
@@ -635,6 +635,7 @@ class MedalBook extends ChangeNotifier {
   }
 
   void _changed() {
+    _localXp = null;
     _dirty = true;
     notifyListeners();
     unawaited(flush());
@@ -643,9 +644,13 @@ class MedalBook extends ChangeNotifier {
   /// Coalesce writes, always snapshot mutable bytes, never delay video teardown.
   Future<void> flush() {
     final save = _writer;
-    if (!_dirty || save == null) return _tail;
-    _dirty = false;
+    if (!_dirty || save == null || _flushScheduled) return _tail;
+    // Snapshot when this task reaches the front. Until then all callers can
+    // await the same write. While save is in flight, allow one successor.
+    _flushScheduled = true;
     _tail = _tail.then((_) async {
+      _flushScheduled = false;
+      _dirty = false;
       try {
         await save({
           'counts': {for (final e in _counts.entries) e.key.name: e.value},

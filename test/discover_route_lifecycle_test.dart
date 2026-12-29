@@ -12,6 +12,7 @@ import 'package:jiruhub/views/pages/search/discover_poster.dart';
 import 'package:jiruhub/views/pages/search/extension_searcher_page.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
 import 'package:jiruhub/views/widgets/extension_item_card.dart';
+import 'package:jiruhub/views/widgets/infinite_scroller.dart';
 
 class _Settings extends Fake implements Box<dynamic> {
   @override
@@ -52,6 +53,7 @@ class _Source extends ExtensionService {
   @override
   Future<List<ExtensionListItem>> latest(int page) async {
     calls.add('latest:$page');
+    if (page >= 3) return [];
     return [ExtensionListItem(title: 'New episode', url: '/new')];
   }
 
@@ -140,6 +142,47 @@ void main() {
       source.filterReply.complete({});
       await tester.pumpAndSettle();
       expect(source.calls, ['latest:1', 'schema']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'a repeated or empty page preserves earlier single-source results',
+    (tester) async {
+      final source = _Source()..filterReply.complete({});
+      install(source);
+      await tester.pumpWidget(
+        const fluent.FluentApp(
+          home: Material(child: ExtensionSearcherPage(package: 'fixture')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final card = tester.widget<ExtensionItemCard>(
+        find.byType(ExtensionItemCard),
+      );
+      for (final page in [2, 3]) {
+        final scroller = tester.widget<InfiniteScroller>(
+          find.byType(InfiniteScroller),
+        );
+        await scroller.onLoad();
+        await tester.pumpAndSettle();
+        expect(source.calls.last, 'latest:$page');
+        expect(find.byType(ExtensionItemCard), findsOneWidget);
+        expect(card.canOpen!(), isTrue);
+      }
+      final end = tester.widget<InfiniteScroller>(
+        find.byType(InfiniteScroller),
+      );
+      expect(end.enableInfiniteScroll, isFalse);
+      await end.onRefresh();
+      await tester.pumpAndSettle();
+      expect(card.canOpen!(), isFalse);
+      expect(
+        tester
+            .widget<ExtensionItemCard>(find.byType(ExtensionItemCard))
+            .canOpen!(),
+        isTrue,
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

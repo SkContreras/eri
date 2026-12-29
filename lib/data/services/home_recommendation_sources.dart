@@ -240,34 +240,15 @@ class HomeRecommendationSources {
     }
   }
 
-  // Future.timeout alone only stops waiting. Give each request its own scope
-  // so a slow alias is cancelled without cancelling the remaining aliases.
-  static Future<T> _request<T>(Future<T> Function() work,
-      bool Function() active) async {
-    final operation = DiscoverCancellation(isCurrent: active);
-    final result = Completer<T>();
-    final stop = operation.onCancel((reason) {
-      if (!result.isCompleted) result.completeError(reason);
-    });
-    final detach = DiscoverCancellation.current?.onCancel(operation.cancel);
-    final timer = Timer(_requestTimeout, () => operation.cancel(
-      TimeoutException('Home source request timed out', _requestTimeout)));
-    try {
-      if (!operation.cancelled) {
-        unawaited(Future<T>.sync(() => operation.run(work)).then((value) {
-          if (!result.isCompleted) result.complete(value);
-        }, onError: (Object error, StackTrace stack) {
-          if (!result.isCompleted) result.completeError(error, stack);
-        }));
-      }
-      return await result.future;
-    } finally {
-      timer.cancel();
-      detach?.call();
-      stop();
-      operation.cancel('Home source request completed');
-    }
-  }
+  static Future<T> _request<T>(
+    Future<T> Function() work,
+    bool Function() active,
+  ) => DiscoverCancellation.runWithTimeout(
+    work,
+    timeout: _requestTimeout,
+    isCurrent: active,
+    label: 'Home source request',
+  );
 
   static Future<String?> _search(ExtensionService runtime, Map<String, String> aliases,
       bool Function() active, {Future<bool> Function(String)? accept,
