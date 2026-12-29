@@ -108,6 +108,7 @@ class MusicController extends ChangeNotifier {
   Widget? get surface =>
       _source == MusicSource.youtube && _completed ? null : _surface;
   bool get canSeek =>
+      !_pausedForPreview &&
       _duration > Duration.zero &&
       !loading &&
       !(_source == MusicSource.youtube && _completed);
@@ -228,6 +229,27 @@ class MusicController extends ChangeNotifier {
   bool _enabled;
   bool _disposed = false;
   bool _completed = false;
+  bool _pausedForPreview = false;
+
+  /// Includes a pending start so Home can release its player before a song
+  /// is allocated on the same native queue.
+  bool get usesPlayback => !_pausedForPreview && _state != MusicPlaybackState.idle;
+
+  /// Yield the exclusive decoder on an explicit switch to a Home trailer.
+  /// Keep the queue, source, volume and position for the user's next Play.
+  void pauseForPreview() {
+    if (_disposed || !usesPlayback) return;
+    ++_generation;
+    _cancelPendingSurface();
+    _detachEvents();
+    _pausedForPreview = true;
+    _surface = null;
+    _state = MusicPlaybackState.paused;
+    // Queue teardown before notifying Home. A replacement cannot start
+    // until native disposal completes, even if the song was still loading.
+    unawaited(_enqueue(_disposePlayer));
+    _notify();
+  }
   ({Object error, StackTrace stack})? _releaseFailure;
 
   MusicPlaybackState _state = MusicPlaybackState.idle;
@@ -382,6 +404,11 @@ class MusicController extends ChangeNotifier {
       return;
     }
 
+    final resumeAt = _pausedForPreview && !_completed && index == _index &&
+            selected == _source
+        ? _position
+        : Duration.zero;
+    _pausedForPreview = false;
     final generation = ++_generation;
     _cancelPendingSurface();
     _detachEvents();
@@ -438,6 +465,10 @@ class MusicController extends ChangeNotifier {
           await (player as MusicVideoOutput).setVideoEnabled(false);
         }
         await _setBackendVolume(player);
+        if (_current(generation) && resumeAt > Duration.zero) {
+          await player.seek(resumeAt);
+          if (_current(generation)) _position = resumeAt;
+        }
         if (!_current(generation)) {
           await _disposePlayer();
           return;
@@ -600,6 +631,7 @@ class MusicController extends ChangeNotifier {
     _detachEvents();
     _surface = null;
     _state = MusicPlaybackState.idle;
+    _pausedForPreview = false;
     _issue = issue;
     _position = Duration.zero;
     _duration = Duration.zero;

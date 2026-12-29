@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:jiruhub/services/windows_timings.dart';
 import 'dart:io';
+import 'package:clock/clock.dart' as timing;
 import 'package:dio/dio.dart';
 import 'package:jiruhub/models/featured.dart';
 import 'package:jiruhub/data/services/detail_trailer.dart';
@@ -54,6 +55,8 @@ class FeaturedMediaController extends ChangeNotifier {
   Future<_TrailerLookup>? _pendingAlternatives;
   bool? _recommendationLookup;
   bool _started = false;
+  bool get hasStarted => _started && _player != null;
+  final _visibleTime = timing.clock.stopwatch();
   bool _ready = false;
   bool _retriedUnknown = false;
   bool _surfaceConfirmedVisible = false;
@@ -87,20 +90,35 @@ class FeaturedMediaController extends ChangeNotifier {
         if (state.holdsCarousel) suspend();
         return;
       }
-      _resumeAfterScroll = state == FeaturedMediaState.playing ||
-        state == FeaturedMediaState.buffering;
+      _visibleTime.stop();
+      _timer?.cancel();
+      _resumeAfterScroll = _resumeAfterScroll ||
+          state == FeaturedMediaState.playing || state == FeaturedMediaState.buffering;
       if (!_resumeAfterScroll) return;
       _frameTimer?.cancel();
       playing = false;
       _state(FeaturedMediaState.paused);
       _scrollPlayback(player, generation, pause:true);
     } else {
-      final resume = _resumeAfterScroll;
-      _resumeAfterScroll = false;
-      if (resume && player != null && state == FeaturedMediaState.paused) {
+      if (!hasStarted) return;
+      _runLimit(generation);
+      // Keep this intent until the playing event. A quick second scroll
+      // can supersede the queued play before the host acknowledges it.
+      if (_resumeAfterScroll && player != null && state == FeaturedMediaState.paused) {
         _scrollPlayback(player, generation, pause:false);
       }
     }
+  }
+
+  void _runLimit(int generation) {
+    final limit = _limit;
+    if (limit == null) return;
+    _visibleTime.start();
+    _timer = Timer(limit - _visibleTime.elapsed, () {
+      if (!_current(generation) || _scrollPaused) return;
+      _log(PreviewDiagnosticEvent.durationLimit);
+      _finish(generation);
+    });
   }
 
   void _scrollPlayback(PreviewPlayer player, int generation, {required bool pause}) {
@@ -252,6 +270,8 @@ class FeaturedMediaController extends ChangeNotifier {
       _subscription = null;
       _detachEvents(subscription);
       _frameTimer?.cancel();
+      _visibleTime.stop();
+      _resumeAfterScroll = false;
       videoVisible = false;
       playing = false;
       muted = true;
@@ -503,7 +523,7 @@ class FeaturedMediaController extends ChangeNotifier {
       if (_player == null) {
         final lease = _isolation.tryAcquirePreview();
         if (lease == null) {
-          _finish(generation, error: const TrailerError(TrailerErrorKind.unavailable));
+          _finish(generation, error: const TrailerError(TrailerErrorKind.unavailable, code: 'playerBusy'));
           return;
         }
         final PreviewSession? session;
@@ -611,6 +631,7 @@ class FeaturedMediaController extends ChangeNotifier {
         _frameTimer?.cancel();
         videoVisible = true;
         playing = true;
+        _resumeAfterScroll = false;
         if (!_started) {
           _started = true;
           _cancelResolution();
@@ -618,11 +639,8 @@ class FeaturedMediaController extends ChangeNotifier {
           if (asset != null) _circuit.success(asset.source);
           _log(PreviewDiagnosticEvent.playbackStarted);
           _timer?.cancel();
-          final limit = _limit;
-          _timer = limit == null ? null : Timer(limit, () {
-            if (_current(generation)) _log(PreviewDiagnosticEvent.durationLimit);
-            _finish(generation);
-          });
+          _visibleTime.reset();
+          _runLimit(generation);
         }
         _state(FeaturedMediaState.playing);
         break;
@@ -793,6 +811,7 @@ class FeaturedMediaController extends ChangeNotifier {
     surface = null;
     _surfaceSource = null;
     _surfaceConfirmedVisible = false;
+    _visibleTime.stop();
     _resumeAfterScroll = false;
     _frameTimer?.cancel();
     _frameTimer = null;

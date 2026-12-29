@@ -10,6 +10,7 @@ environment:
 dependencies:
   # Last release compatible with the project's win32 5.x dependency.
   dart_discord_presence: 1.2.1
+  clock: ^1.1.2
   desktop_multi_window: ^0.2.0
   ffi: ^2.2.0
   win32: ^5.15.0

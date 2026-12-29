@@ -10,6 +10,11 @@ class YouTubePreviewGeometry {
   bool get fits => size.width >= 200 && size.height >= 200;
   bool get recommended => size.width >= 480 && size.height >= 270;
 
+  Alignment get alignment => sideBySide ? Alignment.centerRight : Alignment.topCenter;
+
+  Rect playerBounds(Size hero) =>
+      alignment.inscribe(size, (Offset.zero & hero).deflate(padding));
+
   static const double padding = 20;
   static const double gap = 20;
   static const double minInfoWidth = 300;
@@ -104,7 +109,7 @@ class YouTubePreviewLayout extends StatelessWidget {
         ),
         Align(
           key: const ValueKey('youtube-player-position'),
-          alignment: geometry.sideBySide ? Alignment.centerRight : Alignment.topCenter,
+          alignment: geometry.alignment,
           child: player,
         ),
       ]),

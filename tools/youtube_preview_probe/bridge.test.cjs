@@ -36,7 +36,8 @@ function harness({lateChannel = false, autoAck = true} = {}) {
     }
     players.push(this);
   }
-  const ctx = {document, URL, YT: {Player}, SameeriPreview: {
+  let now = 0;
+  const ctx = {document, URL, performance: {now: () => now}, YT: {Player}, SameeriPreview: {
     postMessage: m => messages.push(JSON.parse(m))},
     setTimeout: (fn, delay) => {timers.set(++next, {fn, delay}); return next;},
     clearTimeout: id => timers.delete(id),
@@ -56,7 +57,8 @@ function harness({lateChannel = false, autoAck = true} = {}) {
     const entry = [...timers].find(([, v]) => v.delay === delay);
     assert.ok(entry); timers.delete(entry[0]); entry[1].fn();
   };
-  return {ctx, channel, messages, players, timers, listeners, viewport, send, load, ready, show, tick};
+  const advance = ms => { now += ms; };
+  return {ctx, channel, messages, players, timers, listeners, viewport, send, load, ready, show, tick, advance};
 }
 
 test('bridge waits for visibility, readiness and play, and starts audible by default', () => {
@@ -227,7 +229,43 @@ test('invalid id, origin and limits are rejected; stale events cannot cross gene
   assert.equal(old.calls.at(-1), 'destroy');
 });
 
-test('hidden or undersized surface never starts and visibility loss destroys it', () => {
+test('scroll preserves one iframe, pauses pending playback and freezes the remaining budget', () => {
+  const h = harness(); h.load(); h.show(); h.send('play');
+  const p = h.players[0]; h.ready(p); p.events.onStateChange({data: 1});
+  h.advance(7000);
+  h.send('visibility', 1, {visible: false});
+  assert.equal(p.calls.at(-1), 'pauseVideo');
+  assert.equal(h.timers.size, 0);
+  h.advance(90000);
+  // A late play event cannot start background audio or destroy the session.
+  p.events.onStateChange({data: 1});
+  assert.equal(p.calls.at(-1), 'pauseVideo');
+  assert.equal(h.timers.size, 0);
+  h.send('play');
+  h.show();
+  assert.equal(p.calls.filter(call => call === 'playVideo').length, 1);
+  h.send('play');
+  p.events.onStateChange({data: 1});
+  assert.equal(h.players.length, 1);
+  assert.equal(p.calls.at(-1), 'playVideo');
+  h.tick(13000);
+  assert.equal(h.messages.at(-1).reason, 'durationLimit');
+});
+
+test('a manual pause is preserved across scroll and document loss still stops playback', () => {
+  const h = harness(); h.load(1, {fullPreview: true}); h.show(); h.send('play');
+  const p = h.players[0]; h.ready(p); p.events.onStateChange({data: 1});
+  p.events.onStateChange({data: 2});
+  h.send('visibility', 1, {visible: false});
+  h.show(); h.listeners.resize();
+  assert.equal(p.calls.filter(call => call === 'playVideo').length, 1);
+  assert.ok(!p.calls.includes('destroy'));
+  h.ctx.document.hidden = true;
+  h.listeners.visibilitychange();
+  assert.equal(p.calls.at(-1), 'destroy');
+});
+
+test('hidden or undersized surface never starts and visibility loss cancels an unfinished load', () => {
   const h = harness(); h.viewport.clientHeight = 199;
   h.load(); h.show(); h.send('play');
   assert.equal(h.players.length, 0);
