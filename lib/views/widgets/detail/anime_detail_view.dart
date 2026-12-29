@@ -289,11 +289,13 @@ class _ReleaseEpisodeArtworkState extends State<_ReleaseEpisodeArtwork> {
 /// group and episode indices; sorting is presentation-only.
 abstract final class DetailEpisodeLayout {
   static int columns(double width, double scale) =>
-      (width / (265 * scale)).floor().clamp(1, 5).toInt();
+      ((width + 12) / (224 * scale)).floor().clamp(1, 5).toInt();
 
-  /// Compact cinematic crop and independent caption, as in the reference.
+  static double captionHeight(double scale) => 58 * scale;
+
+  /// Keep the frame near 2:1, reserving the caption separately at large text scales.
   static double gridHeight(double cardWidth, double scale) =>
-      math.max(92.0, cardWidth * .36) + 104 * scale + 4;
+      math.max(112.0, cardWidth * .51) + captionHeight(scale) + 2;
 
   static int? automaticSeason(ExtensionEpisodeGroup? group, List<int> seasons) {
     if (group == null || group.urls.isEmpty) return null;
@@ -564,7 +566,7 @@ class _DetailVisit {
 
 class _AnimeDetailViewState extends State<AnimeDetailView>
     with ArtworkPalette<AnimeDetailView> {
-  Color get _background => colors.background;
+  Color get _background => Color.lerp(colors.background, const Color(0xFF090D10), .52)!;
   Color get _surface => colors.surface;
   Color get detailAccent => colors.accent;
   static final _visits = <(String, String, String), _DetailVisit>{};
@@ -644,6 +646,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
     }
   }
   DetailSection _section = DetailSection.episodes;
+  EpisodeFilter _filter = EpisodeFilter.all;
   bool _descending = false,
       _showOriginal = false,
       _openingWork = false,
@@ -1023,6 +1026,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
         oldWidget.sourceName != widget.sourceName) {
       _section = DetailSection.episodes;
       _descending = false;
+      _filter = EpisodeFilter.all;
       _chosenSlice = null;
       _showOriginal = false;
       _selectedUnifiedSection = null;
@@ -1131,14 +1135,17 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
   Widget _hero(double width, double outer) {
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final compact = width < 820;
-    final stacked = width < 555 || width < 800 && textScale > 1.35;
-    final posterWidth = stacked ? 102.0 : compact ? 124.0 : width < 1100 ? 164.0 : 186.0;
-    final inset = stacked ? 18.0 : outer + (compact ? 8 : 24);
+    final stacked = width < 710 || width < 920 && textScale > 1.35;
+    final posterWidth = stacked ? 104.0 : compact ? 124.0 : (width * .132).clamp(136.0, 188.0);
+    final inset = outer;
+    final gap = compact ? 18.0 : 28.0;
+    final copyWidth = (width * .398).clamp(420.0, 580.0);
+    final copyEnd = ((inset + posterWidth + gap + copyWidth) / width).clamp(.48, .80);
     final presentation = _presentation;
     final official = (widget.structure ?? widget.catalog?.structure)?.releases
         .where((r) => r.id == presentation.aniListId).firstOrNull;
-    final panoramic = presentation.backdrop;
     final posterUrl = presentation.cover;
+    final panoramic = presentation.backdrop == posterUrl ? null : presentation.backdrop;
     final backdrop = panoramic ?? posterUrl;
     final effects = DiscoverEffects.fromProfile(widget.profile);
     final logo = DetailWork.image(widget.tmdb?.credits.logo, size: 'w300');
@@ -1197,7 +1204,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
       if(official!=null&&official.studios.isNotEmpty)official.studios.join(', '),
       if(official?.averageScore case final score?)'AniList $score/100',
     ];
-    final actions = Wrap(
+    final primaryActions = Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 10,
       runSpacing: 10,
@@ -1211,11 +1218,13 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
               compact
                   ? 134.0
                   : hasResume
-                  ? 228.0
+                  ? 198.0
                   : 160.0,
-              48,
+              50,
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            elevation: 5,
+            shadowColor: detailAccent.withValues(alpha: .4),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(13),
             ),
@@ -1257,7 +1266,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                       Text(
                         [
                           if (unified != null)
-                            "${'detail.canonical-episode'.i18n} ${unified.displayNumber} · ${unified.release.title}"
+                            "${'detail.canonical-episode'.i18n} ${unified.displayNumber}"
                           else if (resume != null)
                             if (widget.hideSpoilers && progress?.completed != true)
                               "${'detail.canonical-episode'.i18n} ${DetailEpisodeLayout.number(_groups[resume.group].urls[resume.index]) ?? ''}".trim()
@@ -1280,7 +1289,15 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
           widget.favorite ? Icons.bookmark : Icons.bookmark_border,
           (widget.favorite ? 'detail.favorited' : 'detail.favorite').i18n,
           widget.onFavorite,
+          primary: true,
         ),
+      ],
+    );
+    final actions = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
         if (widget.onTrailer != null || widget.trailerBusy)
           _action(
             widget.trailerBusy ? Icons.hourglass_top_rounded : Icons.play_circle_outline,
@@ -1300,6 +1317,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
         if (widget.tracking != null) widget.tracking!,
       ],
     );
+    final season = _showUnified ? _unifiedSection?.season : _slice?.season;
+    final titleSize = compact ? 28.0 : (width * .031).clamp(32.0, 44.0);
     final information = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1313,6 +1332,12 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
               style: TextStyle(color: detailAccent, fontWeight: FontWeight.w800,
                   fontSize: 12, letterSpacing: 2),
             ),
+            if (season != null && season > 0 && presentation.format != 'MOVIE')
+              Text(
+                "${'detail.season'.i18n.toUpperCase()} $season",
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600,
+                    fontSize: 12, letterSpacing: 1.2),
+              ),
             if (presentation.year != null)
               Text('${presentation.year}', style: const TextStyle(
                   color: _muted, fontSize: 13, fontWeight: FontWeight.w600)),
@@ -1322,21 +1347,25 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
           ],
         ),
         const SizedBox(height: 8),
-        Text(
-          presentation.title,
-          key: const ValueKey('detail-title'),
-          style: TextStyle(
-            fontSize: compact ? 28 : width < 1100 ? 34 : 40,
-            letterSpacing: compact ? -.65 : -1.15,
-            height: 1.1,
-            fontWeight: FontWeight.w800,
-            color: Colors.white,
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: textScale > 1.15 ? double.infinity : titleSize * 10.6),
+          child: Text(
+            presentation.title,
+            key: const ValueKey('detail-title'),
+            style: TextStyle(
+              fontSize: titleSize,
+              letterSpacing: compact ? -.65 : -1.15,
+              shadows: const [Shadow(color: Color(0x55000000), blurRadius: 9)],
+              height: 1.1,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
           ),
         ),
         const SizedBox(height: 9),
         if (meta.isNotEmpty)
           Text(
-            meta.join('   ·   '),
+            meta.join('  ·  '),
             style: TextStyle(
               color: const Color(0xFFDCE1F2), fontSize: compact ? 13 : 14,
               height: 1.4, fontWeight: FontWeight.w600,
@@ -1349,18 +1378,29 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
               text: _overview, compact: compact),
         ],
         const SizedBox(height: 18),
+        primaryActions,
+        const SizedBox(height: 10),
         actions,
         if (official != null && official.streams.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          OfficialStreams(links: official.streams),
+          const SizedBox(height: 12),
+          _glass(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              child: OfficialStreams(links: official.streams),
+            ),
+          ),
         ],
       ],
     );
     final poster = Container(
+      key: const ValueKey('detail-poster'),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         color: _surface,
-        border: Border.all(color: const Color(0x40FFFFFF)),
+        border: Border.all(color: const Color(0x4FFFFFFF)),
+        boxShadow: effects.shadows ? const [
+          BoxShadow(color: Color(0x60000000), blurRadius: 22, offset: Offset(0, 10)),
+        ] : null,
       ),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
@@ -1391,65 +1431,73 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                 ColoredBox(color: _background),
                 if (backdrop != null)
                   Align(
-                    alignment: Alignment.centerRight,
-                    child: FractionallySizedBox(
-                      widthFactor: 1,
-                      heightFactor: 1,
-                      child: Opacity(
-                        opacity: panoramic == null ? 0.30 : 1.0,
-                        child: _DetailBackdrop(
-                          url: backdrop,
-                          onDecoded: posterUrl == null ? sampleArtwork : null,
-                          request: paletteRevision,
-                          headers: panoramic == null
-                              ? presentation.coverHeaders
-                              : presentation.backdropHeaders,
-                          fallback: panoramic != null && posterUrl != backdrop
-                              ? posterUrl
-                              : null,
-                          fallbackHeaders: presentation.coverHeaders,
-                          profile: widget.profile,
+                    alignment: Alignment.topCenter,
+                    // A very wide banner should keep its cast in frame, even
+                    // when the synopsis expands or buttons wrap onto more lines.
+                    child: SizedBox(
+                      key: const ValueKey('detail-banner'),
+                      width: width,
+                      height: (stacked
+                          ? (width * .48).clamp(224.0, 296.0)
+                          : (width * .315).clamp(426.0, 640.0)).floorToDouble(),
+                      child: Stack(fit: StackFit.expand, children: [
+                        Opacity(
+                          opacity: panoramic == null ? .30 : 1,
+                          child: _DetailBackdrop(
+                            url: backdrop,
+                            alignment: Alignment(stacked ? .23 : width < 1320 ? -.20 : -.02, -.86),
+                            onDecoded: posterUrl == null ? sampleArtwork : null,
+                            request: paletteRevision,
+                            headers: panoramic == null
+                                ? presentation.coverHeaders
+                                : presentation.backdropHeaders,
+                            fallback: panoramic == null ? null : posterUrl,
+                            fallbackHeaders: presentation.coverHeaders,
+                            profile: widget.profile,
+                          ),
                         ),
-                      ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                _background,
+                                _background.withValues(alpha: .92),
+                                _background.withValues(alpha: .69),
+                                _background.withValues(alpha: .06),
+                                _background.withValues(alpha: 0),
+                              ],
+                              stops: stacked
+                                  ? const [0, .1, .25, .50, 1]
+                                  : [0, copyEnd * .64, copyEnd - .045, copyEnd + .14, 1],
+                            ),
+                          ),
+                        ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                _background.withValues(alpha: 0),
+                                _background.withValues(alpha: .06),
+                                _background.withValues(alpha: .6),
+                                _background,
+                              ],
+                              stops: const [0, .39, .77, .985],
+                            ),
+                          ),
+                        ),
+                      ]),
                     ),
                   ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        _background.withValues(alpha: .98),
-                        _background.withValues(alpha: compact ? .85 : .91),
-                        _background.withValues(alpha: compact ? .71 : .67),
-                        _background.withValues(alpha: compact ? .63 : .07),
-                      ],
-                      stops: const [0, .28, .60, 1],
-                    ),
-                  ),
-                ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        _background.withValues(alpha: stacked ? .31 : 0),
-                        _background.withValues(alpha: stacked ? .94 : .16),
-                        _background,
-                      ],
-                      stops: const [0, .60, 1],
-                    ),
-                  ),
-                ),
                 if (effects.dynamicLighting)
                   AnimatedContainer(
                     duration: widget.animations && !MediaQuery.disableAnimationsOf(context)
                         ? effects.ambientDuration : Duration.zero,
                     decoration: BoxDecoration(
                       gradient: RadialGradient(
-                        center: const Alignment(-.78, -.28), radius: 1.1,
-                        colors: [detailAccent.withValues(alpha: .22),
+                        center: const Alignment(-.84, -.48), radius: .69,
+                        colors: [detailAccent.withValues(alpha: .155),
                             detailAccent.withValues(alpha: 0)],
                       ),
                     ),
@@ -1463,32 +1511,30 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ConstrainedBox(
-              constraints: BoxConstraints(minHeight: compact ? 0 : 326),
+              constraints: BoxConstraints(minHeight: compact ? 0 : (width * .29).clamp(384.0, 562.0)),
               child: Padding(
-                padding: EdgeInsets.fromLTRB(inset, compact ? 20 : 30,
-                    compact ? 18 : 40, compact ? 16 : 22),
+                padding: EdgeInsets.fromLTRB(inset, compact ? 20 : 36,
+                    inset, compact ? 16 : 24),
                 child: stacked
                     ? Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           poster,
                           const SizedBox(height: 18),
-                          information,
+                          BackdropGroup(child: information),
                         ],
                       )
                     : Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           poster,
-                          SizedBox(width: compact ? 20 : 32),
+                          SizedBox(width: gap),
                           Expanded(
                             child: Align(
                               alignment: Alignment.centerLeft,
                               child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 596,
-                                ),
-                                child: information,
+                                constraints: BoxConstraints(maxWidth: copyWidth),
+                                child: BackdropGroup(child: information),
                               ),
                             ),
                           ),
@@ -1508,29 +1554,57 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                       ),
               ),
             ),
-            _tabs(compact ? outer : outer + 12),
+            _tabs(outer),
           ],
         ),
       ],
     );
   }
 
-  Widget _action(IconData icon, String text, VoidCallback? action) =>
-      OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: Colors.white,
-          backgroundColor: _surface.withValues(alpha: .72),
-          disabledForegroundColor: _muted.withValues(alpha: .65),
-          side: BorderSide(color: colors.accentSoft.withValues(alpha: .36)),
-          minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-          ),
+  // Only the small controls sample the backdrop. No blur on the banner,
+  // scrolling thumbnails or the economy profile.
+  Widget _glass(Widget child, {double radius = 9}) {
+    final shape = BorderRadius.circular(radius);
+    final face = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: shape,
+        border: Border.all(color: const Color(0x32FFFFFF)),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [Color(0x1FFFFFFF), Color(0x0DFFFFFF)],
         ),
-        onPressed: action,
-        icon: Icon(icon, size: 20),
-        label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      child: child,
+    );
+    return ClipRRect(
+      borderRadius: shape,
+      child: widget.profile == HomePerformanceProfile.economy
+          ? face
+          : BackdropFilter.grouped(
+              filter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+              child: face,
+            ),
+    );
+  }
+
+  Widget _action(IconData icon, String text, VoidCallback? action, {bool primary = false}) =>
+      _glass(
+        TextButton.icon(
+          style: TextButton.styleFrom(
+            foregroundColor: Colors.white,
+            disabledForegroundColor: _muted.withValues(alpha: .65),
+            minimumSize: Size(0, primary ? 50 : 38),
+            padding: EdgeInsets.symmetric(horizontal: primary ? 18 : 12, vertical: 8),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+              fontSize: primary ? 15 : 13, fontWeight: FontWeight.w600,
+            ),
+          ),
+          onPressed: action,
+          icon: Icon(icon, size: primary ? 21 : 17),
+          label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+        radius: primary ? 12 : 9,
       );
 
   Widget _tabs(double outer) => Padding(
@@ -1636,7 +1710,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
     );
   }
 
-  Widget _episodesHeader(double width, VoidCallback? retryReleaseArtwork) {
+  Widget _episodesHeader(double width, int count, VoidCallback? retryReleaseArtwork) {
     final selectedIndex = _sliceIndex;
     final group = _selected;
     final seasons = widget.tmdb?.seasonNumbers ?? const <int>[];
@@ -1646,8 +1720,15 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
         widget.loadSeason != null;
     final audio = DetailEpisodeLayout.audioLabel(group);
     return DetailEpisodeToolbar(
-      count: _indices.length,
+      count: count,
       summary: widget.sourceName,
+      descending: _descending,
+      onOrder: (reverse) => setState(() => _descending = reverse),
+      listMode: widget.listMode,
+      onListMode: widget.onListMode,
+      onOptions: () => setState(() => _episodeOptions = !_episodeOptions),
+      filter: _filter,
+      onFilter: (filter) => setState(() => _filter = filter),
       loading: widget.catalogLoading || _seasonLoading,
       onRetry: _seasonFailed || retryReleaseArtwork != null
           ? () {
@@ -1659,58 +1740,32 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
           : null,
       controls: [
         if (_slices.isNotEmpty)
-          _selector(
-            SizedBox(
-              width: math.max(0.0, math.min(196.0, width - 42)),
-              child: DropdownButton<int>(
-                key: const ValueKey('detail-group'),
-                isExpanded: true,
-                isDense: true,
-                underline: const SizedBox(),
-                dropdownColor: _surface,
-                value: selectedIndex,
-                selectedItemBuilder: (_) => [
-                  for (var i = 0; i < _slices.length; i++)
-                    if (i == selectedIndex) _sourceOption(i) else const SizedBox.shrink(),
-                ],
-                items: [
-                  for (var i = 0; i < _slices.length; i++)
-                    DropdownMenuItem(
-                      value: i,
-                      child: _sourceOption(i),
-                    ),
-                ],
-                onChanged: (value) {
-                  if (value != null) _chooseSlice(value);
-                },
-              ),
+          EpisodeSeasonSelector(
+            child: DropdownButton<int>(
+              icon: const Icon(Icons.keyboard_arrow_down, size: 18),
+              borderRadius: BorderRadius.circular(10),
+              key: const ValueKey('detail-group'),
+              isExpanded: true,
+              isDense: true,
+              underline: const SizedBox(),
+              dropdownColor: _surface,
+              value: selectedIndex,
+              selectedItemBuilder: (_) => [
+                for (var i = 0; i < _slices.length; i++)
+                  if (i == selectedIndex) _sourceOption(i) else const SizedBox.shrink(),
+              ],
+              items: [
+                for (var i = 0; i < _slices.length; i++)
+                  DropdownMenuItem(
+                    value: i,
+                    child: _sourceOption(i),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) _chooseSlice(value);
+              },
             ),
           ),
-        IconButton(
-          tooltip:
-              (_descending ? 'detail.descending' : 'detail.ascending').i18n,
-          onPressed: () => setState(() => _descending = !_descending),
-          icon: Icon(_descending ? Icons.south : Icons.north),
-        ),
-        if (widget.onListMode != null)
-          IconButton(
-            tooltip: 'detail.toggle-layout'.i18n,
-            onPressed: () => widget.onListMode!(!widget.listMode),
-            icon: Icon(
-              widget.listMode
-                  ? Icons.grid_view_rounded
-                  : Icons.view_list_rounded,
-            ),
-          ),
-        OutlinedButton.icon(
-          key: const ValueKey('detail-episode-options'),
-          onPressed: () => setState(() => _episodeOptions = !_episodeOptions),
-          icon: Icon(
-            _episodeOptions ? Icons.expand_less : Icons.tune,
-            size: 18,
-          ),
-          label: Text('detail.episode-options'.i18n),
-        ),
       ],
       options: !_episodeOptions
           ? null
@@ -1987,7 +2042,12 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
         download: widget.unifiedDownload,
         onLegacy: () => _showSourceEpisodes(true),
       );
-    final count = _ordered.length;
+    final ordered = _filter == EpisodeFilter.all
+        ? _ordered
+        : _ordered.where((index) => _filter.includes(DetailEpisodeLayout.progress(
+            _groups[_group].urls[index], _group, index, widget.progress, widget.history,
+          ))).toList(growable: false);
+    final count = ordered.length;
     final previous = _resume;
     final resume = previous != null && previous.group == _group && _indices.contains(previous.index)
         ? _nextPending(previous) ?? previous : null;
@@ -2008,13 +2068,13 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
     final columns = DetailEpisodeLayout.columns(width, scale);
     final cardWidth = math.max(0.0, (width - (columns - 1) * 12) / columns);
     final height = DetailEpisodeLayout.gridHeight(cardWidth, scale);
-    final ordered = _ordered;
     int originalIndex(int i) => ordered[_descending ? count - 1 - i : i];
     return SliverMainAxisGroup(
       slivers: [
-        SliverToBoxAdapter(child: _episodesHeader(width, retryReleaseArtwork)),
+        SliverToBoxAdapter(child: _episodesHeader(width, count, retryReleaseArtwork)),
         if (count == 0)
-          SliverToBoxAdapter(child: _empty('video.no-episodes'.i18n))
+          SliverToBoxAdapter(child: _empty((_filter == EpisodeFilter.all
+              ? 'video.no-episodes' : 'detail.no-filter-results').i18n))
         else if (widget.listMode)
           SliverList.builder(
             itemCount: count,
@@ -2485,8 +2545,11 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
             animations: widget.animations,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final outer = constraints.maxWidth >= 1100 ? 32.0 : 14.0;
+                final outer = (constraints.maxWidth * .032).clamp(16.0, 54.0);
                 final inner = constraints.maxWidth >= 1100 ? 22.0 : 16.0;
+                final panel = _section != DetailSection.episodes;
+                final contentWidth = constraints.maxWidth - 2 * outer - (panel ? 2 * inner : 0);
+                final content = _body(math.max(0.0, contentWidth));
                 return CustomScrollView(
                   controller: widget.scrollController,
                   scrollCacheExtent: ScrollCacheExtent.pixels(effects.cacheExtent),
@@ -2495,8 +2558,8 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                       child: RepaintBoundary(child: _hero(constraints.maxWidth, outer)),
                     ),
                     SliverPadding(
-                      padding: EdgeInsets.fromLTRB(outer, 18, outer, 24),
-                      sliver: DecoratedSliver(
+                      padding: EdgeInsets.fromLTRB(outer, 22, outer, 24),
+                      sliver: !panel ? content : DecoratedSliver(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topLeft,
@@ -2509,12 +2572,7 @@ class _AnimeDetailViewState extends State<AnimeDetailView>
                         ),
                         sliver: SliverPadding(
                           padding: EdgeInsets.all(inner),
-                          sliver: _body(
-                            math.max(
-                              0.0,
-                              constraints.maxWidth - 2 * outer - 2 * inner,
-                            ),
-                          ),
+                          sliver: content,
                         ),
                       ),
                     ),
@@ -2539,7 +2597,13 @@ class _SeasonOption extends StatelessWidget {
       if (poster != null) ...[
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
-          child: SizedBox(width: 19, height: 27, child: DiscoverThumbnail(url: poster!)),
+          child: LayoutBuilder(builder: (context, box) {
+            final height = box.maxHeight.clamp(0.0, 40.0);
+            return SizedBox(
+              width: height * .70, height: height,
+              child: DiscoverThumbnail(url: poster!, portraitCover: true),
+            );
+          }),
         ),
         const SizedBox(width: 8),
       ],
@@ -2603,6 +2667,7 @@ class _SynopsisState extends State<_Synopsis> {
 class _DetailBackdrop extends StatelessWidget {
   const _DetailBackdrop({
     required this.url,
+    this.alignment = Alignment.topCenter,
     this.onDecoded,
     this.request = 0,
     this.headers,
@@ -2611,6 +2676,7 @@ class _DetailBackdrop extends StatelessWidget {
     required this.profile,
   });
   final String url;
+  final Alignment alignment;
   final ValueChanged<ui.Image>? onDecoded;
   final int request;
   final String? fallback;
@@ -2625,13 +2691,17 @@ class _DetailBackdrop extends StatelessWidget {
       HomePerformanceProfile.balanced => 1280,
       HomePerformanceProfile.cinematic => 1600,
     };
+    // AniList banners are ultrawide. Spend the same pixel budget on
+    // horizontal detail instead of decoding them as 16:9 posters.
+    final uri = Uri.parse(address);
+    final wide = uri.host.endsWith('.anilist.co') && uri.path.contains('/anime/banner/');
     final provider = ResizeImage(
         NetworkImage(
           address,
           headers: PublicCoverRequest.headers(address, headers),
         ),
-        width: width,
-        height: (width * 9 / 16).round(),
+        width: wide ? width * 3 ~/ 2 : width,
+        height: wide ? width * 3 ~/ 8 : (width * 9 / 16).round(),
         policy: ResizeImagePolicy.fit,
         allowUpscaling: false,
       );
@@ -2643,7 +2713,7 @@ class _DetailBackdrop extends StatelessWidget {
         return DecodedCoverProbe(provider: provider, request: request,
             onDecoded: sample, child: child);
       },
-      alignment: const Alignment(1, -0.85),
+      alignment: alignment,
       fit: BoxFit.cover,
       filterQuality: FilterQuality.medium,
       errorBuilder: (_, __, ___) => fallback == null
@@ -2718,6 +2788,10 @@ class _EpisodeCardState extends State<_EpisodeCard> {
     final title = hidden ? null : w.title;
     final name = hidden ? w.safeName ?? w.name : w.name;
     final summary = hidden ? null : w.overview;
+    final hasTitle = title != null && title.trim().isNotEmpty && title.trim() != name.trim();
+    final number = RegExp(r'^(?:episodio|episode|ep\.?)\s*(\d+(?:[.,]\d+)?)$', caseSensitive: false)
+        .firstMatch(name.trim())?.group(1);
+    final label = number == null ? name : 'Ep. $number';
     final motion = DiscoverMotion.duration(context, DiscoverMotion.control);
     final scale = (MediaQuery.textScalerOf(context).scale(14) / 14)
         .clamp(1.0, 3.0)
@@ -2745,7 +2819,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
     final seriesLabel = Align(
       alignment: const Alignment(-1, .78),
       child: Padding(
-        padding: EdgeInsets.only(left: w.onWatched == null ? 0 : 42, right: 60),
+        padding: const EdgeInsets.only(left: 43, right: 60),
         child: ColoredBox(
         color: const Color(0xCC10151F),
         child: Padding(
@@ -2783,8 +2857,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
         errorFallback: thumbnail,
       );
     }
-    final artwork = ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+    final artwork = ClipRect(
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -2810,60 +2883,29 @@ class _EpisodeCardState extends State<_EpisodeCard> {
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                  colors: [Color(0x44000000), Colors.transparent, Color(0x88000000)]),
+                  colors: [Color(0x12000000), Colors.transparent, Color(0x68000000)]),
             ),
           ),
           Positioned(
-            top: 8,
-            left: 8,
-            right: w.download == null ? 8 : 45,
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: Container(
-                key: const ValueKey('detail-episode-badge'),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24),
-                  color: const Color(0xC7111521),
-                  border: Border.all(color: Colors.white.withValues(alpha: .2)),
-                ),
-                child: Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: w.listMode ? 11 : 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Center(
+            bottom: 9, left: 9,
             child: IgnorePointer(
-              child: AnimatedOpacity(
+              child: AnimatedContainer(
+                key: const ValueKey('detail-episode-play'),
                 duration: motion,
-                opacity: active || w.onTap == null || hidden ? 1 : 0,
-                child: Container(
-                  key: const ValueKey('detail-episode-play'),
-                  width: w.listMode ? 34 : 44, height: w.listMode ? 34 : 44,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: active ? accent : const Color(0xA0141B29),
-                  ),
-                  child: Icon(w.onTap == null ? Icons.lock_outline_rounded
-                      : hidden && !active ? Icons.visibility_off_outlined : Icons.play_arrow_rounded,
-                      color: active ? scheme.onPrimary : Colors.white, size: w.listMode ? 22 : 28),
+                width: 28, height: 28,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0x35FFFFFF)),
+                  color: active ? accent : const Color(0xCE10151A),
                 ),
+                child: Icon(w.onTap == null ? Icons.lock_outline_rounded
+                    : hidden && !active ? Icons.visibility_off_outlined : Icons.play_arrow_rounded,
+                    color: active ? scheme.onPrimary : Colors.white, size: 19),
               ),
             ),
           ),
           Positioned(
-            bottom: 9, right: 7, left: 7,
+            bottom: 9, right: 7, left: 40,
             child: Align(
               alignment: Alignment.bottomRight,
               child: Tooltip(
@@ -2888,22 +2930,27 @@ class _EpisodeCardState extends State<_EpisodeCard> {
             bottom: 0, left: 0, right: 0,
             child: LinearProgressIndicator(
               key: const ValueKey('detail-episode-progress'),
-              value: progress?.fraction ?? 0, minHeight: 4, color: accent,
-              backgroundColor: const Color(0x27FFFFFF),
+              value: progress?.fraction ?? 0, minHeight: 3, color: accent,
+              backgroundColor: Colors.transparent,
             ),
           ),
           if (w.onWatched != null)
             Positioned(
-              bottom: 5, left: 4,
-              child: EpisodeDownloadVisibility(
-                visible: active || Platform.isAndroid || Platform.isIOS,
-                child: IconButton.filledTonal(
+              top: 5, left: 5,
+              child: IconButton(
+                  style: IconButton.styleFrom(
+                    foregroundColor: progress?.completed == true ? scheme.onPrimary : Colors.white,
+                    backgroundColor: progress?.completed == true ? accent : const Color(0xB80A1015),
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size.square(33),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    side: const BorderSide(color: Color(0x30FFFFFF)),
+                  ),
                   key: const ValueKey('episode-toggle-watched'),
                   tooltip: Localizations.localeOf(context).languageCode == 'es'
                       ? (progress?.completed == true ? 'Marcar como no visto' : 'Marcar como visto')
                       : (progress?.completed == true ? 'Mark as unwatched' : 'Mark as watched'),
                   iconSize: 18,
-                  constraints: const BoxConstraints.tightFor(width: 36, height: 36),
                   icon: Icon(progress?.completed == true ? Icons.visibility : Icons.visibility_outlined),
                   onPressed: () async {
                     try {
@@ -2915,7 +2962,6 @@ class _EpisodeCardState extends State<_EpisodeCard> {
                             ? 'No se pudo guardar el cambio.' : 'Could not save the change.')));
                     }
                   },
-                ),
               ),
             ),
           if (w.download != null)
@@ -2931,45 +2977,45 @@ class _EpisodeCardState extends State<_EpisodeCard> {
       ),
     );
     final caption = Padding(
-      padding: EdgeInsets.fromLTRB(
-        w.listMode ? 12 : 14,
-        9,
-        w.listMode ? 10 : 14,
-        12,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: w.listMode ? 15 : 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title?.trim().isNotEmpty == true ? title! : name,
-                  key: const ValueKey('detail-episode-title'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                    color: Colors.white,
+          DefaultTextStyle.merge(
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14,
+              height: 1.27, color: Colors.white),
+            child: LayoutBuilder(builder: (context, box) => Row(
+              children: [
+                if (hasTitle) ...[
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: box.maxWidth * .38),
+                    child: Text(label, key: const ValueKey('detail-episode-badge'),
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                  const Text(' · '),
+                ],
+                Expanded(
+                  child: Text(
+                    hasTitle ? title : name,
+                    key: const ValueKey('detail-episode-title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              ),
-              if (progress?.completed == true)
-                Icon(Icons.visibility, size: 16, color: accent)
-              else if (w.current)
-                Icon(Icons.play_circle_fill, size: 17, color: accent),
-            ],
+                if (progress?.completed == true && w.onWatched == null)
+                  Icon(Icons.visibility, size: 16, color: accent),
+              ],
+            )),
           ),
           if (w.subtitle?.isNotEmpty == true) ...[
-            const SizedBox(height: 3),
+            const SizedBox(height: 4),
             Text(
               w.subtitle!,
               key: const ValueKey('detail-episode-source'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13, color: Color(0xFFC8C3DB)),
+              style: const TextStyle(fontSize: 12, height: 1.24, color: Color(0xFFB8C2C7)),
             ),
           ],
         ],
@@ -2988,10 +3034,10 @@ class _EpisodeCardState extends State<_EpisodeCard> {
       child: AnimatedContainer(
         duration: DiscoverMotion.duration(context, DiscoverMotion.control),
         curve: DiscoverMotion.curve,
-        padding: const EdgeInsets.all(1.25),
+        padding: const EdgeInsets.all(1),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(19),
-          color: active ? accent.withValues(alpha: .7) : const Color(0x18FFFFFF),
+          borderRadius: BorderRadius.circular(11),
+          color: active ? accent.withValues(alpha: .80) : const Color(0x20FFFFFF),
           boxShadow: active && effects.shadows
               ? [
                   BoxShadow(
@@ -3003,9 +3049,9 @@ class _EpisodeCardState extends State<_EpisodeCard> {
               : const [],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(10),
           child: Material(
-            color: scheme.surface,
+            color: Color.lerp(scheme.surface, const Color(0xFF131719), .68),
             child: InkWell(
               onTap: w.onTap,
               onHover: (v) => setState(() => _hover = v),
@@ -3015,7 +3061,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
                       builder: (context, constraints) => Row(
                         children: [
                           SizedBox(
-                            width: math.min(190.0, constraints.maxWidth * .34),
+                            width: math.min(210.0, constraints.maxWidth * .40),
                             child: artwork,
                           ),
                           Expanded(child: caption),
@@ -3026,7 +3072,7 @@ class _EpisodeCardState extends State<_EpisodeCard> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(child: artwork),
-                        SizedBox(height: 74 * scale, child: caption),
+                        SizedBox(height: DetailEpisodeLayout.captionHeight(scale), child: caption),
                       ],
                     ),
             ),
@@ -3100,6 +3146,7 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
   late SourcePreference _preference;
   bool _descending = false;
   bool _optionsExpanded = false;
+  EpisodeFilter _filter = EpisodeFilter.all;
   int _epoch = 0;
   bool _artLoading = false, _artFailed = false;
   Map<int, TmdbEpisodeArtwork> _artwork = {};
@@ -3211,31 +3258,38 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
     ValueChanged<T?> change, {
     Key? key,
     bool posters = false,
-  }) => SizedBox(
-    width: math.max(0.0, math.min(240.0, widget.width - 20)),
-    child: InputDecorator(
-      decoration: InputDecoration(
-        labelText: label,
-        isDense: true,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          key: key,
+  }) {
+    final dropdown = DropdownButton<T>(
+      key: key,
+      isDense: true,
+      borderRadius: BorderRadius.circular(10),
+      isExpanded: true,
+      icon: const Icon(Icons.keyboard_arrow_down, size: 18),
+      value: selected,
+      // Decode only the selected poster while the menu is closed.
+      selectedItemBuilder: !posters ? null : (_) => [
+        for (final item in items)
+          if (item.value == selected) item.child else const SizedBox.shrink(),
+      ],
+      items: items,
+      onChanged: widget.busy ? null : change,
+    );
+    if (posters) {
+      return Semantics(label: label, child: EpisodeSeasonSelector(child: dropdown));
+    }
+    return SizedBox(
+      width: math.max(0.0, math.min(240.0, widget.width - 20)),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
           isDense: true,
-          isExpanded: true,
-          value: selected,
-          // The default IndexedStack would decode posters for hidden releases.
-          selectedItemBuilder: !posters ? null : (_) => [
-            for (final item in items)
-              if (item.value == selected) item.child else const SizedBox.shrink(),
-          ],
-          items: items,
-          onChanged: widget.busy ? null : change,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         ),
+        child: DropdownButtonHideUnderline(child: dropdown),
       ),
-    ),
-  );
+    );
+  }
+
   Widget _sourceQualityRow(
     String name,
     SourceObservation row,
@@ -3310,10 +3364,13 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
       coverage: coverage,
       origin: widget.origin,
     );
-    final ordered = _descending ? rows.reversed.toList() : rows;
+    final visible = _filter == EpisodeFilter.all
+        ? rows
+        : rows.where((row) => _filter.includes(widget.progress[row.key])).toList(growable: false);
+    final ordered = _descending ? visible.reversed.toList(growable: false) : visible;
     // The count only needs eligibility, not a full quality ranking for
     // every episode (visible cards still rank their own destinations).
-    final count = rows
+    final count = visible
         .where(
           (e) => e.destinations.any(
             (d) => SourceSelection.matches(d, _preference),
@@ -3690,9 +3747,16 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
       slivers: [
         SliverToBoxAdapter(
           child: DetailEpisodeToolbar(
-            count: rows.length,
+            count: ordered.length,
             summary:
-                '$count/${rows.length} · ${seasonPackages.length} ${'detail.catalog-sources'.i18n}',
+                '$count/${ordered.length} · ${seasonPackages.length} ${'detail.catalog-sources'.i18n}',
+            descending: _descending,
+            onOrder: (reverse) => setState(() => _descending = reverse),
+            listMode: widget.listMode,
+            onListMode: widget.onListMode,
+            onOptions: () => setState(() => _optionsExpanded = !_optionsExpanded),
+            filter: _filter,
+            onFilter: (filter) => setState(() => _filter = filter),
             loading: widget.loading || widget.busy || _artLoading,
             onRetry: _artFailed || widget.retryReleaseArtwork != null
                 ? () {
@@ -3711,33 +3775,6 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
                   icon: const Icon(Icons.refresh, size: 18),
                   label: Text('detail.catalog-find-sources'.i18n),
                 ),
-              IconButton(
-                tooltip:
-                    (_descending ? 'detail.descending' : 'detail.ascending')
-                        .i18n,
-                onPressed: () => setState(() => _descending = !_descending),
-                icon: Icon(_descending ? Icons.south : Icons.north),
-              ),
-              if (widget.onListMode != null)
-                IconButton(
-                  tooltip: 'detail.toggle-layout'.i18n,
-                  onPressed: () => widget.onListMode!(!widget.listMode),
-                  icon: Icon(
-                    widget.listMode
-                        ? Icons.grid_view_rounded
-                        : Icons.view_list_rounded,
-                  ),
-                ),
-              OutlinedButton.icon(
-                key: const ValueKey('detail-episode-options'),
-                onPressed: () =>
-                    setState(() => _optionsExpanded = !_optionsExpanded),
-                icon: Icon(
-                  _optionsExpanded ? Icons.expand_less : Icons.tune,
-                  size: 18,
-                ),
-                label: Text('detail.episode-options'.i18n),
-              ),
             ],
             options: !_optionsExpanded
                 ? null
@@ -3770,7 +3807,8 @@ class _UnifiedEpisodeSliverState extends State<_UnifiedEpisodeSliver> {
           ),
         ),
         if (ordered.isEmpty)
-          SliverToBoxAdapter(child: Text('video.no-episodes'.i18n))
+          SliverToBoxAdapter(child: Text((_filter == EpisodeFilter.all
+              ? 'video.no-episodes' : 'detail.no-filter-results').i18n))
         else if (widget.listMode)
           SliverList.builder(
             itemCount: ordered.length,

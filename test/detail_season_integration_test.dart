@@ -197,6 +197,37 @@ Future<void> _selectSeason(
 }
 
 void main() {
+  testWidgets('unified filters keep the watched control and the original episode key', (tester) async {
+    _desktop(tester);
+    final series = _Series();
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final played = <CanonicalEpisodeKey>[];
+    final watched = series.catalog.episodes.elementAt(1).key;
+    await tester.pumpWidget(_view(series, scroll,
+      progress: {watched: const EpisodeProgress(10, 10, completed: true)},
+      play: (episode, _) async => played.add(episode.key),
+    ));
+    await tester.pumpAndSettle();
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+    expect(find.byKey(const ValueKey('detail-banner')), findsOneWidget);
+    await tap('detail-episode-options');
+    await tap('filter-started');
+    expect(find.text('detail.no-filter-results'), findsOneWidget);
+    await tester.tap(find.text('detail.clear-episode-filter'));
+    await tester.pumpAndSettle();
+    await tap('filter-watched');
+    await tap('detail-episode-options');
+    expect(find.byKey(const ValueKey('episode-toggle-watched')), findsOneWidget);
+    expect(find.byTooltip('Mark as unwatched'), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey(watched)));
+    expect(played, [watched]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Without a TV mapping long titles distinguish verified seasons and parts', (tester) async {
     _desktop(tester);
     for (final split in [false, true]) {
