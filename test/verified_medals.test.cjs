@@ -147,7 +147,7 @@ async function run(){
 async function checkExperience() {
   // Upgrade a live book. No replays or loss of verified dates required.
   const before = await read();
-  await sql(fs.readFileSync('supabase/migrations/20261228223207_profile_experience.sql','utf8'));
+  await sql(fs.readFileSync('supabase/migrations/20261229003649_profile_experience.sql','utf8'));
   const rules = (await db.query('select id,xp from eri_account.medal_rules')).rows;
   const catalog = fs.readFileSync('lib/services/achievements/catalog.dart','utf8');
   const tiers = {common:50, rare:150, epic:350, legendary:750};

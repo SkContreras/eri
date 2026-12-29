@@ -82,7 +82,9 @@ La verificación acredita que la actividad recibida cumple las reglas. Las exten
 
 ## XP verificada en el servidor
 
-1. Después de [`verified_medals`](../supabase/migrations/20261228100048_verified_medals.sql), aplica [`profile_experience`](../supabase/migrations/20261228223207_profile_experience.sql). El cliente sigue usando `public.eri_medals` con su propia sesión. La XP de episodios y logros funciona desde esta migración. La función `hub` no interviene en el cálculo.
+En Eri ya está activa la migración `20261229003649_profile_experience`. La carga inicial del 29 de diciembre de 2026 (UTC) incluyó 19 778 entregas y 245 927 episodios de la edición de Manami del 4 de julio de 2026. Para ampliar el catálogo solo hace falta repetir los pasos 2 y 3. Si administras otra instalación, comprueba primero el historial de migraciones para evitar aplicar dos veces `profile_experience`.
+
+1. Después de [`verified_medals`](../supabase/migrations/20261228100048_verified_medals.sql), aplica [`profile_experience`](../supabase/migrations/20261229003649_profile_experience.sql). El cliente sigue usando `public.eri_medals` con su propia sesión. La XP de episodios y logros funciona desde esta migración. La función `hub` no interviene en el cálculo.
 2. Para el bono de anime, genera el catálogo desde una edición de confianza de [Anime Offline Database](https://github.com/manami-project/anime-offline-database) de Manami. Usa el JSONL oficial descomprimido con su cabecera o el directorio de un índice de catálogo de Eri que contenga `source.json` y `records.jsonl`. El [conversor](../tools/community/xp_catalog.dart) solo usa entradas finalizadas con un ID de AniList inequívoco y un total válido. Descarta conflictos y emite únicamente pares de enteros, además de la atribución del catálogo. Conserva la atribución y las condiciones ODbL 1.0 y DbCL 1.0.
 3. Ejecuta el SQL generado como propietario de las migraciones en la base de la instalación. Primero pruébalo en un entorno de desarrollo. Repite la importación cuando haya una edición nueva. Las entregas existentes se mantienen y las nuevas se reconocen en la próxima sincronización. El cliente nunca sube ni el catálogo ni recuentos de episodios.
 
@@ -95,9 +97,20 @@ psql -X -v ON_ERROR_STOP=1 -f catalogo-xp.sql
 El ejemplo usa la conexión seleccionada en el entorno de `psql`. Comprueba la carga desde esa misma conexión.
 
 ```sql
-select count(distinct anime) as entregas, count(*) as episodios
-from eri_account.xp_catalog;
+with catalogo as (
+  select anime, count(*) as episodios, min(required) as minimo,
+         max(required) as maximo, bool_or(episode = anime) as primer_episodio
+  from eri_account.xp_catalog
+  group by anime
+)
+select count(*) as entregas, coalesce(sum(episodios), 0) as episodios,
+       count(*) filter (
+         where episodios <> minimo or minimo <> maximo or not primer_episodio
+       ) as inconsistencias
+from catalogo;
 ```
+
+El resultado esperado es cero inconsistencias. El catálogo tiene RLS habilitado sin políticas de acceso directo para los clientes. La función del servidor lo consulta dentro de la sesión verificada.
 
 La tabla privada contiene las huellas canónicas de los episodios regulares 1…N, sin títulos ni perfiles. La función compara esas huellas con las reproducciones terminadas del propietario. Solo se reconoce una entrega al alcanzar el conjunto completo, aunque sus capítulos se hayan visto fuera de orden o antes de cargar el catálogo. El servidor calcula la XP a partir del recuento de episodios, las entregas completadas y las fechas únicas de las piezas. El reproductor conserva la misma frecuencia de avisos. Las consultas de amigos usan el nivel ya calculado a partir de esos contadores.
 
