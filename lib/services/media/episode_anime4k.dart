@@ -421,6 +421,11 @@ class _Session {
         'actual=$actual elapsedMs=${_textureWait.elapsed.inMilliseconds}';
   }
 
+  bool _textureMatches(VideoSize output) {
+    final rect = video.rect.value;
+    return rect?.width == output.width && rect?.height == output.height;
+  }
+
   void _textureReady(VideoSize output) {
     if (!_textureWait.isRunning) return;
     _stopTextureWait();
@@ -431,10 +436,9 @@ class _Session {
     final plan = _active;
     if (_stopped || !_enabled || plan == null) return;
     final output = plan.output;
-    final rect = video.rect.value;
     if (output == null) {
       control?._show(Anime4KState.restore);
-    } else if (rect?.width == output.width && rect?.height == output.height) {
+    } else if (_textureMatches(output)) {
       // A quick comparison can finish before the next periodic check.
       _textureReady(output);
       control?._show(Anime4KState.upscale, null, output);
@@ -686,6 +690,19 @@ class _Session {
       if (_active != null || _reconcile) await _reset();
       return;
     }
+    // A drag can keep resetting the viewport debounce. Enforce the deadline
+    // of the actual request before considering a different target or reading
+    // filter statistics. A new source still gets its own grace period.
+    final requested = _active?.output;
+    if (check &&
+        requested != null &&
+        size == _active?.input &&
+        _textureWait.isRunning &&
+        _textureWait.elapsed >= textureTimeout &&
+        !_textureMatches(requested)) {
+      logger.warning('${_textureReport(requested)} state=timeout');
+      return _disable('requested texture unavailable');
+    }
     if (viewport?.ready == false) return;
     // An accelerated decoder can still feed a software renderer after
     // ANGLE or EGL initialization failed. No shaders on an unverified output.
@@ -777,15 +794,9 @@ class _Session {
       return _withoutFilter(plan);
     }
     if (output != null) {
-      final rect = video.rect.value;
-      final matches = rect?.width == output.width && rect?.height == output.height;
-      if (!matches) {
+      if (!_textureMatches(output)) {
         // A surface may also be replaced after an earlier successful check.
         if (!_textureWait.isRunning) _startTextureWait();
-        if (_textureWait.elapsed >= textureTimeout) {
-          logger.warning('${_textureReport(output)} state=timeout');
-          return _disable('requested texture unavailable');
-        }
         // A DXGI budget refusal can keep a smaller output alive, but it
         // must never renew the deadline or hide a frozen video stream.
         final state = renderer.budgetLimited ? 'deferred' : 'waiting';
@@ -880,6 +891,7 @@ class _Session {
   }
 
   void _startTextureWait() {
+    if (_stopped) return;
     _stopTextureWait();
     _textureWait
       ..reset()

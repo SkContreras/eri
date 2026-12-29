@@ -82,7 +82,7 @@ Para activar Anime4K se comprueban el decodificador de mpv (`hwdec-current`) y e
 
 Dos intervalos normales seguidos con el audio avanzando y sin nuevas entregas de vídeo también desactivan el filtro. Una pausa, el almacenamiento en búfer, un salto, una ventana oculta o un cambio de textura interrumpen ese recuento. Se mantienen las comprobaciones del reloj detenido y del desfase sostenido de al menos 0,5 segundos.
 
-Cada cambio de tamaño inicia un plazo de ocho segundos desde que termina `setSize`. Un temporizador independiente de los sondeos solicita la comprobación al vencer el plazo. Si el tamaño sigue ausente o es distinto, Eri restaura el original y cancela las comprobaciones. La falta de presupuesto de DXGI permite seguir mostrando el tamaño anterior durante la espera y nunca renueva el plazo. Las entradas `[Anime4K] texture` registran el tamaño solicitado (`expected`), el observado (`actual`), el tiempo y el estado (`waiting`, `deferred`, `ready` o `timeout`).
+Cada cambio de tamaño inicia un plazo de ocho segundos desde que termina `setSize`. Un temporizador independiente de los sondeos solicita la comprobación al vencer el plazo. El reproductor comprueba primero el tamaño ya solicitado, aunque el usuario siga arrastrando la ventana y se haya aplazado el cálculo de la siguiente resolución. Si el tamaño sigue ausente o es distinto, Eri restaura el original y cancela las comprobaciones. La falta de presupuesto de DXGI permite seguir mostrando el tamaño anterior durante la espera y nunca renueva el plazo. Las entradas `[Anime4K] texture` registran el tamaño solicitado (`expected`), el observado (`actual`), el tiempo y el estado (`waiting`, `deferred`, `ready` o `timeout`).
 
 ## Verificación
 

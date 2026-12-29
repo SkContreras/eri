@@ -1,5 +1,5 @@
 diff --git a/video_output.cc b/video_output.cc
-index 1153ce0..04ccd97 100644
+index 1153ce0..a2189d5 100644
 --- a/video_output.cc
 +++ b/video_output.cc
 @@ -9,31 +9,63 @@
@@ -140,7 +140,7 @@ index 1153ce0..04ccd97 100644
            {MPV_RENDER_PARAM_INVALID, nullptr},
        };
        if (mpv_render_context_create(&render_context_, handle_, params) == 0) {
-@@ -109,354 +156,434 @@ VideoOutput::VideoOutput(int64_t handle,
+@@ -109,354 +156,437 @@ VideoOutput::VideoOutput(int64_t handle,
 
  VideoOutput::~VideoOutput() {
    destroyed_ = true;
@@ -150,6 +150,9 @@ index 1153ce0..04ccd97 100644
 +  // while its GL context is still current, independently of Flutter.
 +  if (render_context_) {
 +    thread_pool_ref_->Post([this]() {
++      // Cancel holds the same lock as the platform reply. Any wake already
++      // inside NotifyRender must finish posting before the final drain.
++      CancelCandidate();
 +      if (surface_manager_) surface_manager_->MakeCurrent(true);
 +      mpv_render_context_set_update_callback(render_context_, nullptr, nullptr);
 +      if (surface_manager_) surface_manager_->MakeCurrent(false);

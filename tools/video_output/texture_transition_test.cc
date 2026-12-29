@@ -13,6 +13,7 @@ struct mpv_render_context {
   void* owner;
 };
 static mpv_render_context context{};
+static std::weak_ptr<sameeri::TextureProbe> duringShutdown;
 extern "C" {
 int mpv_set_option_string(mpv_handle*, const char*, const char*) { return 0; }
 int mpv_render_context_create(mpv_render_context** ctx, mpv_handle*,
@@ -23,6 +24,15 @@ int mpv_render_context_create(mpv_render_context** ctx, mpv_handle*,
 void mpv_render_context_set_update_callback(mpv_render_context* ctx,
                                             mpv_render_update_fn cb,
                                             void* data) {
+  if (!cb) {
+    // The platform may finish an outstanding import while the worker
+    // disconnects mpv. This must never enqueue work beyond its final drain.
+    if (auto pending = duringShutdown.lock()) {
+      pending->Complete(true);
+      assert(pending->Result() == sameeri::ProbeResult::failed);
+      duringShutdown.reset();
+    }
+  }
   ctx->update = cb;
   ctx->owner = data;
 }
@@ -214,10 +224,12 @@ void run(bool rejectFirst, bool software) {
       sync();
       outstanding = reply.lock();
       assert(outstanding);
+      duringShutdown = outstanding;
     }
   }
   sync();
   if (outstanding) {
+    assert(duringShutdown.expired());
     outstanding->Complete(true);
     assert(outstanding->Result() == ProbeResult::failed);
     outstanding.reset();

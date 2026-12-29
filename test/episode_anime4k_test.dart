@@ -819,6 +819,29 @@ void main() {
     expect(notices, isEmpty);
   });
 
+  test('resizing the window cannot suppress a pending texture deadline', () async {
+    final view = EpisodeViewport();
+    view.report(const Size(3840, 2160), 1, BoxFit.contain);
+    video.confirmSize = false;
+    video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
+    await apply(EpisodeAnime4K.high, deferred: true, viewport: view);
+    expect(video.sizes, [(3840, 2160)]);
+    // A stream of resize events keeps the 240 ms debounce pending. Its
+    // next target must not hide a timeout on the current request.
+    view.report(const Size(3200, 1800), 1, BoxFit.contain);
+    clock.elapsed = const Duration(milliseconds: 7999);
+    await sample(2, 0);
+    expect(player.shaders, isNotEmpty);
+    view.report(const Size(3008, 1692), 1, BoxFit.contain);
+    clock.elapsed = const Duration(seconds: 8);
+    await sample(4, 0);
+    expect(video.sizes, [(3840, 2160), (null, null)]);
+    expect(checks.hasListener, isFalse);
+    expect(view.onChanged, isNull);
+    expect(clock.isRunning, isFalse);
+    expect(notices, [Anime4KNotice.unavailable]);
+  });
+
   test('a budget refusal never extends the texture deadline', () async {
     await apply(EpisodeAnime4K.high, deferred: true);
     video.rect.value = const Rect.fromLTWH(0, 0, 1920, 1080);
