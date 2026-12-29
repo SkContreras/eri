@@ -13,7 +13,9 @@ import 'package:jiruhub/data/providers/music_catalog.dart';
 import 'package:jiruhub/data/services/music_library.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/services/community/links.dart';
+import 'package:jiruhub/theme/sameeri_palette.dart';
 import 'package:jiruhub/views/widgets/discover_thumbnail.dart';
 import 'package:jiruhub/utils/i18n.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -391,8 +393,11 @@ void main() {
       const channel = MethodChannel('window_manager');
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(channel, (_) async => false);
-      Get.put(PaletteController());
+      final shell = Get.put(PaletteController());
+      final appearance = Appearance.shared;
+      final saved = appearance.values.value;
       addTearDown(() {
+        appearance.values.value = saved;
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
         messenger.setMockMethodCallHandler(channel, null);
@@ -554,10 +559,21 @@ void main() {
       expect(backend.calls.last, 'video:true');
       expect(player.position.inSeconds, 38);
       expect(backend.calls.where((c) => c.startsWith('open:')), hasLength(1));
+      // A retained music tab must not keep tinting the other tabs when
+      // the user clears a custom color with the mini player still running.
+      expect(shell.chrome, isNot(same(shell.current)));
+      appearance.values.value = {...Appearance.defaults, 'accent': '#AD1122'};
       active.value = false;
       await settleFrames();
+      final banner = SameeriPalette.fromArtwork(Colors.blue, Colors.cyan);
+      shell.palette.value = banner;
+      expect(shell.chrome.accent, isNot(banner.accent));
+      appearance.values.value = {...Appearance.defaults};
+      await settleFrames();
+      expect(shell.chrome, same(banner));
       await tap('next');
       expect(player.currentIndex, 2);
+      expect(shell.chrome, same(banner));
       expect(tester.widget<MusicArtworkThumbnail>(artwork).theme, tracks[2]);
       expect(backends.last.calls, contains('video:false'));
       await tap('previous');

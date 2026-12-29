@@ -728,6 +728,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage>
     _visible = current && (ModalRoute.isCurrentOf(context) ?? true);
     _updateTimer();
     if (!current) {
+      hideArtwork();
       _animeRequest?.cancel('Library hidden');
       _discovery.cancel();
     }

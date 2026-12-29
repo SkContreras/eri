@@ -48,6 +48,20 @@ mixin ArtworkPalette<T extends StatefulWidget> on State<T> {
   int get paletteRevision => _revision;
   late SameeriPalette colors;
 
+  void _setArtwork(String? key, bool visible) {
+    if (_artKey == key && _artVisible == visible) return;
+    _artVisible = visible;
+    _artKey = key;
+    _revision++;
+    _cache.cancelPending();
+  }
+
+  /// Retained pages may skip building their content while offstage.
+  void hideArtwork() {
+    _setArtwork(_artKey, false);
+    _tint.show(null);
+  }
+
   void useArtwork(String? key, {
     String? identity,
     SameeriPalette? live,
@@ -61,12 +75,7 @@ mixin ArtworkPalette<T extends StatefulWidget> on State<T> {
     final host = scope ?? context;
     final visible = TickerMode.valuesOf(host).enabled &&
         (ModalRoute.isCurrentOf(host) ?? true);
-    if (_artKey != key || visible != _artVisible) {
-      _artVisible = visible;
-      _artKey = key;
-      _revision++;
-      _cache.cancelPending();
-    }
+    _setArtwork(key, visible);
     final light = key == null ? null : _cache.lookup(key);
     if (light != _lastLight) {
       _lastLight = light;

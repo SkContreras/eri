@@ -175,6 +175,58 @@ void main() {
     },
   );
 
+  testWidgets('one tap on Automatic after hex restores the live banner', (
+    tester,
+  ) async {
+    final appearance = Appearance.shared..restore();
+    final shell = Get.find<PaletteController>();
+    final first = SameeriPalette.fromArtwork(Colors.blue, Colors.cyan);
+    final next = SameeriPalette.fromArtwork(Colors.green, Colors.yellow);
+    shell.palette.value = first;
+    await _show(tester, body: const NeonBackground(child: SettingsPage()));
+    await _open(tester, 'nav-appearance');
+    final field = find.widgetWithText(TextFormField, 'Color hexadecimal');
+    final automatic = find.byKey(const ValueKey('palette-auto'));
+    void expectPalette(SameeriPalette expected) {
+      final backgrounds = tester.widgetList<GlassBackground>(
+        find.byType(GlassBackground),
+      );
+      expect(backgrounds.length, greaterThan(1));
+      for (final background in backgrounds) {
+        expect(background.palette.accent, expected.accent);
+        expect(background.palette.background, expected.background);
+      }
+    }
+
+    await tester.ensureVisible(field);
+    await tester.showKeyboard(field);
+    await tester.runAsync(() async {
+      tester.testTextInput.enterText('#AD1122');
+      await prefs.flush();
+    });
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(automatic).selected, isFalse);
+    expect(appearance.values.value['accent'], '#AD1122');
+    shell.palette.value = next;
+    await tester.pumpAndSettle();
+    expectPalette(appearance.palette!);
+    await tester.ensureVisible(automatic);
+    await tester.runAsync(() async {
+      await tester.tap(automatic);
+      await prefs.flush();
+    });
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(automatic).selected, isTrue);
+    expect(tester.widget<TextFormField>(field).initialValue, isEmpty);
+    expectPalette(next);
+    shell.palette.value = first;
+    await tester.pumpAndSettle();
+    expectPalette(first);
+    final restored = Appearance()..restore();
+    expect(restored.palette, isNull);
+    expect(restored.pending, containsPair('accent', null));
+  });
+
   testWidgets('Windows compatibility is optional and preserves video settings',
       (tester) async {
     final guard = VanguardGuard.shared;
