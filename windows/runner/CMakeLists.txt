@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.14)
 project(runner LANGUAGES CXX)
 
-# Only Android/TV uses InAppWebView. Windows already has a WebView2 host.
+# Windows registers InAppWebView on demand for AnimeThemes only.
 # Avoid starting an additional compositor in every engine, including the
 # short-lived process that forwards deep links. Keep Flutter's source intact.
 set(registrant "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc")

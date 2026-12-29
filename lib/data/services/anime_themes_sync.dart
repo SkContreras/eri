@@ -57,19 +57,49 @@ class AnimeThemesSync extends ChangeNotifier with WidgetsBindingObserver {
     final request = _begin();
     try {
       final session = await _client.signIn(email, password, request);
-      final snapshot = await _client.favorites(session, request);
-      if (request.isCancelled) return;
+      await _link(session, request);
+    } finally {
+      _finish();
+    }
+  }
+
+  Future<void> connectBrowser() async {
+    if (busy || !_allowed()) throw ThemesFailure.unavailable;
+    final request = _begin();
+    try {
+      await _client.inBrowser(
+        request,
+        () => _link(AnimeThemesBrowser.marker, request),
+        interactive: true,
+      );
+    } on AnimeThemesSessionExpired {
+      throw ThemesFailure.session;
+    } finally {
+      _finish();
+    }
+  }
+
+  Future<void> _link(String session, CancelToken request) async {
+    final snapshot = await _client.favorites(session, request);
+    if (request.isCancelled) return;
+    try {
       await _storage.write(key: sessionKey, value: session);
       if (request.isCancelled) {
         await _storage.delete(key: sessionKey);
         return;
       }
-      _session = session;
       await _library.link(snapshot.account.id);
-      account = snapshot.account;
-      if (!request.isCancelled) await _syncSnapshot(session, snapshot, request);
-    } finally {
-      _finish();
+    } catch (_) {
+      throw ThemesFailure.storage;
+    }
+    _session = session;
+    account = snapshot.account;
+    if (!request.isCancelled) {
+      try {
+        await _syncSnapshot(session, snapshot, request);
+      } catch (_) {
+        failed = true;
+      }
     }
   }
 
@@ -86,13 +116,20 @@ class AnimeThemesSync extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> restoreLinkedSession(String? key, int? id) async {
     if (busy) throw StateError('Busy');
+    if (key == AnimeThemesBrowser.marker) throw const FormatException();
     _begin();
     try {
+      if ((_session ?? await _storage.read(key: sessionKey)) ==
+          AnimeThemesBrowser.marker) {
+        return;
+      }
       if (key == null) {
         await _storage.delete(key: sessionKey);
       } else {
         await _storage.write(key: sessionKey, value: key);
-        if (await _storage.read(key: sessionKey) != key) throw StateError('Keyring');
+        if (await _storage.read(key: sessionKey) != key) {
+          throw StateError('Keyring');
+        }
         await _library.link(id!);
       }
       account = null;
@@ -107,11 +144,25 @@ class AnimeThemesSync extends ChangeNotifier with WidgetsBindingObserver {
     if (busy) return;
     final request = _begin();
     try {
-      final session = _session;
+      final session = _session ?? await _storage.read(key: sessionKey);
       await _storage.delete(key: sessionKey);
       _session = null;
       account = null;
-      if (session != null && _allowed()) {
+      if (session == AnimeThemesBrowser.marker) {
+        if (_allowed()) {
+          try {
+            await _client.inBrowser(
+              request,
+              () => _client.signOut(AnimeThemesBrowser.marker, request),
+              forget: true,
+            );
+          } catch (_) {
+            await _client.forgetBrowser();
+          }
+        } else {
+          await _client.forgetBrowser();
+        }
+      } else if (session != null && _allowed()) {
         try {
           await _client.signOut(session, request);
         } catch (_) {
@@ -133,13 +184,22 @@ class AnimeThemesSync extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final session = _session ?? await _storage.read(key: sessionKey);
       if (session == null || request.isCancelled) return;
-      final snapshot = await _client.favorites(session, request);
-      if (snapshot.account.id != _library.accountId) {
-        throw const AnimeThemesSessionExpired();
+      Future<void> refresh() async {
+        final snapshot = await _client.favorites(session, request);
+        if (request.isCancelled) return;
+        if (snapshot.account.id != _library.accountId) {
+          throw const AnimeThemesSessionExpired();
+        }
+        _session = session;
+        account = snapshot.account;
+        await _syncSnapshot(session, snapshot, request);
       }
-      _session = session;
-      account = snapshot.account;
-      await _syncSnapshot(session, snapshot, request);
+
+      if (session == AnimeThemesBrowser.marker) {
+        await _client.inBrowser(request, refresh);
+      } else {
+        await refresh();
+      }
     } on AnimeThemesSessionExpired {
       account = null;
       _session = null;

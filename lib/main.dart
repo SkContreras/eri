@@ -57,8 +57,15 @@ import 'package:jiruhub/services/media/playback_shutdown.dart';
 import 'package:jiruhub/services/media/windows_texture_probe.dart';
 import 'package:jiruhub/services/app_resources.dart';
 import 'package:jiruhub/services/windows_memory.dart';
+import 'package:jiruhub/data/providers/anime_themes_probe.dart';
 
 void main(List<String> args) async {
+  if (Platform.isWindows && !isStoreEdition && args.contains('--themes-web-probe') &&
+      Platform.environment['SAMEERI_WEB_TEST'] == '1') {
+    WidgetsFlutterBinding.ensureInitialized();
+    await runThemesWebProbe();
+    return;
+  }
   if (!isStoreEdition && args.contains('--episode-web-probe') &&
       Platform.environment['SAMEERI_WEB_TEST'] == '1') {
     WidgetsFlutterBinding.ensureInitialized();

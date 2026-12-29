@@ -67,6 +67,95 @@ class _Server extends AnimeThemesAccountClient {
   }
 }
 
+class _WebAccount implements AnimeThemesBrowser {
+  final openings = <bool>[];
+  final closings = <bool>[];
+  final remote = <int>{2};
+  int? accountId = 40;
+  int changes = 0;
+  bool fail = false;
+
+  @override
+  Future<void> open({
+    required bool interactive,
+    required CancelToken cancel,
+  }) async {
+    openings.add(interactive);
+  }
+
+  @override
+  Future<void> close({required bool forget}) async {
+    closings.add(forget);
+  }
+
+  @override
+  Future<Map<Object?, Object?>> request(
+    String query,
+    Map<String, Object?> variables,
+  ) async {
+    expect(query, isNot(contains('password')));
+    expect(query, isNot(contains('login(')));
+    expect(variables.keys.every((key) => key == 'id'), isTrue);
+    if (fail) {
+      return {
+        'errors': [
+          {
+            'extensions': {'code': 429},
+          },
+        ],
+        'data': {'me': null},
+      };
+    }
+    if (query.contains('toggleFavorite')) {
+      changes++;
+      final id = variables['id'] as int;
+      final added = remote.add(id);
+      if (!added) remote.remove(id);
+      return {
+        'data': {
+          'toggleFavorite': added ? {'id': id} : null,
+        },
+      };
+    }
+    if (query.contains('logout')) {
+      return {
+        'data': {'logout': true},
+      };
+    }
+    return {
+      'data': {
+        'me': accountId == null
+            ? null
+            : {
+                'id': accountId,
+                'name': 'Web account',
+                'favorites': [
+                  for (final id in remote)
+                    {
+                      'entry': {
+                        'id': id,
+                        'nsfw': false,
+                        'spoiler': false,
+                        'theme': {
+                          'id': id,
+                          'slug': 'OP1',
+                          'type': 'OP',
+                          'anime': {'slug': 'test'},
+                        },
+                        'videos': {
+                          'nodes': [
+                            {'link': 'https://v.animethemes.moe/track.webm'},
+                          ],
+                        },
+                      },
+                    },
+                ],
+              },
+      },
+    };
+  }
+}
+
 class _DesktopController extends MainController {
   @override
   void onReady() {}
@@ -99,6 +188,78 @@ void main() {
     await settings.close();
     await directory.delete(recursive: true);
   });
+
+  test('web login allows only the official HTTPS site', () {
+    expect(
+      AnimeThemesBrowser.accepts(Uri.parse('https://animethemes.moe/')),
+      isTrue,
+    );
+    for (final url in [
+      'http://animethemes.moe',
+      'https://user@animethemes.moe',
+      'https://animethemes.moe.invalid',
+      'https://animethemes.moe:8000',
+      'file:///test',
+    ]) {
+      expect(AnimeThemesBrowser.accepts(Uri.parse(url)), isFalse);
+    }
+  });
+
+  test(
+    'isolated web login, bidirectional changes, resume and disconnect',
+    () async {
+      final browser = _WebAccount();
+      final client = AnimeThemesAccountClient(browser: browser);
+      final web = AnimeThemesSync(library, client, storage, () => true);
+      addTearDown(web.dispose);
+      await library.setSaved(track(1), true);
+      await web.connectBrowser();
+      expect(web.account?.id, 40);
+      expect(browser.remote, {1, 2});
+      expect(saved(), unorderedEquals([1, 2]));
+      final resumed = AnimeThemesSync(library, client, storage, () => true);
+      addTearDown(resumed.dispose);
+      browser.remote.add(3);
+      await library.setSaved(track(1), false);
+      await resumed.sync();
+      expect(browser.remote, {2, 3});
+      expect(saved(), unorderedEquals([2, 3]));
+      expect(library.pending, isEmpty);
+      await resumed.disconnect();
+      expect(browser.openings, [true, false, false]);
+      expect(browser.closings, [false, false, true]);
+      expect(await storage.read(key: AnimeThemesSync.sessionKey), isNull);
+    },
+  );
+
+  test(
+    'web sync preserves favorites during errors and never writes to another account',
+    () async {
+      final browser = _WebAccount();
+      final web = AnimeThemesSync(
+        library,
+        AnimeThemesAccountClient(browser: browser),
+        storage,
+        () => true,
+      );
+      addTearDown(web.dispose);
+      await web.connectBrowser();
+      await library.setSaved(track(3), true);
+      browser.fail = true;
+      await web.sync();
+      expect(web.failed, isTrue);
+      expect(web.account?.id, 40);
+      expect(saved(), unorderedEquals([2, 3]));
+      browser.fail = false;
+      browser.accountId = 99;
+      await web.sync();
+      expect(web.account, isNull);
+      expect(browser.changes, 0);
+      expect(library.pending, {3: true});
+      expect(saved(), unorderedEquals([2, 3]));
+      expect(browser.closings, hasLength(3));
+    },
+  );
 
   test(
     'account requests use the official endpoint and its session cookie',
