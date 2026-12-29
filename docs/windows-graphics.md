@@ -19,12 +19,37 @@ La matriz de [Windows](../.github/workflows/windows-graphics.yml) comprueba las 
 
 ## Comportamiento de Sameeri
 
+### Reproducción normal
+
+En Windows, Sameeri respeta el modo de vídeo, Anime4K y Remaster IA elegidos en el perfil. La aplicación no consulta los servicios de Riot durante el uso normal. La recuperación del reproductor web, la reducción de calidad por rendimiento y el marcador de salida inesperada siguen funcionando por separado.
+
+Al cerrar la ventana, Sameeri permite primero que los reproductores y las descargas terminen sus tareas. Si algún observador cancela la salida, se sigue dibujando. Cuando se aprueba, la ventana principal deja de enviar fotogramas nuevos y espera el informe de rasterización del último enviado. La espera adicional tiene un límite de 1250 ms por si Flutter no entrega ese informe. Esto reduce el solapamiento entre la presentación y la destrucción de la vista. No garantiza que un controlador gráfico bloqueado responda.
+
+### Compatibilidad opcional
+
+**Ajustes → Avanzado → Vídeo y fuentes → Compatibilidad con Vanguard** recupera el comportamiento anterior. Viene desactivado. Solo cambia la aplicación. Al desactivarlo, vuelve a abrir el episodio para que se cree con el decodificador elegido. El comparador de motores de esta guía sigue usando deliberadamente el modo de compatibilidad.
+
+Con esa opción habilitada se aplica lo siguiente.
+
 - Solo se consultan los estados de los servicios `vgc` y `vgk`. Si uno está activo, en transición o su estado es desconocido, se mantienen las restricciones de compatibilidad. No se modifica la configuración ni el arranque de los servicios.
 - Cada dos segundos se intenta una consulta en un trabajador separado. Se permite una sola en curso. Transcurrido un segundo sin una lectura válida se aplica la protección. Las comprobaciones de inicio, reanudación y admisión siguen siendo inmediatas. Una respuesta tardía no revierte una decisión más reciente.
 - El carrusel espera 650 ms en Windows antes de precargar la portada siguiente. Agrupa cambios rápidos de selección y evita dos precargas simultáneas. Con la protección activa omite esa precarga y la extracción de nuevos colores de las portadas. Conserva los colores ya calculados o usa la paleta basada en el título. Los resultados obsoletos se descartan.
 - Si el registro local ya está habilitado, las entradas `[WindowsTiming]` en `jiruhub.log` permiten separar la duración de la consulta (`servicePoll`), la ida y vuelta al trabajador (`pollRoundTrip`), el cierre de cada propietario y la espera de destrucciones nativas (`nativeDisposals`). Las cifras están en microsegundos. Una marca `pendingUs` indica que el cierre seguía pendiente a los dos segundos. No se liberan recursos antes de recibir la confirmación. Las entradas nuevas no contienen títulos de medios ni direcciones.
 
 La [copia de media_kit](../third_party/media_kit/ERI_PATCH.md) programa la destrucción de mpv cinco segundos después de liberar el reproductor. Si se sale de inmediato, la métrica `nativeDisposals` puede incluir prácticamente esos cinco segundos. Una espera de esa duración durante la salida es compatible con el diseño actual. No explica por sí sola un bloqueo en plena navegación.
+
+## Prueba de reproducción acelerada con ambos servicios en ejecución
+
+En una copia del paquete de prueba de Windows, compila [playback.dart](../tools/windows_graphics/playback.dart) como entrada de Flutter en release con la misma definición de identidad de YouTube que en [build-windows.ps1](../scripts/build-windows.ps1). Pon un clip H.264 SDR local y silencioso llamado `test.mp4` junto al ejecutable. Usa una fuente 16:9 de 360p o 720p, 24 fps y 24 segundos. Ejecuta únicamente esta copia de diagnóstico, que usa preferencias temporales.
+
+| Argumentos | Comprobación |
+| --- | --- |
+| `off` | Decodificador por hardware, sin filtros. |
+| `balanced --compatibility` | Control con las restricciones anteriores, por CPU. |
+| `balanced --uhd --long` | Anime4K con textura UHD y vuelta al original. |
+| `remaster --hardware --uhd --long --resize --covers` | Filtro neuronal, cambios de tamaño, 30 lecturas de color y salida con una animación activa. |
+
+Guarda `playback.log` después de cada prueba. Además de comprobar la salida del proceso, busca `PASS`. Los puntos de control registran los dos servicios por separado y fallan si no pueden verificar ambos. El muestreo no acredita actividad continua entre lecturas. El indicador de vídeo web señala disponibilidad en el código. Para probar reproducción real en WebView2 utiliza la prueba local `--episode-web-probe` de la compilación habitual.
 
 ## Primera medición de referencia
 

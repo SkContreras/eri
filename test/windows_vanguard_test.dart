@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fake_async/fake_async.dart';
@@ -12,6 +13,72 @@ import 'package:jiruhub/utils/windows_updater.dart';
 import 'package:jiruhub/views/widgets/compatible_video.dart';
 
 void main() {
+  test('normal playback never polls SCM or overrides the decoder', () {
+    fakeAsync((time) {
+      final guard = VanguardGuard(() => fail('unexpected SCM read'));
+      for (final preference in [null, false, 'true', 1]) {
+        guard.configureForPlayback(preference);
+        guard.refresh();
+        time.elapse(const Duration(seconds: 4));
+        expect(guard.monitoring, isFalse);
+        expect(guard.protected, isFalse);
+        for (final mode in EpisodeRenderMode.values) {
+          expect(
+            resolveEpisodeRenderMode(
+              saved: mode.name,
+              requireSoftware: guard.blockNow,
+            ),
+            mode,
+          );
+        }
+      }
+      expect(time.periodicTimerCount, 0);
+      guard.dispose();
+    });
+  });
+
+  test('opting out clears restrictions even with a poll in flight', () {
+    fakeAsync((time) {
+      final pending = Completer<ServiceSample>();
+      final guard = VanguardGuard(
+        () => VanguardState.active,
+        backgroundPoll: () => pending.future,
+      );
+      final changes = <bool>[];
+      guard.addListener(() => changes.add(guard.protected));
+      guard.configureForPlayback(true);
+      expect(guard.blockNow, isTrue);
+      time.elapse(const Duration(seconds: 2));
+      guard.configureForPlayback(false);
+      pending.complete((state: VanguardState.active, elapsedUs: 99));
+      time.elapse(const Duration(seconds: 4));
+      expect(guard.blockNow, isFalse);
+      expect(guard.monitoring, isFalse);
+      expect(changes, [true, false]);
+      expect(time.periodicTimerCount, 0);
+      expect(time.nonPeriodicTimerCount, 0);
+      guard.dispose();
+    });
+  });
+
+  testWidgets('only opt-in can retire an existing player', (tester) async {
+    final guard = VanguardGuard(() => VanguardState.active)
+      ..configureForPlayback(null);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CompatibleVideo(guard: guard, child: const Text('video')),
+      ),
+    );
+    guard.refresh();
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('video'), findsOneWidget);
+    guard.configureForPlayback(true);
+    await tester.pump();
+    expect(find.text('video'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    guard.dispose();
+  });
+
   test('checks immediately, polls once and stops cleanly', () {
     fakeAsync((clock) {
       var state = VanguardState.active;
@@ -127,10 +194,16 @@ void main() {
   });
 
   test(
-    'active Windows service gates the production preview and installer',
+    'only explicit compatibility gates the production preview and installer',
     () async {
-      final guard = VanguardGuard.shared..start();
+      final guard = VanguardGuard.shared..configureForPlayback(null);
       addTearDown(guard.stop);
+      expect(guard.blockNow, isFalse);
+      if (const String.fromEnvironment('SAMEERI_YOUTUBE_APP_ID') ==
+          'com.skcontreras.sameeri') {
+        expect(embeddedYouTubeAvailable, isTrue);
+      }
+      guard.configureForPlayback(true);
       expect(guard.state, VanguardState.active);
       expect(embeddedYouTubeAvailable, isFalse);
       expect(
