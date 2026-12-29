@@ -147,7 +147,17 @@ class ThemesWindowsBrowser implements AnimeThemesBrowser {
           if (!await jar.deleteAllCookies()) throw ThemesFailure.storage;
         }
       } finally {
-        await environment?.dispose();
+        if (environment != null) {
+          try {
+            await environment.dispose();
+          } on MissingPluginException {
+            // flutter_inappwebview_windows 0.6.0 constructs the disposal
+            // channel from its factory ID instead of the new environment ID.
+            await MethodChannel(
+              'com.pichillilorenzo/flutter_webview_environment_${environment.id}',
+            ).invokeMethod<void>('dispose');
+          }
+        }
       }
     }
   }
