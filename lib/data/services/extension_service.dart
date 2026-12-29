@@ -263,7 +263,7 @@ class ExtensionService {
     final urlSource = extension.package.startsWith('urlsource.');
     // AnimeD23 also ships the bounded public HTML adapter. Its parser gets
     // only a page projection, never access to saved pages or user data.
-    if (urlSource || extension.package == 'animed23.com') {
+    if (urlSource || (!isStoreEdition && extension.package == 'animed23.com')) {
       channel('parsePublicPage',(dynamic args) {
         _checkActive();
         return ExtensionPublicPage.parse(this,args[0] as String,args[1] as String,
