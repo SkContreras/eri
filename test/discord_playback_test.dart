@@ -381,19 +381,25 @@ void main() {
       );
       final paused = time(10, playing: false);
       final subscription = room.changes.listen((_) => sender.update(paused));
+      // The fake records the write when setPresence starts. DiscordSender
+      // notifies the UI only after that future has completed.
+      Future<void> confirmed(int count) => settled(() =>
+          rpc.sent.length >= count &&
+          states.where((state) => state.link == DiscordLink.sent).length >= count);
       sender.update(paused);
-      await settled(() => rpc.sent.isNotEmpty);
+      await confirmed(1);
       expect(rpc.sent.last.buttons!.first.label, 'Ver anime');
       expect(hub.sockets, isEmpty);
       room.lobby.select(RoomVisibility.request);
-      await settled(() => rpc.sent.length >= 2);
+      await confirmed(2);
       expect(hub.sockets, hasLength(1));
       expect(rpc.sent.last.buttons!.first.label, 'Solicitar unirse');
       expect(states.last.buttons, ['Solicitar unirse', 'Ver episodio']);
       final old = rpc.sent.last.buttons!.first.url;
       room.lobby.select(RoomVisibility.public);
-      await settled(() => rpc.sent.length >= 3);
+      await confirmed(3);
       expect(rpc.sent.last.buttons!.first.label, 'Unirse a la sala');
+      expect(states.last.buttons, ['Unirse a la sala', 'Ver episodio']);
       expect(rpc.sent.last.buttons!.first.url, isNot(old));
       expect(
         rpc.sent.last.buttons!.first.url,
@@ -401,8 +407,9 @@ void main() {
       );
       room.lobby.select(RoomVisibility.hidden);
       expect(hub.sockets, isEmpty);
-      await settled(() => rpc.sent.length >= 4);
+      await confirmed(4);
       expect(rpc.sent.last.buttons!.first.label, 'Ver anime');
+      expect(states.last.buttons, ['Ver anime', 'Ver episodio']);
       room.lobby.select(RoomVisibility.public);
       await settled(() => hub.sockets.isNotEmpty);
       expect(hub.sockets, hasLength(1));
