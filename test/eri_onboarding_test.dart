@@ -29,13 +29,66 @@ Widget app(Widget child, {double scale = 1, bool es = true}) => MaterialApp(
 );
 
 void main() {
+  if (isStoreEdition && const bool.fromEnvironment('ERI_STAGED_ASSETS')) {
+    for (final es in [true, false]) {
+      testWidgets('offline Store tutorial leads to the catalog (es=$es)', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(920, 640));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        String? target;
+        await tester.pumpWidget(
+          app(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  target = await showDialog<String>(
+                    context: context,
+                    builder: (_) => EriGuide(
+                      es: es,
+                      desktop: true,
+                      initial: GuideTopic.repository,
+                    ),
+                  );
+                },
+                child: const Text('Tutorial'),
+              ),
+            ),
+            es: es,
+          ),
+        );
+        await tester.tap(find.text('Tutorial'));
+        await tester.pumpAndSettle();
+        expect(find.byType(Image), findsWidgets);
+        final button = find.text(es ? 'Ver catálogo' : 'Browse catalog');
+        await tester.scrollUntilVisible(
+          button,
+          180,
+          scrollable: find
+              .descendant(
+                of: find.byKey(const ValueKey(GuideTopic.repository)),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(target, 'store-catalog');
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
   test('contextual help distinguishes settings from playback and account', () {
     final entries = guideEntries(es: true, desktop: true);
     GuideTopic? topic(String path) =>
         guideTopicForPage(Uri.parse(path), entries);
     expect(topic('/settings'), GuideTopic.preferences);
     expect(topic('/settings?section=account'), GuideTopic.account);
-    expect(topic('/extension'), GuideTopic.source);
+    expect(
+      topic('/extension'),
+      isStoreEdition ? GuideTopic.repository : GuideTopic.source,
+    );
     expect(topic('/search?q=eri'), GuideTopic.discover);
     expect(topic('/'), isNull);
   });
@@ -97,6 +150,7 @@ void main() {
               expect([
                 ...destinations,
                 'source',
+                if (store && desktop) 'store-catalog',
                 if (desktop) 'room',
               ], contains(Uri.parse(e.path).path));
               expect(e.steps.length, greaterThanOrEqualTo(2));
@@ -141,7 +195,11 @@ void main() {
       await tester.ensureVisible(find.text('Música'));
       await tester.tap(find.text('Música'));
       expect(starts, 2);
-      expect(help, [GuideTopic.source, GuideTopic.discover, GuideTopic.music]);
+      expect(help, [
+        isStoreEdition ? GuideTopic.repository : GuideTopic.source,
+        GuideTopic.discover,
+        GuideTopic.music,
+      ]);
       expect(tester.takeException(), isNull);
     },
   );

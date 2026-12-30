@@ -2,7 +2,23 @@
 
 Una **fuente** conecta Eri con un catálogo o un vídeo. Una **extensión** es el archivo JavaScript que le enseña a Eri cómo leer esa fuente. Puedes añadir una web sin programar, instalar un archivo que recibiste o preparar tu propio lector.
 
-Las opciones de repositorios para Microsoft Store requieren una versión de Eri posterior a 0.1.20 que incluya **Repositorios**. Para probarla sin tener una web, salta al [ejemplo con dos temporadas](#probar-el-ejemplo).
+## Instalar desde el catálogo de Sameeri en Windows
+
+En la edición de Microsoft Store, también puedes abrir esta guía en **Extensiones → Tutorial**. Las capturas se guardan en la aplicación y puedes consultarlas sin conexión.
+
+1. En **Extensiones**, pulsa **Ver catálogo**. La aplicación consulta el [repositorio de Sameeri](https://github.com/SkContreras/eri) en GitHub. No tienes que copiar su dirección.
+
+   ![Acceso a Ver catálogo y Tutorial](../assets/store_guide/es-1.png)
+
+2. Busca por nombre, autor o tipo. **Revisar → Ver código** permite inspeccionar el archivo antes de instalarlo. Pulsa **Instalar** solo si confías en el origen. El código JavaScript puede enviar datos por Internet.
+
+   ![Búsqueda de manga y botones Revisar e Instalar](../assets/store_guide/es-2.png)
+
+3. Al ver **Instalada**, cierra el catálogo. En **Extensiones** puedes activar o desactivar la fuente y en **Descubrir** puedes buscar un título.
+
+   ![Extensión instalada con la marca de confirmación](../assets/store_guide/es-3.png)
+
+Para reemplazar una versión instalada, pulsa **Revisar actualización** y confirma el cambio. Si falla la comprobación, actualiza el catálogo y vuelve a intentarlo. En versiones sin **Ver catálogo**, usa **Extensiones → Repositorios** con el mismo enlace.
 
 ## Elige cómo empezar
 

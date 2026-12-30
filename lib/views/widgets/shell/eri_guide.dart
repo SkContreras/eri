@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' show Get, Inst;
 import 'package:jiruhub/controllers/main_controller.dart';
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/views/dialogs/extension_repositories.dart';
 import 'package:jiruhub/views/widgets/home/first_source.dart';
 import 'package:jiruhub/views/widgets/shell/retained_tabs.dart';
 import 'guide_topics.dart';
@@ -29,6 +31,10 @@ const mobileDestinations = [
 ];
 
 void openEriPage(BuildContext context, String path) {
+  if (isStoreEdition && path == 'store-catalog') {
+    showExtensionRepositories(context, suggested: true);
+    return;
+  }
   if (path == 'source') {
     chooseFirstSource(context);
     return;
@@ -47,7 +53,9 @@ void openEriPage(BuildContext context, String path) {
 }
 
 GuideTopic? guideTopicForPage(Uri page, List<GuideEntry> topics) {
-  if (page.path == '/extension') return GuideTopic.source;
+  if (page.path == '/extension') {
+    return isStoreEdition ? GuideTopic.repository : GuideTopic.source;
+  }
   if (page.path == '/settings') {
     if (page.queryParameters['section'] == 'account' &&
         topics.any((e) => e.topic == GuideTopic.account)) {
@@ -322,7 +330,7 @@ class _EriGuideState extends State<EriGuide> {
           ),
         ),
       ),
-      for (final (index, step) in entry.steps.indexed)
+      for (final (index, step) in entry.steps.indexed) ...[
         Padding(
           padding: const EdgeInsets.only(top: 20),
           child: Row(
@@ -355,6 +363,24 @@ class _EriGuideState extends State<EriGuide> {
             ],
           ),
         ),
+        if (isStoreEdition && entry.topic == GuideTopic.repository)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              // Reserve the screenshot's space before decoding so the
+              // catalog button doesn't move while the user scrolls.
+              child: AspectRatio(
+                aspectRatio: index == 0 ? 606 / 72 : 606 / 212,
+                child: Image.asset(
+                  'assets/store_guide/${widget.es ? 'es' : 'en'}-${index + 1}.png',
+                  excludeFromSemantics: true,
+                  fit: BoxFit.contain,
+                ),
+              ),
+            ),
+          ),
+      ],
       const SizedBox(height: 26),
       Align(
         alignment: Alignment.centerLeft,

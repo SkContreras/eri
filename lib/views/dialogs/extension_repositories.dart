@@ -10,10 +10,12 @@ import 'package:jiruhub/services/user_repository.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/dialogs/review_extension_import.dart';
+import 'package:jiruhub/views/widgets/extension/store_catalog.dart';
 
 Future<void> showExtensionRepositories(
   BuildContext context, {
   RepositoryLink? link,
+  bool suggested = false,
 }) async {
   if (!isStoreEdition) {
     final es = JiruHubStorage.getSetting(SettingKey.language) == 'es';
@@ -39,7 +41,7 @@ Future<void> showExtensionRepositories(
   await showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => ExtensionRepositories(link: link),
+    builder: (_) => ExtensionRepositories(link: link, suggested: suggested),
   );
 }
 
@@ -47,9 +49,11 @@ class ExtensionRepositories extends StatefulWidget {
   const ExtensionRepositories({
     super.key,
     this.link,
+    this.suggested = false,
     this.readIndex = PublicSourcePage.readIndex,
     this.readScript = PublicSourcePage.readScript,
-  });
+  }) : assert(!suggested || link == null);
+  final bool suggested;
   final RepositoryLink? link;
   final RepositoryReader readIndex, readScript;
 
@@ -74,8 +78,8 @@ class _ExtensionRepositoriesState extends State<ExtensionRepositories> {
   void initState() {
     super.initState();
     final link = widget.link;
-    if (link != null) {
-      _url.text = link.index.toString();
+    if (link != null || widget.suggested) {
+      _url.text = link?.index.toString() ?? UserRepository.suggested;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _load();
       });
@@ -145,6 +149,30 @@ class _ExtensionRepositoriesState extends State<ExtensionRepositories> {
     }
   }
 
+  Future<void> _choose(RepositoryEntry row, {required bool install}) async {
+    if (_busy != null ||
+        !row.selectable ||
+        _repo?.index != UserRepository.address(UserRepository.suggested)) {
+      return;
+    }
+    _selected
+      ..clear()
+      ..add(row);
+    await _prepare();
+    if (!mounted || !install || ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    final item = _review?.singleOrNull;
+    // A new local copy may have appeared while downloading. Never replace
+    // one without the normal review and explicit update confirmation.
+    if (item != null &&
+        item.entry == row &&
+        item.previous == null &&
+        row.status == RepositoryStatus.available) {
+      await _install();
+    }
+  }
+
   Future<void> _prepare() async {
     final ready = <RepositoryReview>[];
     _error = _notice = null;
@@ -209,11 +237,24 @@ class _ExtensionRepositoriesState extends State<ExtensionRepositories> {
     }
     if (!mounted) return;
     setState(() {
-      _reset();
+      if (widget.suggested) {
+        _review = null;
+        _selected.clear();
+        _confirmed = false;
+      } else {
+        _reset();
+      }
       _busy = null;
       _writing = false;
       final n = items.length - failed.length;
-      if (n > 0) _notice = t('Instaladas · $n', 'Installed · $n');
+      if (n > 0) {
+        _notice = widget.suggested
+            ? t(
+                'Se instaló ${items.single.entry.name}.',
+                '${items.single.entry.name} installed.',
+              )
+            : t('Instaladas · $n', 'Installed · $n');
+      }
       if (failed.isNotEmpty) {
         _error =
             t('No se instalaron · ', 'Could not install · ') +
@@ -500,7 +541,10 @@ class _ExtensionRepositoriesState extends State<ExtensionRepositories> {
               children: [
                 Row(
                   children: [
-                    if (!_direct && repo != null && _busy == null)
+                    if (!_direct &&
+                        repo != null &&
+                        _busy == null &&
+                        (!widget.suggested || review != null))
                       BackButton(
                         onPressed: () => setState(() {
                           if (review == null) {
@@ -515,6 +559,8 @@ class _ExtensionRepositoriesState extends State<ExtensionRepositories> {
                       child: Text(
                         review != null
                             ? t('Revisar instalación', 'Review installation')
+                            : widget.suggested
+                            ? t('Catálogo de Sameeri', 'Sameeri catalog')
                             : _direct
                             ? t('Añadir a Eri', 'Add to Eri')
                             : t('Repositorios', 'Repositories'),
@@ -528,7 +574,13 @@ class _ExtensionRepositoriesState extends State<ExtensionRepositories> {
                     ),
                   ],
                 ),
-                if (repo != null || widget.link != null)
+                if (widget.suggested)
+                  SelectableText(
+                    UserRepository.suggested,
+                    textDirection: TextDirection.ltr,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  )
+                else if (repo != null || widget.link != null)
                   SelectableText(
                     (repo?.index ?? widget.link!.index).toString(),
                     maxLines: 3,
@@ -564,7 +616,7 @@ class _ExtensionRepositoriesState extends State<ExtensionRepositories> {
                         )
                       : review != null
                       ? _preview(review)
-                      : _direct
+                      : _direct || widget.suggested && repo == null
                       ? Center(
                           child: Icon(
                             _error != null
@@ -575,6 +627,14 @@ class _ExtensionRepositoriesState extends State<ExtensionRepositories> {
                         )
                       : repo == null
                       ? _start()
+                      : widget.suggested
+                      ? StoreCatalogList(
+                          es: _es,
+                          repo: repo,
+                          search: _query,
+                          refresh: _load,
+                          choose: _choose,
+                        )
                       : _catalog(repo),
                 ),
                 if (_busy == null)
@@ -586,14 +646,15 @@ class _ExtensionRepositoriesState extends State<ExtensionRepositories> {
                         onPressed: () => Navigator.pop(context),
                         child: Text(t('Cerrar', 'Close')),
                       ),
-                      if (catalog)
+                      if (catalog && !widget.suggested)
                         FilledButton(
                           onPressed: _selected.isEmpty ? null : _prepare,
                           child: Text(
                             '${t("Revisar", "Review")} (${_selected.length})',
                           ),
                         ),
-                      if (_direct && _error != null)
+                      if ((_direct || widget.suggested && repo == null) &&
+                          _error != null)
                         FilledButton(
                           onPressed: _load,
                           child: Text(t('Reintentar', 'Retry')),

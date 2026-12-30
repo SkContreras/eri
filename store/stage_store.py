@@ -19,6 +19,7 @@ def stage(destination: Path):
         'desktop/video_output_status.cc', 'desktop/video_output_status.h',
         'scripts/build-windows.ps1', 'test/store_sources_test.dart',
         'test/user_repository_test.dart',
+        'test/eri_onboarding_test.dart',
         'test/public_video_resolver_test.dart', 'test/extension_attachment_test.dart',
         'test/chat_web_link_test.dart', 'test/guarded_mp4_session_test.dart',
         'test/discover_source_section_test.dart', 'test/discover_catalog_test.dart',
@@ -47,6 +48,7 @@ def stage(destination: Path):
     for entry in ('assets/desktop/site_rules.js', 'extensions/', 'index.json'):
         manifest.remove('    - ' + entry)
     manifest.insert(manifest.index('    - assets/js/'), '    - assets/news.json')
+    manifest.insert(manifest.index('    - assets/js/'), '    - assets/store_guide/')
     (destination / 'pubspec.yaml').write_text('\n'.join(manifest) + '\n', encoding='utf8')
 
 

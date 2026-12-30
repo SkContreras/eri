@@ -13,6 +13,10 @@ typedef RepositoryReader = Future<String> Function(String url);
 
 /// User-supplied repositories do not confer trust, even on a matching hash.
 class UserRepository {
+  // Only fetched when the user opens the catalog. This is not a saved
+  // repository and grants no script the privileges of a bundled reader.
+  static const suggested = 'https://github.com/SkContreras/eri';
+
   const UserRepository._(this.index, this.entries);
   final Uri index;
   final List<RepositoryEntry> entries;
