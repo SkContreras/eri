@@ -222,6 +222,73 @@ test('AnimeAV1 rejects missing wire data and preserves network errors', async ()
   await assert.rejects(source.detail('https://animeav1.com/media/naruto'), /HTTP 503/);
 });
 
+test('AnimeAV1 skips an unsupported MP4 without losing server choices or changing audio', async () => {
+  const source = extension('animeav1.com');
+  const episode = 'https://animeav1.com/media/sample/1';
+  const sub = 'https://player.example/sub', dub = 'https://player.example/dub';
+  source.data = async () => ({embeds: {
+    SUB: [
+      {server: 'HLS', url: 'https://player.example/page'},
+      {server: 'YourUpload', url: 'https://player.example/redirect'},
+      {server: 'MP4Upload', url: sub},
+    ],
+    DUB: [{server: 'MP4Upload', url: dub}],
+  }});
+  const calls = [];
+  source.get = async url => {
+    calls.push(url);
+    if (url.endsWith('/page')) return '<video></video>';
+    if (url.endsWith('/redirect')) return "file: 'https://media.example:8161/bad.mp4'";
+    return '<video src="https://media.example:183/' + (url === dub ? 'dub' : 'sub') + '.mp4"></video>';
+  };
+  const result = await source.watch(episode);
+  assert.equal(result.type, 'mp4');
+  assert.equal(result.url, 'https://media.example:183/sub.mp4');
+  assert.equal(result.downloadAllowed, false);
+  assert.equal(result.headers.Referer, sub);
+  assert.equal(result.headers['X-Primary-Server'], 'SUB · MP4Upload');
+  assert.deepEqual(Object.keys(JSON.parse(result.headers['X-Servers'])),
+    ['SUB · HLS', 'SUB · YourUpload', 'SUB · MP4Upload']);
+  assert.equal(Object.keys(result.serverChoices).length, 4);
+  assert.ok(!calls.includes(dub));
+  assert.equal((await source.watch(result.serverChoices['DUB · MP4Upload'])).url,
+    'https://media.example:183/dub.mp4');
+  assert.equal((await source.watch(result.serverChoices['SUB · YourUpload'])).type, 'browser');
+});
+
+test('AnimeAV1 tries later sources on the same page and keeps ordinary HLS playable', async () => {
+  const source = extension('animeav1.com');
+  source.get = async () => [
+    '<source src="https://media.example:183/blocked.m3u8">',
+    '<source src="https://media.example:183/blocked.mp4#frag">',
+    '<source src="https://media.example:8161/unusable.mp4">',
+    '<source src="https://media.example:443/master.m3u8?a=1&amp;b=2">',
+  ].join('');
+  const result = await source.watch('https://player.example/embed');
+  assert.equal(result.type, 'hls');
+  assert.equal(result.url, 'https://media.example:443/master.m3u8?a=1&b=2');
+  assert.equal(result.headers.Referer, 'https://player.example/embed');
+});
+
+test('AnimeAV1 keeps restricted ports out of web requests and server headers', async () => {
+  const source = extension('animeav1.com');
+  const blocked = ['https://cdn.example:8161/a.mp4', 'https://cdn.example:183/embed',
+    'https://cdn.example:183/a.m3u8', 'https://127.0.0.1:183/a.mp4',
+    'https://user@cdn.example:183/a.mp4', 'https://host.local:183/a.mp4'];
+  let requests = 0;
+  source.get = async () => { requests++; return ''; };
+  for (const url of blocked) await assert.rejects(source.watch(url), /Servidor no válido/);
+  source.data = async () => ({embeds: {SUB: [
+    ...blocked.map(url => ({server: 'Unavailable', url})),
+    {server: 'MP4', url: 'https://video.example:183/a.mp4'},
+    {server: 'Backup', url: 'https://player.example/backup'},
+  ]}});
+  const result = await source.watch('https://animeav1.com/media/sample/1');
+  assert.equal(result.url, 'https://video.example:183/a.mp4');
+  assert.deepEqual(Object.keys(JSON.parse(result.headers['X-Servers'])), ['SUB · Backup']);
+  assert.equal(requests, 0);
+});
+
 // JKAnime's public Naruto page advertises 220 completed episodes. Direct
 // catalogue fetching was HTTP 403 during the audit; these tests exercise the
 // existing markup/AJAX contract without bypassing that restriction.

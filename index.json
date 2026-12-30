@@ -2,7 +2,7 @@
   {
     "name": "AnimeAV1",
     "package": "animeav1.com",
-    "version": "v0.1.4",
+    "version": "v0.1.5",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -10,7 +10,7 @@
     "webSite": "https://animeav1.com",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animeav1.com.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animeav1.com.js",
-    "sha256": "962b9a51172a1465a7ea712219d235102774a1d7e8998d20b2f02faed62e4c8a"
+    "sha256": "426c2e21922339eaea84d9d3b76630352c530477cd9cda7e786282275446427a"
   },
   {
     "name": "AnimeD23",
