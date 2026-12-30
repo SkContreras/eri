@@ -51,6 +51,7 @@ python3 -B store/local_msix.py --run ID
 - Para utilizar el ZIP ya descargado, sustituye `--run ID` por `--archive RUTA/sameeri-store-windows-x86_64.zip` y conserva la suma `.sha256` junto al ZIP. El empaquetador verifica la revisión, la rama, la arquitectura, la versión y los archivos requeridos. Rechaza las compilaciones normales de escritorio y las de la biblioteca antigua.
 - El resultado, la suma SHA-256 y `audit.json` quedan en `~/Descargas/Eri-Partner-Center/1.1.20.0/`. Repetir el comando comprueba el contenido de un MSIX existente. Elige `--output` con otra carpeta para conservar dos candidatas de la misma versión.
 - La aplicación informa `0.1.20+20`. Para el contenedor, la versión mayor se incrementa en uno y el cuarto campo se reserva a Microsoft. Así, `0.1.20` corresponde a `1.1.20.0` según los [requisitos de numeración](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/app-package-requirements).
+- Para actualizar solo el paquete de la Store, añade `--store-build 30` al comando de empaquetado. Con Sameeri `0.1.29+29` se genera el MSIX `1.1.30.0`. El ZIP conserva la versión de la aplicación y se comprueban su versión y su commit. En cada envío usa un número superior al último de Partner Center. Si ya enviaste `1.1.30.0`, usa al menos `--store-build 31` para la siguiente actualización de la serie `1.1`.
 
 ## Antes de un eventual envío
 
