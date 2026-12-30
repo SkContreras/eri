@@ -8,7 +8,8 @@ La [guía de extensiones](extensiones.md) incluye un ejemplo para probar la bús
 
 - En la tienda web, **Añadir a Eri** abre la revisión de un archivo. **Añadir repositorio** abre la lista sin instalar nada. La aplicación comprueba que el paquete y la huella SHA-256 coincidan con el índice antes de pedir confirmación.
 - **Extensiones → Repositorios** admite un enlace público de GitHub o un índice HTTPS compatible. **Guardar** conserva el enlace. Para aplicar cambios, selecciona extensiones, pulsa **Revisar** y después **Instalar**. Las actualizaciones requieren una confirmación adicional.
-- **Agregar fuente** usa el lector local. La edición Store ya no consulta un catálogo fijo de GitHub para instalar extensiones.
+- **Ver catálogo** consulta el [repositorio sugerido de Sameeri](https://github.com/SkContreras/eri) solo cuando lo solicitas. **Instalar** comprueba el archivo seleccionado y autoriza esa versión. **Revisar** permite leer el código antes de decidir. Las actualizaciones requieren confirmación. **Agregar fuente** sigue usando el lector local.
+- **Extensiones → Tutorial** y **Cómo empezar** en el inicio sin fuentes muestran tres capturas locales. Para regenerarlas en Windows desde el proyecto original, ejecuta `flutter test --dart-define=ERI_MICROSOFT_STORE=true tools/extensions/store_guide_test.dart`. El generador usa un perfil temporal y los archivos del repositorio.
 - **Importar archivo JavaScript** permite elegir un archivo local o pegar la URL HTTPS directa del script. Revisa el código y el dominio antes de pulsar **Instalar**.
 - **Instalar** autoriza la instalación de un adjunto de una amistad aceptada. Eri comprueba los metadatos y la huella antes de guardarlo. **Revisar código** permite inspeccionarlo previamente. Consulta [cómo compartir extensiones](extension-engine.md#compartir-extensiones).
 - Antes de enviar una candidata a Microsoft, declara la descarga y ejecución de JavaScript y revisa la política 10.2.2. La comprobación de integridad y la aprobación del usuario no garantizan la certificación.
@@ -50,6 +51,7 @@ python3 -B store/local_msix.py --run ID
 - Para utilizar el ZIP ya descargado, sustituye `--run ID` por `--archive RUTA/sameeri-store-windows-x86_64.zip` y conserva la suma `.sha256` junto al ZIP. El empaquetador verifica la revisión, la rama, la arquitectura, la versión y los archivos requeridos. Rechaza las compilaciones normales de escritorio y las de la biblioteca antigua.
 - El resultado, la suma SHA-256 y `audit.json` quedan en `~/Descargas/Eri-Partner-Center/1.1.20.0/`. Repetir el comando comprueba el contenido de un MSIX existente. Elige `--output` con otra carpeta para conservar dos candidatas de la misma versión.
 - La aplicación informa `0.1.20+20`. Para el contenedor, la versión mayor se incrementa en uno y el cuarto campo se reserva a Microsoft. Así, `0.1.20` corresponde a `1.1.20.0` según los [requisitos de numeración](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/app-package-requirements).
+- Para actualizar solo el paquete de la Store, añade `--store-build 30` al comando de empaquetado. Con Sameeri `0.1.29+29` se genera el MSIX `1.1.30.0`. El ZIP conserva la versión de la aplicación y se comprueban su versión y su commit. En cada envío usa un número superior al último de Partner Center. Si ya enviaste `1.1.30.0`, usa al menos `--store-build 31` para la siguiente actualización de la serie `1.1`.
 
 ## Antes de un eventual envío
 

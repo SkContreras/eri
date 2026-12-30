@@ -285,6 +285,8 @@ class EriStart extends StatelessWidget {
                                   onPressed: () => onHelp(
                                     hasSources
                                         ? GuideTopic.discover
+                                        : isStoreEdition && desktop
+                                        ? GuideTopic.repository
                                         : GuideTopic.source,
                                   ),
                                   icon: const Icon(

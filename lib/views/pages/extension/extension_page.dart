@@ -14,6 +14,7 @@ import 'package:jiruhub/views/widgets/home/first_source.dart';
 import 'package:jiruhub/views/dialogs/create_source_dialog.dart';
 import 'package:jiruhub/views/dialogs/extension_repositories.dart';
 import 'package:jiruhub/views/widgets/extension/extension_tile.dart';
+import 'package:jiruhub/views/widgets/extension/store_catalog.dart';
 import 'package:jiruhub/views/pages/extension/extension_repo_page.dart';
 import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -362,14 +363,22 @@ class _ExtensionPageState extends State<ExtensionPage> {
               ],
             ),
             const SizedBox(height: 16),
+            if (isStoreEdition) ...[
+              StoreCatalogBanner(
+                es: eriSpanish(context),
+                open: () => showExtensionRepositories(context, suggested: true),
+                tutorial: () => showEriGuide(context, topic: GuideTopic.repository),
+              ),
+              const SizedBox(height: 12),
+            ],
             Expanded(
               child: c.extensions.isEmpty
                   ? EmptySection(
                       icon: Icons.extension_outlined,
                       title: 'common.no-extension'.i18n,
                       description: isStoreEdition
-                          ? (eriSpanish(context) ? 'Usa «Agregar fuente» para conectar tu catálogo mediante un enlace.'
-                              : 'Choose “Add source” to connect your catalog using a link.')
+                          ? (eriSpanish(context) ? 'Pulsa «Ver catálogo» para instalar una extensión o «Agregar fuente» para usar tu propio enlace.'
+                              : 'Select “Browse catalog” to install an extension or “Add source” to use your own link.')
                           : (eriSpanish(context) ? 'Elige un catálogo incluido en Eri o usa tu propio enlace.'
                               : 'Choose a catalog bundled with Eri or use your own link.'),
                       action: isStoreEdition

@@ -44,6 +44,24 @@ void main() {
     },
   );
 
+  testWidgets('an API failure does not suggest repairing WebView2', (
+    tester,
+  ) async {
+    final sync = _Sync();
+    await tester.pumpWidget(
+      MaterialApp(home: AnimeThemesLoginDialog(sync: sync, browser: true)),
+    );
+    await tester.tap(find.text('music.browser-open'));
+    sync.pending.completeError(ThemesFailure.service);
+    await tester.pumpAndSettle();
+    expect(find.text('music.service-unavailable'), findsOneWidget);
+    expect(find.text('music.browser-failed'), findsNothing);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).enabled,
+      isTrue,
+    );
+  });
+
   testWidgets(
     'AnimeThemes uses the track palette and clears the password on submit',
     (tester) async {

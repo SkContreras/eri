@@ -10,6 +10,8 @@ import 'package:hive/hive.dart';
 import 'package:jiruhub/controllers/main_controller.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/data/providers/anime_themes_account.dart';
+import 'package:jiruhub/data/providers/anime_themes_browser.dart'
+    show ThemesBrowserRateLimit;
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
 import 'package:jiruhub/data/services/music_library.dart';
 import 'package:jiruhub/models/anime_theme.dart';
@@ -70,6 +72,8 @@ class _Server extends AnimeThemesAccountClient {
 class _WebAccount implements AnimeThemesBrowser {
   final openings = <bool>[];
   final closings = <bool>[];
+  final limits = <String?>[];
+  int calls = 0;
   final remote = <int>{2};
   int? accountId = 40;
   int changes = 0;
@@ -93,9 +97,11 @@ class _WebAccount implements AnimeThemesBrowser {
     String query,
     Map<String, Object?> variables,
   ) async {
-    expect(query, isNot(contains('password')));
-    expect(query, isNot(contains('login(')));
-    expect(variables.keys.every((key) => key == 'id'), isTrue);
+    expectSync(query, isNot(contains('password')));
+    expectSync(query, isNot(contains('login(')));
+    expectSync(variables.keys.every((key) => key == 'id'), isTrue);
+    calls++;
+    if (limits.isNotEmpty) throw ThemesBrowserRateLimit(limits.removeAt(0));
     if (fail) {
       return {
         'errors': [
@@ -205,6 +211,80 @@ void main() {
     }
   });
 
+  testWidgets('short HTTP limits keep the same login window open', (
+    tester,
+  ) async {
+    final browser = _WebAccount()..limits.addAll(['1', null]);
+    final client = AnimeThemesAccountClient(browser: browser);
+    final request = CancelToken();
+    final result = client.inBrowser(
+      request,
+      () => client.favorites(AnimeThemesBrowser.marker, request),
+      interactive: true,
+    );
+    await tester.pump();
+    expect(browser.calls, 1);
+    await tester.pump(const Duration(seconds: 4));
+    expect(browser.calls, 2);
+    expect(browser.closings, isEmpty);
+    await tester.pump(const Duration(seconds: 8));
+    expect((await result).account.id, 40);
+    expect(browser.calls, 4);
+    expect(browser.openings, [true]);
+    expect(browser.closings, [false]);
+  });
+
+  testWidgets('favorites stop after two retries or cancellation', (
+    tester,
+  ) async {
+    final browser = _WebAccount()..limits.addAll([null, null, null, null]);
+    final client = AnimeThemesAccountClient(browser: browser);
+    final request = CancelToken();
+    final limited = expectLater(
+      client.favorites(AnimeThemesBrowser.marker, request),
+      throwsA(ThemesFailure.rateLimit),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 8));
+    await limited;
+    expect(browser.calls, 3);
+    final cancelled = expectLater(
+      client.favorites(AnimeThemesBrowser.marker, request),
+      throwsA(ThemesFailure.cancelled),
+    );
+    await tester.pump();
+    request.cancel();
+    await tester.pump();
+    await cancelled;
+    await tester.pump(const Duration(seconds: 4));
+    expect(browser.calls, 4);
+  });
+
+  test(
+    'a long Retry-After or a mutation never triggers an automatic retry',
+    () async {
+      final browser = _WebAccount()..limits.addAll(['90', '1', null]);
+      final client = AnimeThemesAccountClient(browser: browser);
+      final request = CancelToken();
+      const marker = AnimeThemesBrowser.marker;
+      await expectLater(
+        client.favorites(marker, request),
+        throwsA(ThemesFailure.rateLimit),
+      );
+      await expectLater(
+        client.toggle(marker, 2, request),
+        throwsA(ThemesFailure.rateLimit),
+      );
+      await expectLater(
+        client.signOut(marker, request),
+        throwsA(ThemesFailure.rateLimit),
+      );
+      expect(browser.calls, 3);
+      expect(browser.changes, 0);
+    },
+  );
+
   test(
     'isolated web login, bidirectional changes, resume and disconnect',
     () async {
@@ -262,6 +342,36 @@ void main() {
   );
 
   test(
+    'direct sign-in distinguishes HTTP limits and service failures',
+    () async {
+      final dio = Dio();
+      final client = AnimeThemesAccountClient(dio: dio);
+      addTearDown(dio.close);
+      final statuses = [429, 503];
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                statusCode: statuses.removeAt(0),
+                data: 'temporarily unavailable',
+              ),
+            );
+          },
+        ),
+      );
+      for (final failure in [ThemesFailure.rateLimit, ThemesFailure.service]) {
+        await expectLater(
+          client.signIn('test@example.invalid', 'test', CancelToken()),
+          throwsA(failure),
+        );
+      }
+      expect(statuses, isEmpty);
+    },
+  );
+
+  test(
     'account requests use the official endpoint and its session cookie',
     () async {
       final dio = Dio();
@@ -270,8 +380,10 @@ void main() {
       dio.interceptors.add(
         InterceptorsWrapper(
           onRequest: (request, handler) {
-            expect(request.uri.toString(), AnimeThemesAccountClient.endpoint);
+            expect(request.uri.toString(), 'https://graphql.animethemes.moe/');
             expect(request.followRedirects, isFalse);
+            expect(request.maxRedirects, 0);
+            expect(request.validateStatus(308), isFalse);
             final body = request.data as Map<Object?, Object?>;
             final query = body['query'] as String;
             final data = <String, Object?>{};

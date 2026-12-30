@@ -14,6 +14,7 @@ import 'package:jiruhub/utils/extension.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:jiruhub/views/dialogs/extension_repositories.dart';
+import 'package:jiruhub/views/widgets/extension/store_catalog.dart';
 
 const base = 'sameeri://extensiones/team/collection';
 const index =
@@ -213,6 +214,137 @@ void main() {
       throwsFormatException,
     );
   });
+
+  testWidgets(
+    'the Store shortcut fetches only on demand and installs one verified file',
+    (tester) async {
+      final reads = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => StoreCatalogBanner(
+                es: false,
+                tutorial: () {},
+                open: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => ExtensionRepositories(
+                    suggested: true,
+                    readIndex: (url) async {
+                      reads.add(url);
+                      return jsonEncode([
+                        row('fresh'),
+                        row('hidden')..['nsfw'] = true,
+                      ]);
+                    },
+                    readScript: (url) async {
+                      reads.add(url);
+                      return script('fresh', 'v1.0.0');
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(reads, isEmpty);
+      expect(find.text(UserRepository.suggested), findsOneWidget);
+      await tester.tap(find.text('Browse catalog'));
+      await tester.pumpAndSettle();
+      const root = 'https://raw.githubusercontent.com/SkContreras/eri/main';
+      expect(reads, ['$root/index.json']);
+      expect(find.text('Test hidden'), findsNothing);
+      expect(ExtensionUtils.alreadyInstalled('fresh'), isFalse);
+      await tester.enterText(find.byType(TextField), 'fresh');
+      await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => tester.tap(find.byKey(const ValueKey('install-fresh'))),
+      );
+      for (
+        var i = 0;
+        i < 100 && find.text('Installed').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(reads, ['$root/index.json', '$root/extensions/fresh.js']);
+      expect(find.text('Installed'), findsOneWidget);
+      expect(find.text('Install'), findsNothing);
+      expect(ExtensionUtils.alreadyInstalled('fresh'), isTrue);
+      expect(ExtensionApproval.publicOnly('fresh'), isTrue);
+      expect(UserRepository.saved, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'an installed version always requires review before replacement',
+    (tester) async {
+      await tester.runAsync(() async {
+        final existing = (await load([row('upgrade')])).entries.single;
+        final prepared = await existing.prepare(
+          read: (_) async => script('upgrade', 'v1.0.0'),
+        );
+        await prepared.install();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ExtensionRepositories(
+              suggested: true,
+              readIndex: (_) async => jsonEncode([row('upgrade', 'v2.0.0')]),
+              readScript: (_) async => script('upgrade', 'v2.0.0'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Install'), findsNothing);
+      await tester.runAsync(() => tester.tap(find.text('Review update')));
+      const button = Key('install-repository-selection');
+      for (var i = 0; i < 100 && find.byKey(button).evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(tester.widget<FilledButton>(find.byKey(button)).enabled, isFalse);
+      expect(ExtensionUtils.installedExtensions['upgrade']?.version, 'v1.0.0');
+    },
+  );
+
+  testWidgets(
+    'suggested catalog refuses altered bytes and lets the user retry',
+    (tester) async {
+      var attempts = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ExtensionRepositories(
+              suggested: true,
+              readIndex: (_) async {
+                if (++attempts == 1) throw const SocketException('offline');
+                return jsonEncode([row('altered')]);
+              },
+              readScript: (_) async => 'tampered',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('install-altered')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Could not verify'), findsOneWidget);
+      expect(ExtensionUtils.alreadyInstalled('altered'), isFalse);
+      expect(ExtensionApproval.publicOnly('altered'), isFalse);
+    },
+  );
 
   testWidgets(
     'single web request shows the exact script and waits for consent',

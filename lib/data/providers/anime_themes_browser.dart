@@ -4,16 +4,24 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:jiruhub/data/providers/anime_themes_provider.dart';
 import 'package:jiruhub/utils/jiruhub_directory.dart';
 import 'package:path/path.dart' as p;
 
 enum ThemesFailure implements Exception {
   unavailable,
+  service,
   cancelled,
   timeout,
   rateLimit,
   session,
   storage,
+}
+
+/// The browser may hide Retry-After on cross-origin responses.
+class ThemesBrowserRateLimit implements Exception {
+  const ThemesBrowserRateLimit(this.retryAfter);
+  final String? retryAfter;
 }
 
 /// All operations in one sync use the same first-party browsing context.
@@ -92,14 +100,15 @@ class ThemesWindowsBrowser implements AnimeThemesBrowser {
 
   // No script reads forms, page storage or cookies. Only the official page
   // can send these predefined account operations, with its own browser origin.
-  static const _request = r'''
-    if (window !== window.top || location.origin !== 'https://animethemes.moe') return null;
-    const response = await fetch('https://rs.animethemes.moe/graphql', {
+  static const _request =
+      '''
+    if (window !== window.top || location.origin !== '${AnimeThemesBrowser.site}') return null;
+    const response = await fetch('${AnimeThemesProvider.graphqlEndpoint}', {
       method: 'POST', credentials: 'include', redirect: 'error',
       headers: {'Content-Type':'application/json', 'Accept':'application/json'},
       body: JSON.stringify({query, variables})
     });
-    if (!response.ok) return {status:response.status};
+    if (!response.ok) return {status:response.status, retryAfter:response.headers.get('Retry-After')};
     return {status:response.status, body:await response.json()};
   ''';
 
@@ -122,11 +131,13 @@ class ThemesWindowsBrowser implements AnimeThemesBrowser {
     if (window.closed) throw ThemesFailure.cancelled;
     final value = result?.value;
     if (value is! Map || value['status'] == null) {
-      throw ThemesFailure.unavailable;
+      throw ThemesFailure.service;
     }
-    if (value['status'] == 429) throw ThemesFailure.rateLimit;
+    if (value['status'] == 429) {
+      throw ThemesBrowserRateLimit(value['retryAfter'] as String?);
+    }
     final body = value['body'];
-    if (body is! Map<Object?, Object?>) throw ThemesFailure.unavailable;
+    if (body is! Map<Object?, Object?>) throw ThemesFailure.service;
     return body;
   }
 

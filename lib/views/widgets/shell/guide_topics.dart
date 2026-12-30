@@ -299,6 +299,28 @@ List<GuideEntry> guideEntries({
           ],
           t('Ver repositorio', 'View repository'),
           '/extension_repo',
+        )
+      else
+        GuideEntry(
+          GuideTopic.repository,
+          Icons.extension_outlined,
+          t('Instalar extensiones', 'Install extensions'),
+          [
+            t(
+              'Abre Extensiones y pulsa Ver catálogo. El enlace de Sameeri ya está listo.',
+              'Open Extensions and select Browse catalog. The Sameeri link is ready to use.',
+            ),
+            t(
+              'Busca por nombre o tipo. Usa Revisar para leer el código. Si confías en el origen, pulsa Instalar.',
+              'Search by name or type. Choose Review to read the code. If you trust the source, select Install.',
+            ),
+            t(
+              'Cuando veas Instalada, cierra el catálogo. En Extensiones puedes activar o desactivar la fuente.',
+              'When you see Installed, close the catalog. You can enable or disable the source in Extensions.',
+            ),
+          ],
+          t('Ver catálogo', 'Browse catalog'),
+          'store-catalog',
         ),
       GuideEntry(
         GuideTopic.account,

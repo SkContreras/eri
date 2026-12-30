@@ -67,7 +67,7 @@ void main() {
     await folder.delete(recursive: true);
   });
 
-  test('the Store build has a separate profile and no repository', () async {
+  test('the Store profile has no bundled repository', () async {
     expect(JiruHubDirectory.root, endsWith('jiruhub-store'));
     expect(ExtensionRepository.official, isEmpty);
     expect((await ExtensionRepository.fromAssets()).entries, isEmpty);
@@ -193,6 +193,11 @@ void main() {
         )).listAssets();
         expect(assets, contains('assets/js/url_source_adapter.js'));
         expect(assets, contains('assets/news.json'));
+        for (final language in ['es', 'en']) {
+          for (var step = 1; step <= 3; step++) {
+            expect(assets, contains('assets/store_guide/$language-$step.png'));
+          }
+        }
         expect(assets, isNot(contains('index.json')));
         expect(
           assets.where(

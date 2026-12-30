@@ -71,6 +71,17 @@ class DesktopPackageTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 package.verify_manifest(manifest.replace(old, new), self.product, desktop=True)
 
+    def test_store_update_preserves_source_version_and_reserved_revision(self):
+        self.assertEqual(desktop.package_version('0.1.29+29'), '1.1.29.0')
+        self.assertEqual(desktop.package_version('0.1.29+29', 30), '1.1.30.0')
+        for build in (28, -1, 65536):
+            with self.assertRaises(ValueError):
+                desktop.package_version('0.1.29+29', build)
+        self.write()
+        with self.assertRaisesRegex(ValueError, 'compilación'):
+            desktop.assemble(self.zip, self.root, self.root / 'out', self.product, None,
+                             version='0.1.29+29', branch='main', commit='a' * 40, store_build=30)
+
     def test_reject_legacy_app_or_different_commit(self):
         self.write()
         self.build['commit'] = 'b' * 40

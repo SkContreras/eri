@@ -52,12 +52,17 @@ ANIME4K_SHADERS = {
 }
 
 
-def package_version(version):
+def package_version(version, store_build=None):
     # A desktop app at 0.x needs a positive MSIX major. Keep the last field for Store.
     match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)\+\d+', version)
     if not match:
         raise ValueError('Versión de escritorio incorrecta.')
     major, minor, patch = map(int, match.groups())
+    # A Store-only update can precede the next desktop release.
+    if store_build is not None:
+        if not isinstance(store_build, int) or not patch <= store_build <= 65535:
+            raise ValueError(f'La compilación de la Store debe estar entre {patch} y 65535.')
+        patch = store_build
     if max(major + 1, minor, patch) > 65535:
         raise ValueError('Versión fuera del rango MSIX.')
     return f'{major + 1}.{minor}.{patch}.0'
@@ -178,9 +183,9 @@ def compare(files, product, number, result):
     return expected
 
 
-def assemble(archive, work, destination, product, sdk, *, version, commit, branch):
+def assemble(archive, work, destination, product, sdk, *, version, commit, branch, store_build=None):
+    number = package_version(version, store_build)
     files = unpack(archive, work / 'desktop', version=version, commit=commit, branch=branch)
-    number = package_version(version)
     folder = destination / number
     folder.mkdir(parents=True, exist_ok=True)
     result = folder / f'eri-partner-center-{number}-x64.msix'
@@ -230,6 +235,8 @@ def main():
     parser.add_argument('--identity', type=Path, default=IDENTITY)
     parser.add_argument('--output', type=Path, default=OUTPUT)
     parser.add_argument('--makemsix', type=Path)
+    parser.add_argument('--store-build', type=int,
+                        help='Tercer campo del MSIX para una actualización independiente de la Store')
     args = parser.parse_args()
     ci = os.environ.get('GITHUB_ACTIONS') == 'true'
     if ci and not (args.archive and args.validate_only):
@@ -255,7 +262,7 @@ def main():
             raise ValueError('La copia local y la ejecución de GitHub tienen commits distintos.')
         branch = os.environ['GITHUB_REF_NAME'] if ci else 'main'
         result = assemble(archive, work, destination, product, args.makemsix,
-                          version=app_version(), commit=sha, branch=branch)
+                          version=app_version(), commit=sha, branch=branch, store_build=args.store_build)
         if not args.validate_only:
             print(result)
             print(f'SHA-256  {package.digest(result)}')
