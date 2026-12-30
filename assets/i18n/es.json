@@ -361,6 +361,7 @@
     "browser-instructions": "Selecciona Login en animethemes.moe. Para mantener la sesión cuando cierres Sameeri, marca Remember my login on this device.",
     "browser-wait": "Esperando el inicio de sesión en AnimeThemes. La ventana se cerrará al vincular la cuenta. Puedes cerrarla para cancelar.",
     "browser-failed": "No se pudo conectar con AnimeThemes. Comprueba tu conexión y que WebView2 esté disponible.",
+    "service-unavailable": "No se pudo consultar tu cuenta de AnimeThemes. Vuelve a intentarlo en unos minutos.",
     "browser-limit": "AnimeThemes ha limitado las consultas. Espera unos minutos y vuelve a intentarlo.",
     "browser-timeout": "Se agotó el tiempo de espera. Vuelve a abrir AnimeThemes para continuar.",
     "browser-session": "AnimeThemes no confirmó la sesión. Vuelve a iniciar sesión en su web.",

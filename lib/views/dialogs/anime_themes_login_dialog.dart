@@ -52,6 +52,7 @@ class _AnimeThemesLoginDialogState extends State<AnimeThemesLoginDialog> {
           () => _failure = switch (error) {
             ThemesFailure.cancelled => null,
             ThemesFailure.rateLimit => 'music.browser-limit',
+            ThemesFailure.service => 'music.service-unavailable',
             ThemesFailure.timeout => 'music.browser-timeout',
             ThemesFailure.session => 'music.browser-session',
             ThemesFailure.storage => 'music.browser-storage',

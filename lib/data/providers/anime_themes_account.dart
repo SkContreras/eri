@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:jiruhub/data/providers/anime_themes_provider.dart';
 import 'package:jiruhub/models/anime_theme.dart';
+import 'package:jiruhub/services/media/trailer_provider_backoff.dart';
 import 'anime_themes_browser.dart';
 
 export 'anime_themes_browser.dart' show AnimeThemesBrowser, ThemesFailure;
@@ -34,7 +36,7 @@ class AnimeThemesAccountClient {
             ),
           );
 
-  static const endpoint = 'https://rs.animethemes.moe/graphql';
+  static const endpoint = AnimeThemesProvider.graphqlEndpoint;
   static final _cookiePattern = RegExp(r'^[0-9A-Za-z%_+=/-]{1,1024}$');
   final Dio _dio;
   final AnimeThemesBrowser _browser;
@@ -205,6 +207,40 @@ class AnimeThemesAccountClient {
     return data['toggleFavorite'] != null;
   }
 
+  // A short quota pause must not close the login window. Never replay a
+  // mutation (in particular toggleFavorite) or wait past a long cooldown.
+  Future<Map<Object?, Object?>> _browserRequest(
+    String query,
+    Map<String, Object?> variables,
+    CancelToken cancel,
+  ) async {
+    const delays = [Duration(seconds: 4), Duration(seconds: 8)];
+    for (var attempt = 0; ; attempt++) {
+      if (cancel.isCancelled) throw ThemesFailure.cancelled;
+      try {
+        return await _browser.request(query, variables);
+      } on ThemesBrowserRateLimit catch (limit) {
+        if (!query.trimLeft().startsWith('query ') ||
+            attempt >= delays.length) {
+          throw ThemesFailure.rateLimit;
+        }
+        final delay = delays[attempt];
+        if (limit.retryAfter != null &&
+            TrailerProviderBackoff.retryDelay(
+                  limit.retryAfter,
+                  DateTime.now(),
+                ) >
+                delay) {
+          throw ThemesFailure.rateLimit;
+        }
+        await Future.any<void>([
+          cancel.whenCancel.then<void>((_) {}),
+          Future<void>.delayed(delay),
+        ]);
+      }
+    }
+  }
+
   Future<(Map<Object?, Object?>, Headers)> _request(
     String query, {
     Map<String, Object?> variables = const {},
@@ -212,8 +248,7 @@ class AnimeThemesAccountClient {
     required CancelToken cancelToken,
   }) async {
     if (session == AnimeThemesBrowser.marker) {
-      if (cancelToken.isCancelled) throw ThemesFailure.cancelled;
-      final body = await _browser.request(query, variables);
+      final body = await _browserRequest(query, variables, cancelToken);
       if (cancelToken.isCancelled) throw ThemesFailure.cancelled;
       final errors = body['errors'];
       if (errors is List && errors.isNotEmpty) {
@@ -222,12 +257,12 @@ class AnimeThemesAccountClient {
         final code = details is Map ? details['code'] : null;
         if (code == 429) throw ThemesFailure.rateLimit;
         if (code == 401) throw const AnimeThemesSessionExpired();
-        throw ThemesFailure.unavailable;
+        throw ThemesFailure.service;
       }
       final data = body['data'];
       if (data is! Map<Object?, Object?> ||
           (errors != null && errors is! List)) {
-        throw ThemesFailure.unavailable;
+        throw ThemesFailure.service;
       }
       return (data, Headers());
     }
@@ -240,6 +275,8 @@ class AnimeThemesAccountClient {
       options: Options(
         followRedirects: false,
         maxRedirects: 0,
+        validateStatus: (status) =>
+            status == 200 || status == 429 || (status != null && status >= 500),
         contentType: Headers.jsonContentType,
         headers: {
           HttpHeaders.acceptHeader: 'application/json',
@@ -249,6 +286,8 @@ class AnimeThemesAccountClient {
       ),
       cancelToken: cancelToken,
     );
+    if (response.statusCode == 429) throw ThemesFailure.rateLimit;
+    if (response.statusCode != 200) throw ThemesFailure.service;
     final body = response.data;
     if (body is! Map<Object?, Object?> ||
         body['errors'] != null ||

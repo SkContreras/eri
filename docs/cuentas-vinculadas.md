@@ -16,7 +16,7 @@ Abre **Ajustes → Cuentas vinculadas**. Para consultar las fichas básicas bast
 | --- | --- |
 | Iniciar sesión con Google o Discord | OAuth 2.0 mediante Supabase Auth. Sameeri abre el navegador y usa un código con PKCE para terminar el inicio de sesión. La web también usa PKCE. |
 | Vincular AniList | OAuth 2.0 con respuesta de token. En Windows y Linux se vuelve automáticamente desde el navegador. La opción manual sigue disponible. AniList recibe la contraseña en su propia página. |
-| Favoritos de AnimeThemes | Inicio de sesión directo con correo y contraseña en la API GraphQL de AnimeThemes. La biblioteca local y las búsquedas públicas de música no requieren esta cuenta. |
+| Favoritos de AnimeThemes | En Windows inicias sesión en la web oficial de AnimeThemes. En las demás plataformas usas el formulario de Sameeri. La biblioteca local y las búsquedas públicas de música no requieren esta cuenta. |
 | TMDB | Servicio de Eri o una clave v3 o token de lectura v4 personal. No requiere que cedas el acceso a tu cuenta de usuario de TMDB. |
 | SauceNAO y Yandex Visual Search | Claves de API. Yandex también requiere el identificador de carpeta. |
 | Jikan (MyAnimeList), Kitsu, AniSkip, trace.moe e IQDB | Consultas sin vincular tu cuenta. Los servicios de identificación reciben la imagen enviada al buscar. |
@@ -25,7 +25,11 @@ Abre **Ajustes → Cuentas vinculadas**. Para consultar las fichas básicas bast
 
 ### Cómo funciona la conexión con AnimeThemes
 
-Para sincronizar favoritos, el [cliente de Sameeri](../lib/data/providers/anime_themes_account.dart) envía el correo y la contraseña por HTTPS a `rs.animethemes.moe/graphql`. El formulario limpia el campo de contraseña al enviar. [La sincronización](../lib/data/services/anime_themes_sync.dart) guarda la sesión en el almacenamiento seguro del dispositivo. Si usas una cuenta de Sameeri, el acceso puede sincronizarse mediante Supabase Vault. El servidor puede recuperar ese acceso para restaurarlo en otro equipo. La contraseña de AnimeThemes queda fuera del almacenamiento y la sincronización.
+Sameeri consulta los favoritos en la [API GraphQL de AnimeThemes](https://github.com/AnimeThemes/animethemes-api-docs/blob/main/docs/graphql/intro/index.md) en `https://graphql.animethemes.moe/`. Las solicitudes de cuenta bloquean las redirecciones.
+
+En Windows, **Abrir AnimeThemes** abre la web oficial en una [ventana de WebView2](../lib/data/providers/anime_themes_browser.dart). Selecciona **Login**. Si quieres conservar la sesión al cerrar Sameeri, marca **Remember my login on this device**. WebView2 gestiona las cookies en el perfil local. Sameeri no recibe la contraseña ni sincroniza estas cookies con otros equipos.
+
+En las demás plataformas, el [cliente de Sameeri](../lib/data/providers/anime_themes_account.dart) envía el correo y la contraseña por HTTPS a AnimeThemes. El formulario limpia el campo de contraseña al enviar. [La sincronización](../lib/data/services/anime_themes_sync.dart) guarda la sesión en el almacenamiento seguro del dispositivo. Si usas una cuenta de Sameeri, el acceso puede sincronizarse mediante Supabase Vault. El servidor puede recuperar ese acceso para restaurarlo en otro equipo. La contraseña de AnimeThemes queda fuera del almacenamiento y la sincronización.
 
 La [implementación GraphQL de AnimeThemes](https://github.com/AnimeThemes/animethemes-server-rust/blob/main/src/graphql/mutations/auth.rs) define el inicio de sesión directo. La [documentación de su API JSON](https://github.com/AnimeThemes/animethemes-api-docs/blob/main/docs/jsonapi/intro/authentication/index.md) describe tokens de API de tipo Bearer. Estas fuentes no documentan un flujo OAuth 2.0 para que clientes externos soliciten permisos de lectura y escritura sobre los favoritos de GraphQL.
 
