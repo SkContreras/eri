@@ -3,6 +3,7 @@ import 'package:quickjs_engine/quickjs_engine.dart' show JsEvalResult;
 import 'tv_extension_worker.dart';
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/services/media/server_choices.dart';
+import 'package:jiruhub/services/media/mega_playback.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:quickjs_engine/extensions/fetch.dart';
@@ -794,7 +795,8 @@ class ExtensionService {
         case ExtensionType.bangumi:
           final result = ExtensionBangumiWatch.fromJson(data);
           if (publicOnly) ImportedExtension.validatePlayback(result);
-          if (!isTvEdition && !forDownload && result.type == ExtensionWatchBangumiType.browser) {
+          if (!isTvEdition && !forDownload && result.type == ExtensionWatchBangumiType.browser &&
+              MegaPlayback.canonical(result.url) == null) {
             final resolved = await PublicVideoResolver.resolve(
               result.url,
               isActive: () => !_retired,

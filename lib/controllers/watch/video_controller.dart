@@ -2,6 +2,7 @@ import 'package:jiruhub/services/achievements/medal_book.dart';
 import 'package:jiruhub/services/media/tv_playback.dart';
 import 'package:jiruhub/services/media/tv_video_policy.dart';
 import 'package:jiruhub/edition.dart';
+import 'package:jiruhub/services/media/mega_playback.dart';
 import 'package:jiruhub/services/media/server_choices.dart';
 import 'package:jiruhub/services/community/links.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
@@ -1065,6 +1066,11 @@ class VideoPlayerController extends GetxController {
 
   // Selector de servidores (llenado desde X-Servers header de la extensión)
   final availableServers = <String, String>{}.obs; // nombre → embed URL
+  final _mega = MegaPlayback();
+  bool _canUseMega(String? url) => Platform.isWindows && !isStoreEdition &&
+      !isTvEdition && !segmented && dlnaDevice.value == null &&
+      url != null && MegaPlayback.canonical(url) != null;
+
   final serverReferers = <String, String>{}; // nombre → referer (no observable)
   final _publicServers = <String, ExtensionBangumiWatch>{};
   String? _episodeBrowserFallback;
@@ -1703,7 +1709,7 @@ class VideoPlayerController extends GetxController {
       if (server != null && availableServers.containsKey(server)) {
         final resolved = await _resolveServer(server).timeout(const Duration(seconds: 10));
         if (!current()) return;
-        if (serverReferers[server] case final referer?) {
+        if (serverReferers[server] case final referer? when !_canUseMega(availableServers[server])) {
           final headers = resolved.headers = <String,String>{...?resolved.headers};
           if (!headers.keys.any((key) => key.toLowerCase() == 'referer')) headers['Referer'] = referer;
         }
@@ -1740,7 +1746,7 @@ class VideoPlayerController extends GetxController {
       final tryMirrors = webOnly && automatic &&
           (inRoom || engines.preferred == EpisodeEngine.auto || engines.preferred == EpisodeEngine.native) &&
           ServerChoices.alternatives(availableServers.keys, currentServerName.value)
-              .any((name) => availableServers[name] != watchData!.url);
+              .any((name) => availableServers[name] != watchData!.url || _canUseMega(availableServers[name]));
       if (inRoom && ((webOnly && !tryMirrors) || watchData!.type == ExtensionWatchBangumiType.torrent || dlnaDevice.value != null)) {
         DesktopRoom.shared.issue.value='unsupported';
         final es=JiruHubStorage.getSetting(SettingKey.language)=='es';
@@ -1928,6 +1934,16 @@ class VideoPlayerController extends GetxController {
     if (public != null) return isTvEdition ? TvPlayback.onlyNative(public) : public;
     if (isTvEdition) throw const TvVideoUnavailable();
     final address = availableServers[name]!;
+    if (MegaPlayback.canonical(address) != null) {
+      final stream = _canUseMega(address) ? await _mega.open(address) : null;
+      if (_closing || active?.call() == false) {
+        throw StateError('Session ended');
+      }
+      return ExtensionBangumiWatch(
+        type: stream == null ? ExtensionWatchBangumiType.browser : ExtensionWatchBangumiType.mp4,
+        url: stream ?? address, headers: {}, downloadAllowed: false,
+      )..browserFallbackUrl = address;
+    }
     ExtensionBangumiWatch? result;
     try {
       result = await runtime.watch(address) as ExtensionBangumiWatch;
@@ -1972,7 +1988,7 @@ class VideoPlayerController extends GetxController {
     Future<bool> tryServer(ExtensionBangumiWatch candidate, String name, {Uri? variant}) async {
       if (!_nativeStream(candidate) || (isTvEdition && !TvPlayback.accepts(candidate))) return false;
       final headers = _mediaHeaders(candidate);
-      if (serverReferers[name] case final referer?) {
+      if (serverReferers[name] case final referer? when !_canUseMega(availableServers[name])) {
         if (!headers.keys.any((key) => key.toLowerCase() == 'referer')) {
           headers['Referer'] = referer;
         }
@@ -1999,6 +2015,7 @@ class VideoPlayerController extends GetxController {
           headers: headers,
           subtitles: candidate.subtitles,
           audioTrack: candidate.audioTrack,
+          downloadAllowed: candidate.downloadAllowed,
         );
         final alreadyInspected = inspectedPrimary && identical(candidate, primary) &&
             (selectedVariant || url == primary.url);
@@ -2078,7 +2095,7 @@ class VideoPlayerController extends GetxController {
       await loadTvServers(sameAudio: firstName, budget: remaining());
     }
     final candidates = availableServers.keys.where((name) =>
-        primary.type != ExtensionWatchBangumiType.browser || availableServers[name] != primary.url);
+        primary.type != ExtensionWatchBangumiType.browser || availableServers[name] != primary.url || _canUseMega(availableServers[name]));
     final names = ServerChoices.ranked(candidates, firstName, _failedMirrors, score);
     for (final name in names) {
       if (!inTime()) break;
@@ -2129,6 +2146,7 @@ class VideoPlayerController extends GetxController {
     final requestedIndex = index.value;
     watchData = null;
     subtitles.clear();
+    _mega.reset();
     availableServers.clear();
     serverReferers.clear();
     _publicServers.clear();
@@ -2205,6 +2223,12 @@ class VideoPlayerController extends GetxController {
     for (final item in data.serverChoices.entries) {
       availableServers.putIfAbsent(item.key, () => item.value);
     }
+    if (data.type == ExtensionWatchBangumiType.browser && _canUseMega(data.url) &&
+        !availableServers.containsValue(data.url)) {
+      final name = availableServers.containsKey('Mega') ? 'Mega (SDK)' : 'Mega';
+      availableServers.putIfAbsent(name, () => data.url);
+      if (currentServerName.value.isEmpty) currentServerName.value = name;
+    }
     if (_nativeStream(data) && ((data.browserFallbackUrl != null && availableServers.isEmpty) ||
         data.publicStreams.isNotEmpty)) {
       _addPublicServers([data, ...data.publicStreams]);
@@ -2272,9 +2296,16 @@ class VideoPlayerController extends GetxController {
     try{
       final raw = await _resolveServer(name).timeout(const Duration(seconds: 10));
       if(_closing||generation!=_progressLoadGeneration)return;
+      if (raw.type == ExtensionWatchBangumiType.browser && _canUseMega(raw.url)) {
+        if (_party?.active == true) throw StateError('Native playback required');
+        await player.pause();
+        currentServerName.value = name;
+        await _showPage(raw.url, EpisodeEngine.web, generation, canRetry: true);
+        return;
+      }
       if (!_nativeStream(raw) || raw.url.startsWith('error://')) throw StateError('Server unavailable');
       final headers = _mediaHeaders(raw);
-      if(!headers.keys.any((k)=>k.toLowerCase()=='referer')&&serverReferers[name]!=null)headers['Referer']=serverReferers[name]!;
+      if(!_canUseMega(availableServers[name])&&!headers.keys.any((k)=>k.toLowerCase()=='referer')&&serverReferers[name]!=null)headers['Referer']=serverReferers[name]!;
       if(!await _isHostReachable(raw.url)||_closing||generation!=_progressLoadGeneration)throw StateError('Server unavailable');
       await _finishQuality();
       if (_closing || generation != _progressLoadGeneration) return;
@@ -2282,7 +2313,7 @@ class VideoPlayerController extends GetxController {
       _beginQuality();_qualityServer=name;
       currentServerName.value=name;
       watchData=ExtensionBangumiWatch(type:raw.type,url:raw.url,headers:headers,
-        subtitles:raw.subtitles,audioTrack:raw.audioTrack);
+        subtitles:raw.subtitles,audioTrack:raw.audioTrack,downloadAllowed:raw.downloadAllowed);
       _isAutoSeekPosition=true;
       final switched=await _openAtPosition(raw.url,headers,oldPosition,oldDuration,generation,resume:resume);
       if(!switched)throw StateError('Server unavailable');
@@ -2741,7 +2772,7 @@ class VideoPlayerController extends GetxController {
       return;
     }
     final url = watchData!.url;
-    if (EpisodePlaybackOptions.alternateMp4(url)) {
+    if (EpisodePlaybackOptions.alternateMp4(url) || Uri.tryParse(url)?.host == '127.0.0.1') {
       sendMessage(Message(Text('video.internal-only'.i18n)));
       return;
     }
@@ -2966,6 +2997,7 @@ class VideoPlayerController extends GetxController {
     final saveProgress=_recordEpisodeProgress();
     final saveQuality=_finishQuality();
     _closing = true;
+    _mega.reset();
     _medals.reset();
     anime4K.dispose();
     _sourceRequest?.cancel('Player closed');

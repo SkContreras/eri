@@ -1,4 +1,5 @@
-param([switch] $MicrosoftStore)
+param([switch] $MicrosoftStore, [switch] $WithMega)
+if ($WithMega -and $MicrosoftStore) { throw "MEGA is desktop-only." }
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
@@ -29,6 +30,12 @@ foreach ($file in @(
     if (!(Test-Path (Join-Path $release $file) -PathType Leaf)) {
         throw "Falta un archivo del paquete: $file"
     }
+}
+if ($WithMega) {
+    & "$PSScriptRoot/build-mega.ps1"
+    Copy-Item "build/mega/bin/*" $release -Force
+} elseif (Test-Path "$release/eri-mega.exe") {
+    throw "Use a clean build directory to exclude MEGA."
 }
 Copy-Item LICENSE (Join-Path $release 'LICENSE.txt') -Force
 
