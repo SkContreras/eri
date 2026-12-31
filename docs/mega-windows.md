@@ -30,3 +30,13 @@ Para validar el flujo completo con un video propio, elegir MEGA en el selector,
 avanzar hasta un punto sin cargar, cambiar de episodio y comprobar que se
 cierra el proceso anterior. Repetir sin el componente para probar la web.
 No incluir enlaces completos ni claves de archivos en informes.
+
+Para la prueba de decodificación en Windows, poner ffmpeg en PATH,
+FLUTTER_ROOT en la raíz del SDK de Flutter y ERI_TEST_LIBMPV en la ruta
+absoluta a libmpv-2.dll de la compilación. En una sesión de PowerShell ejecutar
+
+    $env:ERI_NATIVE_OFFLINE_TEST='1'
+    flutter test --no-pub test/mega_native_test.dart
+
+Esta prueba usa el reproductor real con un archivo generado y un proceso
+simulado en lugar del servicio remoto.
