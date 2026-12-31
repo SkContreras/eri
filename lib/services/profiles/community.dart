@@ -30,6 +30,9 @@ class Community extends ChangeNotifier with WidgetsBindingObserver {
   String? get provider => _account.provider;
   String? get accountId => _account.id;
 
+  Future<Json> firstInstall(String owner, Json body) =>
+      _request(owner, 'eri_first_install', body);
+
   Future<Json> accountState(String owner, Json patch) =>
       _request(owner, 'eri_account_state', patch);
 

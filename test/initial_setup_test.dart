@@ -85,6 +85,7 @@ void main() {
     'never restarts setup for an existing profile or legacy database',
     () async {
       expect(SetupHome.pending, isTrue);
+      expect(settings.get(SettingKey.installOffer), isTrue);
       await settings.delete(SettingKey.setupStep);
       await JiruHubStorage.markFirstStart(settings, folder.path);
       expect(SetupHome.pending, isFalse);
@@ -92,6 +93,7 @@ void main() {
       await File('${old.path}/default.isar').create();
       await settings.clear();
       await JiruHubStorage.markFirstStart(settings, old.path);
+      expect(settings.containsKey(SettingKey.installOffer), isFalse);
       expect(SetupHome.pending, isFalse);
     },
   );

@@ -11,6 +11,7 @@ import 'package:jiruhub/views/tv/tv_navigation.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/services/community/desktop_links.dart';
 import 'package:jiruhub/services/community/linux_links.dart';
+import 'package:jiruhub/services/metrics/first_install.dart';
 import 'dart:async';
 import 'package:jiruhub/services/profiles/profile_sync.dart';
 import 'package:jiruhub/services/accounts/tv_account.dart';
@@ -248,6 +249,7 @@ void main(List<String> args) async {
       unawaited(Community.shared.start().then((_) {
         AccountLibrary.shared.start();
         MedalAccount.shared.start();
+        FirstInstall.start();
         // Open the same entry point as Settings after the desktop identity is
         // restored. Never accept a TV code or initiate consent from arguments.
         if (args.contains('--link-tv') &&
@@ -398,6 +400,7 @@ class _MainAppState extends State<MainApp> {
   @override
   void dispose() {
     VanguardGuard.shared.stop();
+    FirstInstall.stop();
     MedalAccount.shared.stop();
     AccountLibrary.shared.stop();
     AccountPreferences.shared.stop();

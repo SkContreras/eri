@@ -209,7 +209,10 @@ class JiruHubStorage {
   static Future<void> markFirstStart(Box<dynamic> box, String directory) async {
     if (!isTvEdition && box.isEmpty &&
         !await File(p.join(directory, 'default.isar')).exists()) {
-      await box.put(SettingKey.setupStep, 0);
+      await box.putAll({
+        SettingKey.setupStep: 0,
+        if (JiruHubDirectory.profileId == 'local') SettingKey.installOffer: true,
+      });
     }
   }
 
@@ -462,6 +465,7 @@ class SettingKey {
   static const homeTastePicks = 'SameeriHomeTastePicks';
   static const homePersonalRatings = 'SameeriHomePersonalRatings';
   static const homeConsentAnswered = 'SameeriHomeConsentAnswered';
+  static const installOffer = 'eri.install.offer.v1';
   static const setupStep = 'eri.setup.step.v1';
   static const homeYouTubePreview = 'SameeriHomeYouTubePreview';
   static const homeFullPreview = 'SameeriHomeFullPreview';

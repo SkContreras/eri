@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/metrics/first_install.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/data/services/discover_request_scheduler.dart';
@@ -73,6 +74,9 @@ class _EriSetupState extends State<EriSetup> {
   late bool es;
   String t(String a, String b) => es ? a : b;
   bool busy = false;
+  bool shareInstall = false;
+  bool get offerInstall => firstRun &&
+      JiruHubStorage.settings.get(SettingKey.installOffer) == true && FirstInstall.canOffer;
   String? error, notice;
   List<SetupSource>? sources;
   final selected = <SetupSource, QuickSourceState>{};
@@ -159,7 +163,9 @@ class _EriSetupState extends State<EriSetup> {
 
   void finish() => run(() async {
     if (firstRun) {
+      if (shareInstall && offerInstall) await FirstInstall.accept();
       await JiruHubStorage.settings.putAll({
+        SettingKey.installOffer: false,
         SettingKey.homeConsentAnswered: true,
         SettingKey.setupStep: 'done',
       });
@@ -351,6 +357,16 @@ class _EriSetupState extends State<EriSetup> {
             ),
             trailing: const Icon(Icons.edit_outlined, size: 18),
             onTap: busy ? null : () => move(i),
+          ),
+        if (offerInstall)
+          CheckboxListTile(
+            value: shareInstall,
+            onChanged: busy ? null : (v) => setState(() => shareInstall = v == true),
+            title: Text(t('Ayudar a contar instalaciones', 'Help count installs')),
+            subtitle: Text(t(
+              'Opcional. Enviar a Eri un código aleatorio, la plataforma y la versión inicial. Al iniciar sesión se comprueba si es una cuenta de pruebas.',
+              'Optional. Send Eri a random code, platform and initial version. Signing in checks for test accounts.',
+            )),
           ),
         const SizedBox(height: 14),
         Text(

@@ -1,6 +1,6 @@
 # Política de Privacidad de Eri
 
-> **Actualizado el 20 de diciembre de 2026**
+> **Actualizado el 31 de diciembre de 2026**
 >
 > Algunas funciones descritas están en desarrollo.
 
@@ -31,6 +31,12 @@ Al conectarse a Internet, cada proveedor puede recibir tu dirección IP, la fech
 | Actualizaciones | Para comprobar versiones o descargar una actualización, una extensión o el catálogo sin conexión, Eri puede consultar GitHub y los repositorios configurados. |
 
 La consulta de recomendaciones y la sincronización de tu cuenta son funciones independientes. Por ejemplo, desactivar las recomendaciones en línea no desconecta tu cuenta de AniList.
+
+## Recuento opcional de instalaciones
+
+En el resumen de la configuración inicial puedes activar **Ayudar a contar instalaciones**. La casilla empieza desmarcada. Si la activas, Eri guarda un código aleatorio compartido por los perfiles del equipo y envía a Supabase ese código, la plataforma y la versión inicial. El servidor guarda una huella del código, la fecha de recepción en UTC, la plataforma, la versión y si debe excluirse de las estadísticas. Conserva la huella para evitar duplicados. El recuento no incluye títulos, historial ni identificadores de hardware. Supabase recibe los datos habituales de conexión.
+
+Si luego inicias sesión, Eri vuelve a enviar el código con tu sesión para excluir cuentas de prueba. La tabla de instalaciones no almacena tu cuenta. Eliminar los datos de la aplicación puede generar otro código si vuelves a participar. La opción no afecta al uso de Eri.
 
 ## Perfiles y sincronización entre dispositivos
 
