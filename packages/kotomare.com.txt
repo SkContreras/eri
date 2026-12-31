@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name Kotomare
 // @package       kotomare.com
-// @version       v1.0.1
+// @version       v1.0.2
 // @author OpenAI Codex y ERI
 // @lang es
 // @type bangumi
@@ -28,22 +28,30 @@ async function eriAvMedia(ctx, page, embeds) {
 
 export default class extends Extension {
   _cache = new Map()
+  _pending = new Map()
 
-  // Solo se conservan resultados procesados, durante un minuto y en esta instancia.
+  // Novedades y la búsqueda vacía comparten la misma página en curso.
   async _remember(key, read) {
     const cached = this._cache.get(key)
     if (cached && cached.until > Date.now()) return cached.value
-    const value = await read()
-    this._cache.delete(key)
-    if (this._cache.size >= 8) this._cache.delete(this._cache.keys().next().value)
-    this._cache.set(key, { value, until: Date.now() + 60000 })
-    return value
+    if (this._pending.has(key)) return this._pending.get(key)
+    const pending = Promise.resolve().then(read)
+    this._pending.set(key, pending)
+    try {
+      const value = await pending
+      this._cache.delete(key)
+      if (this._cache.size >= 8) this._cache.delete(this._cache.keys().next().value)
+      this._cache.set(key, { value, until: Date.now() + 60000 })
+      return value
+    } finally {
+      this._pending.delete(key)
+    }
   }
 
-  async _get(path) {
+  async _get(path, timeoutMs = 10500) {
     const data = await this.request(path, {
       headers: { "Miru-Url": "https://api.kotomare.com/api", Accept: "application/json" },
-      timeoutMs: 10500
+      timeoutMs
     })
     if (!data || typeof data !== "object" || Array.isArray(data) || data.error)
       throw Error("Kotomare no ha devuelto datos válidos. Vuelve a intentarlo.")
@@ -143,9 +151,23 @@ export default class extends Extension {
     }
     const path = "/anilist/browse?" + parts.join("&") + "&page=" + page + "&limit=24"
     return this._remember(path, async () => {
-      const data = await this._get(path)
+      const started = Date.now()
+      let data
+      try {
+        data = await this._get(path)
+      } catch (error) {
+        // Una sola repetición de la consulta de catálogo dentro del plazo
+        // de Descubrir. Respeta cancelaciones, bloqueos y límites de la API.
+        const reason = String(error)
+        const remaining = 13500 - (Date.now() - started)
+        // Sameeri signals its HTTP deadline with CancelToken("Request timed out").
+        const cancelled = /cancelled|canceled/i.test(reason) && !/request timed out/i.test(reason)
+        if (remaining < 1000 || cancelled || /\b(?:401|403|429)\b/i.test(reason) ||
+            !/\b(?:502|503|504)\b|timed out|timeout|connection reset/i.test(reason)) throw error
+        data = await this._get(path, Math.min(remaining, 10500))
+      }
       if (!Array.isArray(data.animes)) throw Error("No se pudo leer el catálogo de Kotomare")
-      if (Number(data.page) !== page) return []
+      if (Number(data.page ?? 1) !== page) return []
       return this._cards(data.animes)
     })
   }

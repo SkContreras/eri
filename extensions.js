@@ -2,6 +2,7 @@ import { setupSettings, syncAppearance } from './settings.js';
 import * as account from './account.js';
 
 const $ = id => document.getElementById(id);
+const repositoryRoot = 'https://raw.githubusercontent.com/SkContreras/eri/main/';
 const base = new URL('.', import.meta.url);
 const languages = { es:'Español', en:'Inglés', all:'Multilingüe' };
 const services = { anilist:'AniList', tmdb:'TMDB', animethemes:'AnimeThemes' };
@@ -190,8 +191,7 @@ function profile() {
     $('settings').append(row);
   }
 }
-// The static host can override download= with the name of the inert .txt
-// resource. Offer a local .js file only after checking the published bytes.
+// Only save a local file after verifying its bytes against the current catalog.
 async function savePackage(link, digest) {
   if (link.hasAttribute('aria-busy')) return;
   link.setAttribute('aria-busy','true');
@@ -236,7 +236,7 @@ function render() {
         ![ext.name,id,ext.author].join(' ').toLowerCase().includes(term)) continue;
     const tile = $('tile').content.cloneNode(true);
     const find = selector => tile.querySelector(selector);
-    find('img').src = new URL('packages/'+id+'.png',base);
+    find('img').src = repositoryRoot+'icons/extensions/'+id+'.png?v='+ext.sha256;
     find('h2').textContent = ext.name;
     find('small').textContent = (store ? ext.author+' · ' : '') + new URL(ext.webSite).hostname;
     const [type,lang,ver] = tile.querySelectorAll('.meta span');
@@ -263,7 +263,7 @@ function render() {
         : 'Confirma en Eri. Si la aplicación no se abre, usa la flecha para descargar el archivo.';
     };
     const download = find('.download');
-    download.href = new URL('packages/'+id+'.txt',base);
+    download.href = repositoryRoot+'extensions/'+id+'.js?v='+ext.sha256;
     download.download = id+'.js';
     download.onclick = event => {
       event.preventDefault();
@@ -311,10 +311,46 @@ document.addEventListener('keydown', event => {
 });
 window.addEventListener('focus', () => void refresh());
 setInterval(() => { if (!document.hidden && !dialog.open) void refresh(); }, 30000);
-fetch(new URL('packages/index.json',base)).then(response => response.json()).then(data => {
-  catalog = data;
-  render();
-}).catch(() => { $('status').textContent = 'No se pudo cargar el catálogo. Recarga la página.'; });
+// Both hosts read the same public index. Versioned URLs keep new bytes
+// separate from cached downloads and let an open tab pick up releases.
+let lastCheck = -1;
+let catalogError = false;
+async function updateCatalog() {
+  const minute = Math.floor(Date.now() / 60000);
+  if (document.hidden || lastCheck === minute) return;
+  lastCheck = minute;
+  try {
+    const response = await fetch(repositoryRoot+'index.json?t='+minute, {
+      cache:'no-store', credentials:'omit', redirect:'error', signal:AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw Error('index');
+    const data = await response.json();
+    const ids = new Set();
+    if (!Array.isArray(data) || !data.length) throw Error('empty');
+    for (const entry of data) {
+      const id = entry.package;
+      if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(id) ||
+          id.includes('..') || ids.has(id.toLowerCase()) ||
+          !/^[a-f0-9]{64}$/.test(entry.sha256) || !entry.name || !entry.version ||
+          !['https:', 'http:'].includes(new URL(entry.webSite).protocol)) throw Error('entry');
+      ids.add(id.toLowerCase());
+    }
+    if (catalogError) $('status').textContent = '';
+    catalogError = false;
+    if (JSON.stringify(catalog) !== JSON.stringify(data)) {
+      catalog = data;
+      render();
+    }
+  } catch {
+    catalogError = true;
+    $('status').textContent = catalog
+      ? 'No se pudo actualizar el catálogo. Se muestra la última versión consultada.'
+      : 'No se pudo cargar el catálogo. Se reintentará automáticamente.';
+  }
+}
+document.addEventListener('visibilitychange', updateCatalog);
+setInterval(updateCatalog, 60000);
+void updateCatalog();
 setupSettings();
 window.addEventListener('eri-signout', () => {
   reset();

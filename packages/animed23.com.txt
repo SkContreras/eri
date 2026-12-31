@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name          AnimeD23
 // @package       animed23.com
-// @version       v0.1.2
+// @version       v0.1.3
 // @author ERI
 // @lang          es
 // @type bangumi
@@ -783,10 +783,10 @@ export default class extends Extension {
       const raw = await this.request('', {publicSource: true, timeoutMs: 8000,
         headers: {'Miru-Url': url, Accept: 'text/html,application/xhtml+xml', Referer: sourceUrl}});
       if (typeof raw !== 'string' || raw.length > MAX_HTML) throw Error('ERI_UNSUPPORTED_PAGE: Unsupported public HTML page.');
-      const packed = raw.length >= 8192 && typeof this.parsePublicPage === 'function'
-        ? await this.parsePublicPage(raw, url, sourceUrl)
-        : JSON.stringify(summarizePage(raw, url));
-      const doc = JSON.parse(packed);
+      // The native page parser is registered only for imported urlsource.*
+      // readers. This official extension owns its HTML parser at every size.
+      const doc = summarizePage(raw, url);
+      const packed = JSON.stringify(doc);
       doc.eriFrame=raw.match(/<iframe\b[^>]*\ssrc=["'](https:\/\/animed23\.online\/container\.php\?id=D23-[a-z0-9]+)["']/i)?.[1];
       // A large page is usable even when its projection cannot be retained.
       if (packed.length <= CACHE_UNITS) {
