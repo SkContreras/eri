@@ -1,6 +1,6 @@
 // ==MiruExtension==
 // @name         Animación libre
-// @version       v1.0.3
+// @version       v1.0.4
 // @author       サメeri
 // @lang         es
 // @license      MIT
@@ -82,6 +82,25 @@ function media(url) {
   return {type:"mp4",url,downloadAllowed:true,headers:{...HEADERS},subtitles:[]};
 }
 
+// <eri:urls>
+// Generado desde tools/extensions/native/urls.js
+function publicServer(url) {
+  if (typeof url !== "string" || url.length > 8192 || /[\s\\<>"'\x00-\x1f\x7f]/.test(url)) return false;
+  const host = /^https:\/\/((?:[a-z0-9-]+\.)+[a-z]{2,63})(?::443)?(?=\/|[?#]|$)/i.exec(url);
+  return !!host && !/\.(?:localhost|local|internal|lan|home|arpa)$/i.test(host[1]);
+}
+
+function directType(url) {
+  if (/^https:\/\/(?:www\.)?(?:streamtape\.[a-z]+|mega\.nz|mega\.co\.nz|(?:www\.)?mediafire\.com)\//i.test(url)) return "";
+  const path = url.split(/[?#]/, 1)[0];
+  return /\.mp4$/i.test(path) ? "mp4" : /\.m3u8$/i.test(path) ? "hls" : "";
+}
+
+function webOnly(url) {
+  return /^https:\/\/(?:[\w-]+\.)*mega\.(?:nz|co\.nz)(?:[/:?#]|$)/i.test(url);
+}
+// </eri:urls>
+
 export default class extends Extension {
   async load() {}
   async latest(page) { return Number(page)===1 ? [{...CARD}] : []; }
@@ -118,7 +137,9 @@ export default class extends Extension {
     const published=publishedMp4(film);
     if (!sources.includes(published)) sources.push(published);
     if (film.archive && !sources.includes(film.archive)) sources.push(film.archive);
-    return {...media(sources[0]),downloadAlternatives:sources.slice(1,9).map(media)};
+    const choices=sources.filter(publicServer).map(media);
+    if (!choices.length) return null;
+    return {...choices[0],downloadAlternatives:choices.slice(1,9),playbackAlternatives:choices.slice(1,9)};
   }
 
   async downloadEpisode(id) { return this._resolve(id); }

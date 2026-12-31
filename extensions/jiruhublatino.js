@@ -1,6 +1,6 @@
 // ==MiruExtension==
 // @name         JiruHub Latino
-// @version       v0.3.13
+// @version       v0.3.14
 // @discoverFilters true
 // @author       サメeri
 // @lang         es
@@ -13,7 +13,7 @@
 // ==/MiruExtension==
 // Autoría original: jephMD
 
-const API_URL = "https://raw.githubusercontent.com/jephersonRD/JiruHub/main/extensions/anime_db.json";
+const API_URL = "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/anime_db.json";
 const PAGE_SIZE = 20;
 
 function sha1_raw(bytes) {
@@ -83,6 +83,53 @@ function catalogCard(anime) {
     popularity: Number.isInteger(anime.popularity) ? anime.popularity : null
   };
 }
+
+// <eri:urls>
+// Generado desde tools/extensions/native/urls.js
+function publicServer(url) {
+  if (typeof url !== "string" || url.length > 8192 || /[\s\\<>"'\x00-\x1f\x7f]/.test(url)) return false;
+  const host = /^https:\/\/((?:[a-z0-9-]+\.)+[a-z]{2,63})(?::443)?(?=\/|[?#]|$)/i.exec(url);
+  return !!host && !/\.(?:localhost|local|internal|lan|home|arpa)$/i.test(host[1]);
+}
+
+function directType(url) {
+  if (/^https:\/\/(?:www\.)?(?:streamtape\.[a-z]+|mega\.nz|mega\.co\.nz|(?:www\.)?mediafire\.com)\//i.test(url)) return "";
+  const path = url.split(/[?#]/, 1)[0];
+  return /\.mp4$/i.test(path) ? "mp4" : /\.m3u8$/i.test(path) ? "hls" : "";
+}
+
+function webOnly(url) {
+  return /^https:\/\/(?:[\w-]+\.)*mega\.(?:nz|co\.nz)(?:[/:?#]|$)/i.test(url);
+}
+// </eri:urls>
+// <eri:media>
+// Generado desde tools/extensions/native/media.js
+const eriHost = url => /^https:\/\/([a-z0-9.-]+)(?::443)?(?=[/?#]|$)/i.exec(url)?.[1].toLowerCase() || "";
+function eriClean(value) {
+  return String(value || "").replace(/\\\//g,"/").replace(/&amp;|&#38;|\\u0026/gi,"&").trim();
+}
+function eriMedia(url, referer) {
+  if (typeof url !== "string") return null;
+  const type = directType(url);
+  const guarded = type === "mp4" && !url.includes("#") &&
+    /^https:\/\/[^/]+:183\//i.test(url) && publicServer(url.replace(":183/", "/"));
+  if (!type || (!guarded && !publicServer(url))) return null;
+  return {type,url,headers:{Referer:referer},...(guarded ? {downloadAllowed:false} : {})};
+}
+function eriLiteral(html, referer) {
+  if (typeof html !== "string") return null;
+  // Only player fields and media tags. Never execute a provider's JavaScript.
+  const fields = /(?:<(?:video|source)\b[^>]*?\s(?:data-)?src\s*=|(?:^|[{\s,])["']?(?:src|file|url)["']?\s*:)\s*["']([^"'<>\s]+)["']/gi;
+  for (const [,raw] of html.matchAll(fields)) {
+    let url = eriClean(raw);
+    if (url.startsWith("//")) url = "https:" + url;
+    if (url.startsWith("/") && eriHost(referer)) url = "https://" + eriHost(referer) + url;
+    const media = eriMedia(url, referer);
+    if (media) return media;
+  }
+  return null;
+}
+// </eri:media>
 
 export default class extends Extension {
   constructor() {
@@ -214,20 +261,9 @@ export default class extends Extension {
   }
 
   async watch(url) {
-    // URL directa de MP4 — reproducir sin procesamiento extra
-    if (/^https:\/\/[^\s]+?\.(mp4|m3u8)(?:[?#]|$)/i.test(url)) {
-      return {
-        type: /\.m3u8(?:[?#]|$)/i.test(url) ? "hls" : "mp4",
-        url: url,
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
-          "Referer": "https://www.1024terabox.com/",
-          "Origin": "https://www.1024terabox.com"
-        },
-        subtitles: []
-      };
-    }
-
+    const direct=eriMedia(url,"https://www.1024terabox.com/");
+    if (direct) return {...direct,headers:{...direct.headers,Origin:"https://www.1024terabox.com"},subtitles:[]};
+    if (!publicServer(url)) throw Error("Enlace no admitido");
     const surlMatch = url.match(/\/s\/([a-zA-Z0-9_-]+)/);
     const surl = surlMatch ? surlMatch[1] : null;
 
@@ -293,16 +329,6 @@ export default class extends Extension {
       }
     }
 
-    // Fallback: devolver URL tal cual original
-    return {
-      type: "mp4",
-      url: url,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
-        "Referer":    "https://www.1024terabox.com/",
-        "Origin":     "https://www.1024terabox.com"
-      },
-      subtitles: []
-    };
+    return {type:"browser",url};
   }
 }
