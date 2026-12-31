@@ -1,7 +1,7 @@
 async function eriPick(ctx,episode,items,referer=episode) {
   const choices=new Map(), seen=new Set();
   for (const item of items) {
-    const url=eriClean(item.url);
+    const url=eriPlayerLink(eriClean(item.url));
     if (!publicServer(url) || seen.has(url) || choices.size>=32) continue;
     const label=String(item.name || eriLabel(url)).replace(/[\x00-\x1f\x7f]/g," ").trim().slice(0,58);
     if (!label) continue;

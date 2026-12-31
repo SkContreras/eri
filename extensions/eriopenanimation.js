@@ -99,6 +99,13 @@ function directType(url) {
 function webOnly(url) {
   return /^https:\/\/(?:[\w-]+\.)*mega\.(?:nz|co\.nz)(?:[/:?#]|$)/i.test(url);
 }
+
+// Keep MEGA in the server menu. Only the host can open the SDK stream.
+function eriPlayerLink(url) {
+  if (!webOnly(url)) return url;
+  const match=/^https:\/\/(?:www\.)?mega\.(?:co\.)?nz\/(?:#!|embed\/!|(?:file|embed)\/)([A-Za-z0-9_-]{8})[!#]([A-Za-z0-9_-]{43})$/.exec(url);
+  return match ? "https://mega.nz/embed/"+match[1]+"#"+match[2] : url;
+}
 // </eri:urls>
 
 export default class extends Extension {

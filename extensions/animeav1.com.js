@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         AnimeAV1
 // @package       animeav1.com
-// @version       v0.1.6
+// @version       v0.1.7
 // @author       サメeri
 // @lang         es
 // @type         bangumi
@@ -56,6 +56,13 @@ function directType(url) {
 
 function webOnly(url) {
   return /^https:\/\/(?:[\w-]+\.)*mega\.(?:nz|co\.nz)(?:[/:?#]|$)/i.test(url);
+}
+
+// Keep MEGA in the server menu. Only the host can open the SDK stream.
+function eriPlayerLink(url) {
+  if (!webOnly(url)) return url;
+  const match=/^https:\/\/(?:www\.)?mega\.(?:co\.)?nz\/(?:#!|embed\/!|(?:file|embed)\/)([A-Za-z0-9_-]{8})[!#]([A-Za-z0-9_-]{43})$/.exec(url);
+  return match ? "https://mega.nz/embed/"+match[1]+"#"+match[2] : url;
 }
 // </eri:urls>
 // <eri:media>
@@ -202,6 +209,7 @@ async function eriPlayerMedia(ctx,html,url) {
   return eriLiteral(html,url);
 }
 function eriLabel(url) {
+  if (webOnly(url)) return "Mega";
   const host=eriHost(url).replace(/^www\./,"");
   return ({"voe.sx":"Voe","mp4upload.com":"MP4Upload","yourupload.com":"YourUpload",
     "archive.org":"Archive.org","mega.nz":"Mega","ok.ru":"OK.ru","ytplay.rpmvid.com":"RPMvid",
@@ -314,7 +322,7 @@ export default class extends Extension {
     // Keep download retries and older clients in the selected audio group.
     // New players can explicitly switch to any of the advertised groups.
     const pages = [...servers].filter(([, url]) => !target(url).guarded);
-    const serverChoices = Object.fromEntries(pages);
+    const serverChoices = Object.fromEntries(pages.map(([name,url])=>[name,eriPlayerLink(url)]));
     const list = name => ({
       "X-Servers": JSON.stringify(Object.fromEntries(
         pages.filter(([key]) => key.split(" · ")[0] === name.split(" · ")[0]),

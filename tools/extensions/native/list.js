@@ -1,4 +1,4 @@
-    const valid = servers.filter(s=>publicServer(s.url) && s.name && s.name.length<=60 && !/[\x00-\x1f\x7f]/.test(s.name)).slice(0,32);
+    const valid = servers.filter(s=>publicServer(s.url) && s.name && s.name.length<=60 && !/[\x00-\x1f\x7f]/.test(s.name)).slice(0,32).map(s=>({...s,url:eriPlayerLink(s.url)}));
     if (!valid.length) return {type:"browser",url:pageUrl};
     const priority = ({ name, url }) => {
       if (webOnly(url)) return PRIORITY.length + 1;
@@ -42,7 +42,7 @@
       }
     }
 
-    // Nada extraíble: devolvemos la lista para que se elija a mano.
+    // Nada extraÃ­ble: devolvemos la lista para que se elija a mano.
     return {
       type: "browser",
       url: pageUrl,

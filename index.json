@@ -2,7 +2,7 @@
   {
     "name": "AnimeAV1",
     "package": "animeav1.com",
-    "version": "v0.1.6",
+    "version": "v0.1.7",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -10,12 +10,12 @@
     "webSite": "https://animeav1.com",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animeav1.com.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animeav1.com.js",
-    "sha256": "c628f05bcadd12857bffef2a9f15ac36b9f54a3ae7782753d342c1aa691a0a46"
+    "sha256": "80a596ab3600e2cde1d0ed2105098de376a48226a7c38f86b274012f9bfad996"
   },
   {
     "name": "AnimeD23",
     "package": "animed23.com",
-    "version": "v0.1.5",
+    "version": "v0.1.6",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -23,11 +23,11 @@
     "webSite": "https://wvw.animed23.com",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animed23.com.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animed23.com.js",
-    "sha256": "223344962b09e19a30d6ff11cddfbbe3a72ef02df0d702f748a83cbf48676046"
+    "sha256": "8b6a30b6728cf01ed06685ea35c1b69884990780a12da551e2e35ec1b5d23c36"
   },
   {
     "name": "AnimeFenix",
-    "version": "v0.2.8",
+    "version": "v0.2.9",
     "author": "サメeri",
     "lang": "es",
     "license": "MIT",
@@ -37,12 +37,12 @@
     "webSite": "https://ww1.animefenix.vip",
     "description": "Anime en español vía AnimeFenix (scraping directo)",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animefenix.vip.js",
-    "sha256": "e5a6747cbcb54e0efdf122f633ec08b89ec3f18b425a762d6c03250622da7b20"
+    "sha256": "200a1a853f6908e00001000b124694b2c6282459333f4cce68431653718a7e42"
   },
   {
     "name": "AnimeFLV",
     "package": "animeflv.at",
-    "version": "v0.1.4",
+    "version": "v0.1.5",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -50,12 +50,12 @@
     "webSite": "https://animeflv.at",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animeflv.at.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animeflv.at.js",
-    "sha256": "4b29725ef9a916847227d3ee37f3eb4d267a97db85d7503ff8f2f690f1a6f4df"
+    "sha256": "00e2a056f83b4ab084584dabdcd64b02656609006011a975bf3aea32eea502f1"
   },
   {
     "name": "AnimeX",
     "package": "animex.one",
-    "version": "v0.1.5",
+    "version": "v0.1.6",
     "author": "サメeri",
     "lang": "en",
     "type": "bangumi",
@@ -63,12 +63,12 @@
     "webSite": "https://animex.one",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animex.one.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animex.one.js",
-    "sha256": "e77b85d6595d97d99c751113e41b74939302bb58964899edfaec0764eb194168"
+    "sha256": "d1e7950cae7ea5d8f05d9e9b04f26e71fe55013443896cda3006f2278200443b"
   },
   {
     "name": "AnimeYT",
     "package": "animeyt.cc",
-    "version": "v0.2.4",
+    "version": "v0.2.5",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -76,12 +76,12 @@
     "webSite": "https://animeyt.cc",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animeyt.cc.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animeyt.cc.js",
-    "sha256": "5f1e2ab813cc0a6184c066d4199717972ac445e6cc1f94851c8d6d24e24cbe0d"
+    "sha256": "356aeeda5a808c884d8b3854ddf154e5fd7bb120c753c7fff6c43c2ab870d8d8"
   },
   {
     "name": "HentaiLA",
     "package": "hentaila.com",
-    "version": "v0.1.4",
+    "version": "v0.1.5",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -90,11 +90,11 @@
     "webSite": "https://hentaila.com",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/hentaila.com.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/hentaila.com.js",
-    "sha256": "261968ee32f448aa07f618b8b323f0016ba42d15c72b731f02174c6d10044e48"
+    "sha256": "7b3c6568aeb261e9df20a149f5d551eb89f016f444b121982a2ea9b992c230a6"
   },
   {
     "name": "JiruHub Latino",
-    "version": "v0.3.14",
+    "version": "v0.3.15",
     "discoverFilters": "true",
     "author": "サメeri",
     "lang": "es",
@@ -105,12 +105,12 @@
     "webSite": "https://www.1024terabox.com",
     "nsfw": "false",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jiruhublatino.js",
-    "sha256": "eb8f8c65d7251447f5f7357f167cb0857eb400464e9d5855e190a947f586a45b"
+    "sha256": "6900589deeba0a86ad48904e1362a3088db869f834971c7321563667ee30d8e2"
   },
   {
     "name": "JKAnime",
     "package": "jkanime.net",
-    "version": "v0.2.8",
+    "version": "v0.2.9",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -118,12 +118,12 @@
     "webSite": "https://jkanime.net",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/jkanime.net.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jkanime.net.js",
-    "sha256": "73ae47fc9603d0ca0c3cf9f6f932b8fb8b8ebf43efe689dc31238ba2653b9128"
+    "sha256": "9c5abbba774752249e0d0b42f662b07a8ea4bcd51dad42f586fbac8e82c9b11a"
   },
   {
     "name": "Katanime",
     "package": "katanime.net",
-    "version": "v0.1.4",
+    "version": "v0.1.5",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -131,12 +131,12 @@
     "webSite": "https://katanime.net",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/katanime.net.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/katanime.net.js",
-    "sha256": "a081456d93c976a920d2b637f88a3a5b68acdc4b9a5b5de601e2abaa3e8b1e73"
+    "sha256": "2ba1db2f0d6257fc9f76d4c4800bfc731566ff3a37c16cc8e52adaefc708e7e2"
   },
   {
     "name": "Kotomare",
     "package": "kotomare.com",
-    "version": "v1.0.4",
+    "version": "v1.0.5",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -146,7 +146,7 @@
     "description": "Lector independiente de Kotomare para Eri. Selección de audio y reproducción local cuando está disponible.",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/kotomare.com.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/kotomare.com.js",
-    "sha256": "4f24809d93f8d9feb0f8784490c4a0f00b5dd7f0623fc1b3462f49f5fe003b4c"
+    "sha256": "a83c95c2374bdeea182c7880dd9a5403e2b294f4eb2e625dba54f37ca8b0776f"
   },
   {
     "name": "MangaDex",
@@ -164,7 +164,7 @@
   },
   {
     "name": "TioAnime",
-    "version": "v0.2.12",
+    "version": "v0.2.13",
     "author": "サメeri",
     "lang": "es",
     "license": "MIT",
@@ -174,11 +174,11 @@
     "webSite": "https://tioanime.com",
     "description": "Anime en español Latino vía TioAnime (scraping directo)",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tioanime.js",
-    "sha256": "0945393e947fe985c44c55930f3b53267d507c7c52969e9397efa7a9a6faee02"
+    "sha256": "3550225e1f5ea03c48d9670f6cc25ef7c08a9b5ce007829443f7de8c1efd06e7"
   },
   {
     "name": "TioHentai",
-    "version": "v0.2.7",
+    "version": "v0.2.8",
     "author": "サメeri",
     "lang": "es",
     "license": "MIT",
@@ -189,6 +189,6 @@
     "webSite": "https://tiohentai.com",
     "description": "Catálogo y episodios de TioHentai",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tiohentai.js",
-    "sha256": "36c6727664623dba596a4348892465010c8ae94e89c9b3ea375a43e1dfdd3c6e"
+    "sha256": "b7d1c34d8a80ba6de48f9691a1bee1316181680b3397443cf0e46d1cfa76e302"
   }
 ]

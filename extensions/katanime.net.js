@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         Katanime
 // @package       katanime.net
-// @version       v0.1.4
+// @version       v0.1.5
 // @author       サメeri
 // @lang         es
 // @type         bangumi
@@ -71,6 +71,13 @@ function directType(url) {
 
 function webOnly(url) {
   return /^https:\/\/(?:[\w-]+\.)*mega\.(?:nz|co\.nz)(?:[/:?#]|$)/i.test(url);
+}
+
+// Keep MEGA in the server menu. Only the host can open the SDK stream.
+function eriPlayerLink(url) {
+  if (!webOnly(url)) return url;
+  const match=/^https:\/\/(?:www\.)?mega\.(?:co\.)?nz\/(?:#!|embed\/!|(?:file|embed)\/)([A-Za-z0-9_-]{8})[!#]([A-Za-z0-9_-]{43})$/.exec(url);
+  return match ? "https://mega.nz/embed/"+match[1]+"#"+match[2] : url;
 }
 // </eri:urls>
 // <eri:media>
@@ -217,6 +224,7 @@ async function eriPlayerMedia(ctx,html,url) {
   return eriLiteral(html,url);
 }
 function eriLabel(url) {
+  if (webOnly(url)) return "Mega";
   const host=eriHost(url).replace(/^www\./,"");
   return ({"voe.sx":"Voe","mp4upload.com":"MP4Upload","yourupload.com":"YourUpload",
     "archive.org":"Archive.org","mega.nz":"Mega","ok.ru":"OK.ru","ytplay.rpmvid.com":"RPMvid",
@@ -233,7 +241,7 @@ function eriOrder(url) {
 async function eriPick(ctx,episode,items,referer=episode) {
   const choices=new Map(), seen=new Set();
   for (const item of items) {
-    const url=eriClean(item.url);
+    const url=eriPlayerLink(eriClean(item.url));
     if (!publicServer(url) || seen.has(url) || choices.size>=32) continue;
     const label=String(item.name || eriLabel(url)).replace(/[\x00-\x1f\x7f]/g," ").trim().slice(0,58);
     if (!label) continue;
@@ -390,8 +398,8 @@ export default class extends Extension {
     const players = html.matchAll(/<li\b[^>]*data-lang="([^"]+)"[^>]*>\s*(<a\b[^>]*data-player="[^"]+"[^>]*>)/gi);
     const rows=[];
     const entries=[...players].filter(([,language])=>language===attr(section,"data-default-lang"));
-    const rank=entry=>["mp4upload","voe","yourupload","okru","filemoon","streamtape"].indexOf(attr(entry[2],"data-player-name").toLowerCase());
-    const candidates=entries.filter(p=>rank(p)>=0).sort((a,b)=>rank(a)-rank(b)).slice(0,5);
+    const rank=entry=>["mp4upload","voe","yourupload","okru","filemoon","streamtape","mega"].indexOf(attr(entry[2],"data-player-name").toLowerCase());
+    const candidates=entries.filter(p=>rank(p)>=0).sort((a,b)=>rank(a)-rank(b)).slice(0,32);
     if (!endpoint || !endpoint.startsWith(base+"/")) return {type:"browser",url};
     const resolvePlayer=async ([,language,player])=>{
 

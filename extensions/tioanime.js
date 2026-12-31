@@ -1,6 +1,6 @@
 // ==JiruHubExtension==
 // @name         TioAnime
-// @version       v0.2.12
+// @version       v0.2.13
 // @author       サメeri
 // @lang         es
 // @license      MIT
@@ -56,6 +56,13 @@ function directType(url) {
 
 function webOnly(url) {
   return /^https:\/\/(?:[\w-]+\.)*mega\.(?:nz|co\.nz)(?:[/:?#]|$)/i.test(url);
+}
+
+// Keep MEGA in the server menu. Only the host can open the SDK stream.
+function eriPlayerLink(url) {
+  if (!webOnly(url)) return url;
+  const match=/^https:\/\/(?:www\.)?mega\.(?:co\.)?nz\/(?:#!|embed\/!|(?:file|embed)\/)([A-Za-z0-9_-]{8})[!#]([A-Za-z0-9_-]{43})$/.exec(url);
+  return match ? "https://mega.nz/embed/"+match[1]+"#"+match[2] : url;
 }
 // </eri:urls>
 // <eri:media>
@@ -202,6 +209,7 @@ async function eriPlayerMedia(ctx,html,url) {
   return eriLiteral(html,url);
 }
 function eriLabel(url) {
+  if (webOnly(url)) return "Mega";
   const host=eriHost(url).replace(/^www\./,"");
   return ({"voe.sx":"Voe","mp4upload.com":"MP4Upload","yourupload.com":"YourUpload",
     "archive.org":"Archive.org","mega.nz":"Mega","ok.ru":"OK.ru","ytplay.rpmvid.com":"RPMvid",
@@ -531,7 +539,7 @@ export default class extends Extension {
 
 // <eri:list>
 // Generado desde tools/extensions/native/list.js
-    const valid = servers.filter(s=>publicServer(s.url) && s.name && s.name.length<=60 && !/[\x00-\x1f\x7f]/.test(s.name)).slice(0,32);
+    const valid = servers.filter(s=>publicServer(s.url) && s.name && s.name.length<=60 && !/[\x00-\x1f\x7f]/.test(s.name)).slice(0,32).map(s=>({...s,url:eriPlayerLink(s.url)}));
     if (!valid.length) return {type:"browser",url:pageUrl};
     const priority = ({ name, url }) => {
       if (webOnly(url)) return PRIORITY.length + 1;
@@ -575,7 +583,7 @@ export default class extends Extension {
       }
     }
 
-    // Nada extraíble: devolvemos la lista para que se elija a mano.
+    // Nada extraÃ­ble: devolvemos la lista para que se elija a mano.
     return {
       type: "browser",
       url: pageUrl,

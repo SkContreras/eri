@@ -61,6 +61,7 @@ async function eriPlayerMedia(ctx,html,url) {
   return eriLiteral(html,url);
 }
 function eriLabel(url) {
+  if (webOnly(url)) return "Mega";
   const host=eriHost(url).replace(/^www\./,"");
   return ({"voe.sx":"Voe","mp4upload.com":"MP4Upload","yourupload.com":"YourUpload",
     "archive.org":"Archive.org","mega.nz":"Mega","ok.ru":"OK.ru","ytplay.rpmvid.com":"RPMvid",

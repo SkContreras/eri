@@ -98,3 +98,14 @@ test('AnimeFLV keeps direct MP4 and web mirrors while rejecting unsupported addr
   assert.equal(result.downloadAllowed,false);
   assert.deepEqual(Object.keys(result.serverChoices),['MP4Upload','Mega']);
 });
+test('MEGA file and legacy embeds converge, incomplete links stay web-only',()=>{
+  const {eriPlayerLink,webOnly}=require('node:vm').runInNewContext(
+    require('node:fs').readFileSync('tools/extensions/native/urls.js','utf8')+'\n({eriPlayerLink,webOnly})');
+  const key='a'.repeat(43);
+  for(const path of ['embed/!abcdefgh!', '#!abcdefgh!', 'file/abcdefgh#','embed/abcdefgh#']){
+    const link=eriPlayerLink('https://mega.co.nz/'+path+key);
+    assert.equal(link,'https://mega.nz/embed/abcdefgh#'+key);
+    assert.equal(webOnly(link),true);
+  }
+  for(const u of ['https://mega.nz/embed/demo','https://mega.nz.evil.org/file/abcdefgh#'+key,'https://mega.nz/folder/abcdefgh#'+key]) assert.equal(eriPlayerLink(u),u);
+});
