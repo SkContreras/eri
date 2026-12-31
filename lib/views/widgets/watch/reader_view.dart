@@ -1,3 +1,5 @@
+import 'package:jiruhub/controllers/watch/comic_controller.dart';
+import 'package:jiruhub/models/manga_setting.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/utils/layout.dart';
@@ -31,32 +33,26 @@ class ReaderView<T extends ReaderController<Object?>> extends StatelessWidget {
                 c.showControlPanel();
               }
             },
-            child: content,
-          ),
-
-          // 点击中间显示控制面板
-          // 左边上一页右边下一页
-          if (c.error.value.isEmpty)
-            Positioned(
-              top: 120,
-              bottom: 120,
-              left: 0,
-              right: 0,
-              child: GestureDetector(
-                onTapDown: (TapDownDetails details) {
-                  final xPos = details.globalPosition.dx;
-                  final width = LayoutUtils.width;
-                  final unitWidth = width / 3;
-                  if (xPos < unitWidth) {
-                    return c.previousPage();
-                  }
-                  if (xPos > unitWidth * 2) {
-                    return c.nextPage();
-                  }
-                  c.isShowControlPanel.value = !c.isShowControlPanel.value;
-                },
-              ),
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTapUp: (details) {
+                if (c.error.value.isNotEmpty) return;
+                final unit = context.size!.width / 3;
+                final x = details.localPosition.dx;
+                final rtl =
+                    c is ComicController &&
+                    c.readType.value == MangaReadMode.rightToLeft;
+                if (x < unit) return rtl ? c.nextPage() : c.previousPage();
+                if (x > 2 * unit) return rtl ? c.previousPage() : c.nextPage();
+                if (c.isShowControlPanel.value) {
+                  c.isShowControlPanel.value = false;
+                } else {
+                  c.showControlPanel();
+                }
+              },
+              child: content,
             ),
+          ),
 
           if (c.isShowControlPanel.value) ...[
             // 顶部控制

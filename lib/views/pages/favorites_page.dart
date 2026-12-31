@@ -1,4 +1,6 @@
 import 'package:jiruhub/views/widgets/anilist_retry.dart';
+import 'package:jiruhub/edition.dart';
+import 'reading_shelf.dart';
 import 'package:jiruhub/views/achievements/showcase.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/services/app_resources.dart';
@@ -540,6 +542,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     }
     return Scaffold(
       appBar: AppBar(title: Text(_title(context)), actions: [
+        if (!isTvEdition && widget.type != ExtensionType.bangumi) const ReadingShelfButton(compact:true),
         if (widget.type == null) const MedalButton(compact: true),
       ]),
       body: Column(
@@ -568,6 +571,7 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
               children: [
                 SectionHeading(_title(context)),
                 Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  if (!isTvEdition && widget.type != ExtensionType.bangumi) const ReadingShelfButton(),
                   if (widget.type == null) const MedalButton(),
                   if (_showAniList) _syncControls(context),
                 ]),

@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Viñetas de ejemplo",
+    "version": "v1.0.0",
+    "author": "サメeri",
+    "lang": "es",
+    "license": "MIT",
+    "package": "example.manga",
+    "type": "manga",
+    "webSite": "https://example.org",
+    "url": "extensions/example.manga.js",
+    "sha256": "6d84528a983a67d68feffaf83f8985686dfc1f26b9b00728e33711835a339c31"
+  },
+  {
+    "name": "Novelas de ejemplo",
+    "version": "v1.0.0",
+    "author": "サメeri",
+    "lang": "es",
+    "license": "MIT",
+    "package": "example.novel",
+    "type": "fikushon",
+    "webSite": "https://example.org",
+    "url": "extensions/example.novel.js",
+    "sha256": "58badf63032c1897e00993f0dd87ce0f903b5c9f8d7e98f67a3900a0b423a97e"
+  }
+]

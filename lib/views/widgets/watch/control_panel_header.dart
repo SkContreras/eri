@@ -1,5 +1,6 @@
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/material.dart';
+import 'reading_actions.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/watch/reader_controller.dart';
@@ -47,6 +48,15 @@ class _ControlPanelHeaderState<T extends ReaderController<Object?>>
     );
   }
 
+  void _actions(T reader) {
+    if (reader.playList.isEmpty) return;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ReadingActions(reader),
+    );
+  }
+
   Widget _buildAndroid(BuildContext context) {
     final reader = Get.find<T>(tag: widget.tag);
     return SafeArea(
@@ -56,6 +66,11 @@ class _ControlPanelHeaderState<T extends ReaderController<Object?>>
         child: AppBar(
           title: Text(reader.title),
           actions: [
+            IconButton(
+              tooltip: 'Lectura y progreso',
+              onPressed: () => _actions(reader),
+              icon: const Icon(Icons.bookmark_add_outlined),
+            ),
             IconButton(
               onPressed: () => showModalBottomSheet<void>(
                 context: context,
@@ -91,9 +106,11 @@ class _ControlPanelHeaderState<T extends ReaderController<Object?>>
       child: DragToMoveArea(
         child: Row(
           children: [
-            const fluent.IconButton(
-              icon: Icon(fluent.FluentIcons.back),
-              onPressed: RouterUtils.pop,
+            fluent.IconButton(
+              icon: const Icon(fluent.FluentIcons.back),
+              onPressed: reader.offline
+                  ? () => Navigator.of(context).pop()
+                  : RouterUtils.pop,
             ),
             const SizedBox(width: 16),
             Expanded(
@@ -103,11 +120,15 @@ class _ControlPanelHeaderState<T extends ReaderController<Object?>>
                     ? reader.playList[index].name
                     : '';
                 return Text(
-                  reader.title + chapter,
+                  '${reader.title} · $chapter',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 );
               }),
+            ),
+            fluent.IconButton(
+              icon: const Icon(Icons.bookmark_add_outlined, size: 19),
+              onPressed: () => _actions(reader),
             ),
             fluent.FlyoutTarget(
               controller: settings,

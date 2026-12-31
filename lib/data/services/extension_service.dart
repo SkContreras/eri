@@ -781,7 +781,7 @@ class ExtensionService {
     return runExtension(() async {
       final instance = '${className}Instance';
       final arg = jsonEncode(url);
-      final expression = forDownload && extension.type == ExtensionType.bangumi
+      final expression = forDownload
           ? 'typeof $instance.downloadEpisode === "function"'
             '? $instance.downloadEpisode($arg): $instance.watch($arg)'
           : '$instance.watch($arg)';
@@ -840,10 +840,20 @@ class ExtensionService {
           return result;
         case ExtensionType.manga:
           final result = ExtensionMangaWatch.fromJson(data);
-          result.headers ??= await _defaultHeaders;
+          if (result.urls.isEmpty || result.urls.length > 3000 ||
+              result.urls.any((url) => !ImportedExtension.web(url))) {
+            throw const FormatException('No hay páginas públicas válidas.');
+          }
+          result.headers = PublicCoverRequest.headers(result.urls.first,
+              result.headers ?? {'Referer': extension.webSite,
+                'User-Agent': JiruHubStorage.getUASetting().toString()});
           return result;
         default:
-          return ExtensionFikushonWatch.fromJson(data);
+          final novel = ExtensionFikushonWatch.fromJson(data);
+          if (novel.content.isEmpty || novel.content.length > 100000) {
+            throw const FormatException('No hay texto válido.');
+          }
+          return novel;
       }
     });
   }

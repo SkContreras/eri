@@ -143,6 +143,15 @@ class _ComicReaderContentState extends State<ComicReaderContent> {
                         scrollOffsetController: _c.scrollOffsetController,
                         itemBuilder: (context, index) {
                           final url = images[index];
+                          if (_c.offline) {
+                            return Image.file(
+                              File(url),
+                              fit: BoxFit.fitWidth,
+                              width: double.infinity,
+                              errorBuilder: (_, __, ___) =>
+                                  const Center(child: Icon(Icons.broken_image)),
+                            );
+                          }
                           return CacheNetWorkImagePic(
                             url,
                             fit: BoxFit.fitWidth,
@@ -166,14 +175,20 @@ class _ComicReaderContentState extends State<ComicReaderContent> {
                   final url = images[index];
                   return Container(
                     padding: EdgeInsets.symmetric(horizontal: viewPadding),
-                    child: CacheNetWorkImagePic(
-                      url,
-                      mode: ExtendedImageMode.gesture,
-                      key: ValueKey(url),
-                      fit: BoxFit.contain,
-                      placeholder: _buildPlaceholder(context),
-                      headers: chapter.headers,
-                    ),
+                    child: _c.offline
+                        ? ExtendedImage.file(
+                            File(url),
+                            mode: ExtendedImageMode.gesture,
+                            fit: BoxFit.contain,
+                          )
+                        : CacheNetWorkImagePic(
+                            url,
+                            mode: ExtendedImageMode.gesture,
+                            key: ValueKey(url),
+                            fit: BoxFit.contain,
+                            placeholder: _buildPlaceholder(context),
+                            headers: chapter.headers,
+                          ),
                   );
                 },
               );

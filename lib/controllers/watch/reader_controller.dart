@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:jiruhub/services/reader/offline_reader.dart';
+import 'package:jiruhub/services/reader/reader_library.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
@@ -30,6 +32,29 @@ abstract class ReaderController<T> extends GetxController {
     required this.anilistID,
     this.cover,
   });
+
+  bool get offline => runtime is OfflineReader;
+  String get series => offline
+      ? detailUrl
+      : readerId([runtime.extension.package, detailUrl, episodeGroupId]);
+  Future<void> downloadChapter(
+    ChapterTransfer transfer,
+    void Function(int, int) progress,
+  ) async {
+    final ep = playList[index.value];
+    final library = ReaderLibrary.profile();
+    final data = await runtime.watchForDownload(ep.url);
+    await library.download(
+      transfer: transfer,
+      progress: progress,
+      series: series,
+      chapter: ep.url,
+      title: title,
+      name: ep.name,
+      number: ep.episodeNumber,
+      data: data,
+    );
+  }
 
   final watchData = Rx<T?>(null);
   final error = ''.obs;
@@ -68,12 +93,40 @@ abstract class ReaderController<T> extends GetxController {
   void _onScroll() {
     final positions = itemPositionsListener.itemPositions.value;
     if (positions.isNotEmpty && hasCurrentChapter) {
-      recordPage(positions.first.index);
+      final visible = positions.where(
+        (p) => p.itemTrailingEdge > 0 && p.itemLeadingEdge < 1,
+      );
+      if (visible.isNotEmpty) {
+        recordPage(visible.map((p) => p.index).reduce((a, b) => a < b ? a : b));
+      }
     }
   }
 
+  Timer? _debounce;
+  Future<void> _writes = Future.value();
+  void _bookmark() {
+    _debounce?.cancel();
+    final source = runtime;
+    final selected = _loadedChapter;
+    if (source is! OfflineReader || selected == null) return;
+    final page = _page;
+    final file = source.chapters[selected].bookmark;
+    _writes = _writes
+        .then((_) async {
+          await file.writeAsString(page.toString());
+        })
+        .catchError((Object e) {
+          debugPrint('Bookmark failed (${e.runtimeType})');
+        });
+  }
+
   void recordPage(int page) {
+    if (_page == page) return;
     _page = page;
+    if (offline && hasCurrentChapter) {
+      _debounce?.cancel();
+      _debounce = Timer(const Duration(milliseconds: 400), _bookmark);
+    }
   }
 
   @protected
@@ -96,6 +149,18 @@ abstract class ReaderController<T> extends GetxController {
     return 0;
   }
 
+  @protected
+  void leavingChapter(int selected, T data, int page) {}
+
+  void _leaveChapter() {
+    _bookmark();
+    final selected = _loadedChapter;
+    final chapter = watchData.value;
+    if (selected != null && chapter != null && !offline) {
+      leavingChapter(selected, chapter, _page);
+    }
+  }
+
   Future<void> getContent() async {
     if (_closed) return;
     final selected = index.value;
@@ -103,6 +168,7 @@ abstract class ReaderController<T> extends GetxController {
     final request = _request = DiscoverCancellation(useDiscoveryLimits: false);
     bool current() =>
         !_closed && identical(_request, request) && selected == index.value;
+    _leaveChapter();
     error.value = '';
     watchData.value = null;
     _loadedChapter = null;
@@ -112,7 +178,12 @@ abstract class ReaderController<T> extends GetxController {
       // dispatch the last one, and cancel queued work on switch or exit.
       await Future<void>.value();
       if (!current()) return;
-      final resume = _restore && selected == playIndex ? _resume : null;
+      final source = runtime;
+      final resume = source is OfflineReader
+          ? _writes.then((_) => source.chapters[selected].position())
+          : _restore && selected == playIndex
+          ? _resume
+          : null;
       final chapter =
           await request.run(() => runtime.watch(playList[selected].url)) as T;
       if (!current()) return;
@@ -174,7 +245,8 @@ abstract class ReaderController<T> extends GetxController {
   @override
   void onClose() {
     if (_closed) return;
-    if (hasCurrentChapter) {
+    _leaveChapter();
+    if (!offline && hasCurrentChapter) {
       final count = pageCount(watchData.value as T);
       if (count > 0) unawaited(_saveProgress(index.value, count));
     }
