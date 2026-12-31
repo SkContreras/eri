@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/media/android_home_preview.dart';
 import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
 import 'package:jiruhub/edition.dart';
@@ -24,7 +25,6 @@ import 'dart:io';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:jiruhub/models/home_media_preferences.dart';
 import 'package:jiruhub/models/home_trailer_audio.dart';
-import 'package:jiruhub/services/media/preview_session.dart';
 import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/services/media/episode_render_mode.dart';
 import 'package:jiruhub/data/providers/hero_tmdb_artwork.dart';
@@ -83,7 +83,8 @@ import 'package:jiruhub/services/external_browser_service.dart';
 part 'settings_categories.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, this.account = false});
+  const SettingsPage({super.key, this.account = false, this.profiles = false});
+  final bool profiles;
   final bool account;
 
   @override
@@ -544,6 +545,7 @@ class _SettingsPageState extends State<SettingsPage> {
           SettingsRadiosTile<String>(
             title: 'settings.theme'.i18n,
             itemNameValue: {
+              _t('Eri · Como en escritorio', 'Eri · Desktop style'): 'eri',
               'settings.theme-system'.i18n: 'system',
               'settings.theme-light'.i18n: 'light',
               'settings.theme-dark'.i18n: 'dark',
@@ -552,7 +554,7 @@ class _SettingsPageState extends State<SettingsPage> {
             buildSubtitle: () => 'settings.theme-subtitle'.i18n,
             applyValue: (value) => Get.find<ApplicationController>().changeTheme(value),
             buildGroupValue: () {
-              return Get.find<ApplicationController>().themeText.value;
+              return Get.find<ApplicationController>().mobileTheme;
             },
           ),
       ],
@@ -1392,7 +1394,7 @@ class _SettingsPageState extends State<SettingsPage> {
               'Start YouTube previews when a recommendation appears. If the browser blocks sound, previews start muted.'):
             _t('El perfil económico desactiva los reproductores integrados.','Economy mode disables embedded players.'),
           onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.homeAutoplay,v)),
-        SettingsSwitchTile(
+        if (!Platform.isAndroid) SettingsSwitchTile(
           title:_t('Reproducción automática en las fichas','Autoplay on anime details'),
           enabled:prefs.profile.autoplay,
           buildValue:()=>JiruHubStorage.detailAutoplay,
@@ -1402,7 +1404,7 @@ class _SettingsPageState extends State<SettingsPage> {
         SettingsSwitchTile(
           title:_t('Sonido de los avances','Trailer sound'),
           buildValue:()=>JiruHubStorage.trailerAudio.soundEnabled,
-          buildSubtitle:()=>_t('Se aplica a Inicio y a las fichas. Recordamos el volumen que elijas en el reproductor.',
+          buildSubtitle:()=>Platform.isAndroid ? _t('Sonido inicial del carrusel de Inicio.', 'Initial sound on Home.') : _t('Se aplica a Inicio y a las fichas. Recordamos el volumen que elijas en el reproductor.',
             'Applies to Home and anime details. The player remembers your volume.'),
           onChanged:JiruHubStorage.setTrailerSound),
         SettingsSwitchTile(title:_t('Reproductor integrado de YouTube','Embedded YouTube player'),
@@ -1411,7 +1413,7 @@ class _SettingsPageState extends State<SettingsPage> {
           buildSubtitle:()=>PreviewRecovery.shared.safeMode
             ? _t('Este permiso se aplicará al volver a abrir Sameeri. Desactívalo para mantener los avances integrados apagados.',
               'This permission applies on the next normal start. Turn it off to keep embedded trailers disabled.')
-            : embeddedYouTubeAvailable?_t('Permitir conexiones con YouTube para avances integrados.','Allow YouTube connections for embedded previews.'):
+            : homeEmbedAvailable?_t('Permitir conexiones con YouTube para avances integrados.','Allow YouTube connections for embedded previews.'):
             _t('El permiso se guarda, pero la integración nativa no está disponible en esta configuración.','Permission is saved, but native integration is unavailable in this configuration.'),
           buildValue:()=>_setting(SettingKey.homeYouTubePreview,false),
           onChanged:(v)=>JiruHubStorage.setSetting(SettingKey.homeYouTubePreview,v)),
@@ -1686,7 +1688,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final content = StreamBuilder<BoxEvent>(
       stream: _changes,
       builder: (context, _) => SettingsCategoryLayout(
-        initialCategory: widget.account ? 'account' : null,
+        initialCategory: widget.account ? 'account' : widget.profiles ? 'profiles' : null,
         title: 'common.settings'.i18n,
         searchHint: _t('Buscar en ajustes', 'Search settings'),
         noResults: _t(
@@ -1696,7 +1698,13 @@ class _SettingsPageState extends State<SettingsPage> {
         categories: _categories(),
       ),
     );
-    if (Platform.isAndroid) return Scaffold(body: SafeArea(child: content));
+    if (Platform.isAndroid) return Scaffold(
+      appBar: widget.account || widget.profiles ? AppBar(
+        toolbarHeight: 48,
+        title: Text(widget.account ? _t('Cuentas vinculadas', 'Linked accounts') : _t('Perfiles', 'Profiles')),
+      ) : null,
+      body: SafeArea(child: content),
+    );
     if (!Get.isRegistered<PaletteController>()) return content;
     final palette = Get.find<PaletteController>();
     final base = Theme.of(context);

@@ -102,7 +102,8 @@ void main() {
           ]);
         }
       }
-      expect(DetailMetadataIdentity.usesUnifiedCatalog(android: true), isFalse);
+      expect(DetailMetadataIdentity.usesUnifiedCatalog(android: true), isTrue);
+      expect(DetailMetadataIdentity.usesUnifiedCatalog(android: true, tv: true), isFalse);
       expect(DetailMetadataIdentity.usesUnifiedCatalog(android: false), isTrue);
     },
   );

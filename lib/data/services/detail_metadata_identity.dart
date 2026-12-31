@@ -20,7 +20,7 @@ abstract final class DetailMetadataIdentity {
     if (!saved && current()) await search();
   }
 
-  static bool usesUnifiedCatalog({required bool android}) => !android;
+  static bool usesUnifiedCatalog({required bool android, bool tv = false}) => !android || !tv;
 
   static int? homeId(
     Object? saved,

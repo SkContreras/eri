@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:jiruhub/views/pages/detail_page.dart';
 import 'package:jiruhub/services/app_resources.dart';
 import 'dart:async';
@@ -307,6 +308,11 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
 
   void _searchTitle(String title, {bool animeOnly = false, int? animeId}) {
     ++_openGeneration;
+    if (Platform.isAndroid) {
+      Get.find<MainController>().searchMobile(title,
+          type: animeOnly ? ExtensionType.bangumi : null, mediaId: animeId);
+      return;
+    }
     Get.find<MainController>().changeTab(1);
     router.go(DiscoverNavigation.searchLocation(title,
       type: animeOnly ? ExtensionType.bangumi : null, mediaId: animeId));
@@ -821,7 +827,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
               (source) => adultAllowed || !source.extension.nsfw,
             );
             return EriStart(
-              desktop: true, hasSources: ready,
+              desktop: !Platform.isAndroid, hasSources: ready,
               onStart: () {
                 if (ready) {
                   _searchTitle('');
@@ -857,10 +863,9 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
       if (showHomeConsent) _homeConsent(),
       if (!online && !showHomeConsent)
         Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
-          Expanded(child: Text('home.offline-note'.i18n, style: const TextStyle(color: Colors.white70))),
+          Expanded(child: Text('home.offline-note'.i18n, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))),
           TextButton(onPressed: () {
-            Get.find<MainController>().changeTab(4);
-            router.go('/settings');
+            openEriPage(context, '/settings');
           }, child: Text('home.privacy-link'.i18n)),
         ])),
       const SizedBox(height: 23),
@@ -919,7 +924,7 @@ class _StreamingHomeState extends State<StreamingHome> with WidgetsBindingObserv
                 child: Text(
                   _catalog.loading
                       ? 'Cargando catálogo…' : 'El catálogo de AniList no está disponible ahora.',
-                  style: const TextStyle(color: Colors.white70),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
               );
             }

@@ -197,6 +197,14 @@ void main() {
 
   test('web login allows only the official HTTPS site', () {
     expect(
+      AnimeThemesBrowser.entryPage(interactive: true),
+      'https://animethemes.moe/profile',
+    );
+    expect(
+      AnimeThemesBrowser.entryPage(interactive: false),
+      'https://animethemes.moe/',
+    );
+    expect(
       AnimeThemesBrowser.accepts(Uri.parse('https://animethemes.moe/')),
       isTrue,
     );

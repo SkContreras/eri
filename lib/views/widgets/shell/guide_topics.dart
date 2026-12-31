@@ -154,18 +154,31 @@ List<GuideEntry> guideEntries({
     GuideEntry(
       GuideTopic.achievements,
       Icons.emoji_events_outlined,
-      t('Ganar medallas y decorar tu perfil', 'Earn medals and decorate your profile'),
+      t(
+        'Ganar medallas y decorar tu perfil',
+        'Earn medals and decorate your profile',
+      ),
       [
-        t('Abre $library y pulsa el trofeo de Mi vitrina. Elige una pieza para ver su objetivo y progreso.',
-          'Open $library and tap the My showcase trophy. Choose a piece to see its goal and progress.'),
-        t('Usa Eri en días distintos y reproduce al menos el 80 % de cada episodio en el reproductor integrado o desde Descargas. No necesitas una racha.',
-          'Use Eri on different days and watch at least 80% of each episode in the built-in player or Downloads. No streak required.'),
-        t('Entra con la misma cuenta en cada dispositivo y pulsa Sincronizar y verificar logros en Mi vitrina. Mantén la conexión para sumar avances en Verificados. Los logros anteriores siguen en En este equipo.',
-          'Sign in to the same account on each device and select Sync and verify achievements in My showcase. Stay connected for verified progress. Earlier achievements remain under This device.'),
-        t('Activa Mostrar selección a amigos para compartir tus piezas verificadas. Solo tus amigos verán la selección y podrás ocultarla cuando quieras.',
-          'Turn on Show pins to friends to share your verified selection with friends. You can hide it at any time.'),
-        t('Destaca hasta tres piezas y elige un fondo. En Editar perfil, pulsa Elegir portada de logros y luego Usar portada. Tus amigos verán la imagen cuando guardes el perfil.',
-          'Pin up to three pieces and choose a backdrop. In Edit profile, select Choose achievement cover and then Use cover. Friends see the image once you save the profile.'),
+        t(
+          'Abre $library y pulsa el trofeo de Mi vitrina. Elige una pieza para ver su objetivo y progreso.',
+          'Open $library and tap the My showcase trophy. Choose a piece to see its goal and progress.',
+        ),
+        t(
+          'Usa Eri en días distintos y reproduce al menos el 80 % de cada episodio en el reproductor integrado o desde Descargas. No necesitas una racha.',
+          'Use Eri on different days and watch at least 80% of each episode in the built-in player or Downloads. No streak required.',
+        ),
+        t(
+          'Entra con la misma cuenta en cada dispositivo y pulsa Sincronizar y verificar logros en Mi vitrina. Mantén la conexión para sumar avances en Verificados. Los logros anteriores siguen en En este equipo.',
+          'Sign in to the same account on each device and select Sync and verify achievements in My showcase. Stay connected for verified progress. Earlier achievements remain under This device.',
+        ),
+        t(
+          'Activa Mostrar selección a amigos para compartir tus piezas verificadas. Solo tus amigos verán la selección y podrás ocultarla cuando quieras.',
+          'Turn on Show pins to friends to share your verified selection with friends. You can hide it at any time.',
+        ),
+        t(
+          'Destaca hasta tres piezas y elige un fondo. En Editar perfil, pulsa Elegir portada de logros y luego Usar portada. Tus amigos verán la imagen cuando guardes el perfil.',
+          'Pin up to three pieces and choose a backdrop. In Edit profile, select Choose achievement cover and then Use cover. Friends see the image once you save the profile.',
+        ),
       ],
       t('Abrir $library', 'Open $library'),
       '/favorites',
@@ -230,7 +243,7 @@ List<GuideEntry> guideEntries({
       t('Identificar anime', 'Identify anime'),
       '/identify',
     ),
-    if (desktop) ...[
+    ...[
       GuideEntry(
         GuideTopic.music,
         Icons.library_music_outlined,
@@ -254,8 +267,8 @@ List<GuideEntry> guideEntries({
         t('Ver en grupo', 'Watch together'),
         [
           t(
-            'Para entrar con una invitación, elige Unirse a sala en la barra superior y sigue las indicaciones.',
-            'To accept an invitation, select Join room in the top bar and follow the prompts.',
+            'Toca el icono de sala en la barra superior y elige Crear una sala o Unirme para pegar una invitación.',
+            'Select the room icon in the top bar and choose Host a room or Join to paste an invitation.',
           ),
           t(
             'Para ver algo con amigos, abre un episodio y pulsa el icono de grupo. Comprueba que todos tengan acceso al mismo episodio.',
@@ -274,14 +287,22 @@ List<GuideEntry> guideEntries({
             'Abre Comunidad para consultar las noticias y los temas del foro.',
             'Open Community to read the news and forum discussions.',
           ),
-          t(
-            'En la barra superior verás tus amigos, mensajes y notificaciones. Puedes iniciar sesión desde tu perfil cuando quieras participar.',
-            'The top bar has your friends, messages and notifications. Sign in from your profile when you want to participate.',
-          ),
+          if (desktop)
+            t(
+              'En la barra superior verás tus amigos, mensajes y notificaciones. Puedes iniciar sesión desde tu perfil cuando quieras participar.',
+              'The top bar has your friends, messages and notifications. Sign in from your profile when you want to participate.',
+            )
+          else
+            t(
+              'Usa los filtros para ver solo noticias o busca un tema en el foro.',
+              'Use the filters to show news only or search for a forum topic.',
+            ),
         ],
         t('Abrir Comunidad', 'Open Community'),
         '/news',
       ),
+    ],
+    if (desktop) ...[
       if (!store)
         GuideEntry(
           GuideTopic.repository,
@@ -322,6 +343,8 @@ List<GuideEntry> guideEntries({
           t('Ver catálogo', 'Browse catalog'),
           'store-catalog',
         ),
+    ],
+    ...[
       GuideEntry(
         GuideTopic.account,
         Icons.person_outline_rounded,

@@ -1,5 +1,6 @@
 import 'package:jiruhub/edition.dart';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:jiruhub/data/services/hls_source_manifest.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -99,7 +100,7 @@ abstract final class EpisodePlaybackOptions {
     Map<String, dynamic>? metadata,
   }) {
     if (alternatives is! List || (!isTvEdition && delivery(primary) != EpisodeDelivery.direct)) return;
-    final height = isTvEdition && metadata != null &&
+    final height = (isTvEdition || Platform.isAndroid) && metadata != null &&
         primary.type == ExtensionWatchBangumiType.mp4 && web(primary.url) &&
         primary.audioTrack == null && (primary.subtitles?.isEmpty ?? true)
         ? _height(metadata) : null;

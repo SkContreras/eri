@@ -8,17 +8,16 @@ extension _SettingsNavigation on _SettingsPageState {
     final personal = _t('Tu espacio', 'Personal');
     final application = _t('Aplicación', 'Application');
     final discord = DiscordPlayback.supported;
-    final patternKeywords = Platform.isAndroid ? ''
-        : 'patrón patrones cristal vidrio banner prisma ondas órbitas liso background glass pattern waves orbits plain';
+    const patternKeywords = 'patrón patrones cristal vidrio banner prisma ondas órbitas liso background glass pattern waves orbits plain';
     return [
       SettingsCategory(
         'general',
         'settings.general'.i18n,
         Icons.tune_rounded,
-        () => [_generalSection(), if (!Platform.isAndroid) _homeSection()],
+        () => [_generalSection(), _homeSection()],
         group: preferences,
         description: Platform.isAndroid
-            ? _t('Idioma y tema', 'Language and theme')
+            ? _t('Idioma, tema y carrusel de Inicio', 'Language and theme')
             : _t(
                 'Idioma, carrusel y animaciones de Inicio',
                 'Language, carousel and Home animations',
@@ -30,7 +29,6 @@ extension _SettingsNavigation on _SettingsPageState {
                 'rotation images performance economy balanced cinematic recommendations search',
               ),
         children: [
-          if (!Platform.isAndroid)
             SettingsCategory(
               'previews',
               _t('Avances y sonido', 'Trailers and sound'),
@@ -51,9 +49,7 @@ extension _SettingsNavigation on _SettingsPageState {
         Icons.palette_outlined,
         () => [AppearanceSettings(es: _spanish)],
         group: preferences,
-        description: Platform.isAndroid
-            ? _t('Columnas del catálogo y paleta de colores', 'Catalog columns and color palette')
-            : _t('Paleta de colores, fondo y columnas', 'Color palette, background and columns'),
+        description: _t('Paleta de colores, fondo y columnas', 'Color palette, background and columns'),
         keywords: 'personalización acento colores cuadrícula densidad portadas columns grid colors customization $patternKeywords',
       ),
       SettingsCategory(

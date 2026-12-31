@@ -50,6 +50,7 @@ import 'package:jiruhub/utils/application.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/shell/eri_wordmark.dart';
 import 'package:jiruhub/views/widgets/shell/desktop_theme.dart';
+import 'package:jiruhub/views/widgets/shell/mobile_palette_theme.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:jiruhub/data/services/anime_themes_sync.dart';
@@ -420,30 +421,21 @@ class _MainAppState extends State<MainApp> {
       "Arial Unicode MS",
     ];
     return Obx(()=>GetMaterialApp(
-      title: "サメeri",
+      title: isTvEdition ? 'Eri TV' : 'Eri',
       debugShowCheckedModeBanner: false,
       themeMode: isTvEdition ? ThemeMode.dark : c.theme,
       locale: isTvEdition ? const Locale('es') : null,
-      supportedLocales: isTvEdition ? const [Locale('es'), Locale('en')] : const [Locale('en', 'US')],
+      supportedLocales: const [Locale('en'), Locale('es')],
       theme: _buildTheme(Brightness.light, cjkFontFallback),
-      darkTheme: _buildTheme(Brightness.dark, cjkFontFallback,black:c.themeText.value=='black'),
-      builder: (_, child) => isTvEdition
+      darkTheme: _buildTheme(Brightness.dark, cjkFontFallback,black:c.mobileTheme=='black'),
+      builder: (appContext, child) => isTvEdition
           ? TvFocusFrame(child: child ?? const SizedBox.shrink())
-          : Obx(() {
-        final style = Appearance.shared;
-        final palette = style.palette;
-        final content = CatalogDensity(columns: style.values.value['columns'] as int,
-          child: child ?? const SizedBox());
-        return palette == null ? content : Theme(
-          data: palette.materialTheme(ThemeData.dark(useMaterial3:true)),child:content);
-      }),
+          : MobilePaletteTheme(controller: c, child: child ?? const SizedBox()),
       home: const AndroidMainPage(),
       localizationsDelegates: [
-        if (isTvEdition) ...[
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
         I18nUtils.flutterI18nDelegate,
       ],
     ));

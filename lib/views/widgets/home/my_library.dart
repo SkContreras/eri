@@ -11,7 +11,9 @@ import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/data/services/favorite_releases.dart';
 import 'package:jiruhub/data/services/favorite_library.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
+import 'dart:io';
 import 'package:jiruhub/router/router.dart';
+import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
 import 'package:jiruhub/views/widgets/home/home_section_header.dart';
 import 'home_media_poster.dart';
 import 'home_collapsed_rows.dart';
@@ -117,12 +119,18 @@ class _MyLibraryState extends State<MyLibrary>
     final pc = Get.find<PaletteController>();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Obx(() => HomeSectionHeader(label: 'home.saved-label'.i18n, title: 'common.library'.i18n,
-          accent: pc.palette.value.accent, onMore: () => router.push('/favorites'))),
+          accent: pc.palette.value.accent, onMore: () {
+            if (Platform.isAndroid) {
+              openEriPage(context, '/favorites');
+            } else {
+              router.push('/favorites');
+            }
+          })),
         const SizedBox(height: 14),
         if (items.isEmpty)
           Padding(padding: const EdgeInsets.symmetric(vertical: 16),
             child: Text('home.empty-library'.i18n,
-              style: const TextStyle(color: Colors.white60)))
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)))
         else
           HomePosterRail(itemCount:items.length,itemBuilder:(context,i){
             final item=items[i];

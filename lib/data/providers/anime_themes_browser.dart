@@ -29,6 +29,8 @@ class ThemesBrowserRateLimit implements Exception {
 abstract interface class AnimeThemesBrowser {
   static const marker = 'webview2:local';
   static const site = 'https://animethemes.moe';
+  static String entryPage({required bool interactive}) =>
+      interactive ? '$site/profile' : '$site/';
   static bool accepts(Uri? url) =>
       url != null &&
       url.scheme == 'https' &&
@@ -74,7 +76,9 @@ class ThemesWindowsBrowser implements AnimeThemesBrowser {
     if (cancel.isCancelled) throw ThemesFailure.cancelled;
     final window = _window = _ThemesWindow(webViewEnvironment: environment);
     await window.openUrlRequest(
-      urlRequest: URLRequest(url: WebUri('${AnimeThemesBrowser.site}/')),
+      urlRequest: URLRequest(
+        url: WebUri(AnimeThemesBrowser.entryPage(interactive: interactive)),
+      ),
       settings: InAppBrowserClassSettings(
         browserSettings: InAppBrowserSettings(
           toolbarTopFixedTitle: 'AnimeThemes · animethemes.moe',
@@ -96,6 +100,40 @@ class ThemesWindowsBrowser implements AnimeThemesBrowser {
           onTimeout: () => ThemesFailure.timeout,
         );
     if (loaded != null) throw loaded;
+    if (interactive && !cancel.isCancelled && !window.closed) {
+      await _openLoginDialog(window);
+    }
+  }
+
+  // The official profile uses a client-rendered dialog. Only press its
+  // launcher, once. Never submit a form or reopen a dismissed dialog.
+  static Future<void> _openLoginDialog(_ThemesWindow window) async {
+    try {
+      await window.webViewController
+          ?.callAsyncJavaScript(
+            functionBody:
+                '''
+        const deadline = Date.now() + 8000;
+        function launch() {
+          if (window !== window.top || location.origin !== '${AnimeThemesBrowser.site}' ||
+              !['/profile', '/profile/'].includes(location.pathname) ||
+              document.querySelector('[role="dialog"]') || Date.now() >= deadline) return;
+          const button = Array.from(document.querySelectorAll('button[aria-haspopup="dialog"]'))
+            .find(b => !b.disabled && !b.form && b.getClientRects().length &&
+              b.textContent.trim().toLowerCase() === 'login');
+          if (button) {
+            button.click();
+            return;
+          }
+          setTimeout(launch, 180);
+        }
+        launch();
+      ''',
+          )
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // Manual Login on the profile remains available if the DOM changes.
+    }
   }
 
   // No script reads forms, page storage or cookies. Only the official page

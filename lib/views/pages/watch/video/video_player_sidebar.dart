@@ -51,7 +51,7 @@ class _VideoPlayerSidebarState extends State<VideoPlayerSidebar> {
 
   Widget _buildAndroid(BuildContext context) {
     return Container(
-      color: ThemeData.dark().colorScheme.background,
+      color: Theme.of(context).colorScheme.surface,
       child: DefaultTabController(
         length: _tabs.length,
         initialIndex: !_tabs.keys.toList().contains(_c.initSidebarTab.value)
@@ -59,13 +59,19 @@ class _VideoPlayerSidebarState extends State<VideoPlayerSidebar> {
             : _tabs.keys.toList().indexOf(_c.initSidebarTab.value),
         child: Column(
           children: [
-            TabBar(
-              tabAlignment: TabAlignment.center,
+            Row(children: [
+              Expanded(child: TabBar(
+              tabAlignment: TabAlignment.start,
               isScrollable: true,
               tabs: _tabs.keys
                   .map((e) => Tab(text: _sidebarTabToString(e)))
                   .toList(),
-            ),
+            )),
+            IconButton(
+              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+              onPressed: () => _c.showSidebar.value = false,
+              icon: const Icon(Icons.close_rounded)),
+            ]),
             Expanded(
               child: TabBarView(
                 children: _tabs.values.toList(),

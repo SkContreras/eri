@@ -591,24 +591,24 @@ class AnimeThemesProvider {
 
   static const _graphqlQuery = r'''
     query SearchThemes($id: Int!) {
-      findAnimeByExternalSite(site: ANILIST, id: [$id]) {
+      findAnimeByExternalSite:filterAnimeByExternalSite(site: ANILIST, id: [$id]) {
         slug
         title { romaji english native }
         year season
-        studios(first: 8) { nodes { slug name } }
-        series(first: 8) { nodes { slug name } }
-        images(first: 15) { nodes { facet link } }
-        resources(site: ANILIST, externalId: $id, first: 5) { nodes { site external_id: externalId } }
-        animethemes(first: 100) {
+        studios { nodes { slug name } }
+        series { nodes { slug name:title {romaji} } }
+        images { nodes { facet link } }
+        resources { nodes { site external_id: externalId } }
+        animethemes:themes {
           id slug type
           song {
             id title { romaji native }
-            performances(first: 20) { artist { slug name { main native } } }
-            resources(first: 15) { nodes { link } }
+            performances:staff { artist { slug name { main native } } }
+            resources { nodes { link } }
           }
-          animethemeentries(first: 30) {
+          animethemeentries:entries {
             id episodes nsfw spoiler
-            videos(first: 15) { nodes { link audio { link } } }
+            videos { nodes { link audio { link } } }
           }
         }
       }

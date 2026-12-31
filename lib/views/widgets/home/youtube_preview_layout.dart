@@ -116,3 +116,38 @@ class YouTubePreviewLayout extends StatelessWidget {
     );
   }
 }
+
+/// Reserve a separate action strip, even when a 16:9 frame is too short
+/// for YouTube's 200px minimum. The iframe handles letterboxing itself.
+Rect? mobilePreviewBounds(Size card, double viewportHeight) {
+  final height = math.min(card.height - 60, viewportHeight);
+  if (card.width < 200 || height < 200) return null;
+  return Rect.fromLTWH(0,0,card.width,height);
+}
+
+class MobileTrailerCard extends StatelessWidget {
+  const MobileTrailerCard({super.key,required this.height,required this.bounds,
+    required this.player,required this.title,required this.accent,required this.onView,required this.onClose});
+  final double height;
+  final Rect bounds;
+  final Widget player;
+  final String title;
+  final Color accent;
+  final VoidCallback onView,onClose;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height:height, child:ClipRRect(borderRadius:BorderRadius.circular(18),
+      child:ColoredBox(color:Color.alphaBlend(accent.withValues(alpha:.14), const Color(0xff0e1017)),
+        child:Column(children:[
+          SizedBox.fromSize(size:bounds.size,child:player),
+          Expanded(child:Row(children:[
+            Expanded(child:TextButton.icon(
+              onPressed:onView,style:TextButton.styleFrom(foregroundColor:Colors.white),
+              icon:const Icon(Icons.play_arrow_rounded),
+              label:Text(title,maxLines:1,overflow:TextOverflow.ellipsis))),
+            IconButton(tooltip:'Volver a la portada',onPressed:onClose,
+              icon:const Icon(Icons.close_rounded,color:Colors.white)),
+            const SizedBox(width:6)
+          ]))
+        ]))));
+}

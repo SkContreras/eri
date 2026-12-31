@@ -1,5 +1,6 @@
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
 import 'package:jiruhub/edition.dart';
+import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/views/tv/tv_navigation.dart';
 import 'package:jiruhub/services/discord/discord_episode.dart';
 import 'package:jiruhub/services/media/episode_context.dart';
@@ -177,6 +178,14 @@ class _VideoPlayerState extends State<VideoPlayer> {
 
   @override
   Widget build(BuildContext context) {
-    return MediaSurfaceTheme(child: _initialized ? _buildContent() : Scaffold(body: _buildContent()));
+    final content = _initialized ? _buildContent() : Scaffold(body: _buildContent());
+    if (isTvEdition || !Get.isRegistered<PaletteController>()) {
+      return MediaSurfaceTheme(child: content);
+    }
+    final palette = Get.find<PaletteController>();
+    return Obx(() => MediaSurfaceTheme(
+      palette: palette.episodeColors(widget.title, widget.anilistID),
+      child: content,
+    ));
   }
 }

@@ -1,3 +1,9 @@
+import 'package:jiruhub/views/widgets/sameeri_overlay_theme.dart';
+import 'package:jiruhub/views/widgets/shell/mobile_frame.dart';
+import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
+import 'package:jiruhub/views/widgets/home/first_source.dart';
+import 'package:jiruhub/views/community/social_bar.dart';
+import 'package:jiruhub/views/pages/search/search_page.dart';
 import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/views/tv/tv_detail.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
@@ -40,7 +46,7 @@ import 'package:jiruhub/controllers/music_controller.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/views/widgets/detail/detail_music_section.dart';
 import 'package:jiruhub/views/widgets/detail/detail_music_tab.dart';
-import 'package:jiruhub/services/media/youtube_preview_player.dart';
+import 'package:jiruhub/views/widgets/home/android_trailer.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/router/catalog_navigation.dart';
 import 'package:jiruhub/router/router.dart';
@@ -184,6 +190,7 @@ class _DetailPageState extends State<DetailPage> {
   static int _nextControllerId = 0;
   late DetailPageController c;
   MainController? _shell;
+  final _detailSocial = GlobalKey<SocialBarState>();
   bool _active = false;
 
   // Recover only a listing issued by this exact runtime and destination.
@@ -579,7 +586,7 @@ class _DetailPageState extends State<DetailPage> {
       );
       if (!current()) return;
       final opened =
-          asset != null && await YouTubePreviewPlayer.openExternal(asset);
+          asset != null && await showTrailer(context, asset);
       if (!opened && current()) await _trailerUnavailable();
     } catch (_) {
       if (current()) await _trailerUnavailable();
@@ -609,6 +616,7 @@ class _DetailPageState extends State<DetailPage> {
     WidgetsBinding.instance.addPostFrameCallback((_){
       if(!mounted||!_active)return;
       final desktop=DesktopRoom.shared;
+      if (Platform.isAndroid) desktop.mobileDetail = ModalRoute.of(context);
       desktop.showDetail(this,PartyDestination.catalog(widget.package,widget.url),(target){
         if(!mounted||!_active||_openingEpisode||c.isLoading.value||target.sourceKey==null)return false;
         final groups=c.detail?.episodes;
@@ -1177,7 +1185,7 @@ class _DetailPageState extends State<DetailPage> {
             );
           }
         }
-        return const Center(child: ProgressRing());
+        return const Center(child: CircularProgressIndicator());
       }
       final detail = c.detail;
       if (detail == null) return _loadFailure();
@@ -1650,7 +1658,57 @@ class _DetailPageState extends State<DetailPage> {
       });
     }
     return PlatformBuildWidget(
-      androidBuilder: _buildAndroidDetail,
+      androidBuilder: (context) => Obx(() {
+        if (c.type != ExtensionType.bangumi) return _buildAndroidDetail(context);
+        final es = Localizations.localeOf(context).languageCode == 'es';
+        final ready = !c.isLoading.value && c.sourceAvailable;
+        final linked = ready && c.detail != null;
+        void search(String query) {
+          if (query.isEmpty) {
+            Get.to<void>(() => const SearchPage());
+          } else {
+            unawaited(SearchPage.openWork(query, type: ExtensionType.bangumi));
+          }
+        }
+        return SameeriOverlayTheme(
+          child: EriGuideHost(
+            openRoom: () => _detailSocial.currentState?.openRoom(),
+            child: Builder(builder: (shell) => EriMobileFrame(
+              selected: 0,
+              rail: (_) => const SizedBox.shrink(),
+              onSelect: (_) => search(''),
+              onSearch: search,
+              onGuide: () => showEriGuide(shell),
+              onAdd: () => chooseFirstSource(shell),
+              social: SocialBar(key: _detailSocial, mobile: true),
+              detail: MobileDetailActions(
+                back: () => Navigator.of(shell).maybePop(),
+                web: ready && extensionDocument(c.runtime.value!.extension.webSite, detail: c.url) != null
+                    ? () => openExtensionWeb(shell, c.package, detail: c.url) : null,
+                items: [
+                  PopupMenuItem<VoidCallback>(
+                    enabled: !c.isLoading.value,
+                    value: () => c.onRefresh(),
+                    child: Text(es ? 'Actualizar ficha' : 'Refresh details')),
+                  PopupMenuItem<VoidCallback>(
+                    enabled: linked, value: _identifyScene,
+                    child: Text(es ? 'Identificar por imagen' : 'Identify by image')),
+                  if (linked) ...[
+                    const PopupMenuDivider(),
+                    PopupMenuItem<VoidCallback>(
+                      value: () => c.modifyAniListBinding(),
+                      child: Text('detail.modify-anilist-binding'.i18n)),
+                    PopupMenuItem<VoidCallback>(
+                      value: () => c.modifyTMDBBinding(),
+                      child: Text('detail.modify-tmdb-binding'.i18n)),
+                  ],
+                ],
+              ),
+              child: Builder(builder: _buildDesktopDetail),
+            )),
+          ),
+        );
+      }),
       desktopBuilder: _buildDesktopDetail,
     );
   }

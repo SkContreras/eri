@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+import 'package:jiruhub/services/accounts/appearance.dart';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -13,14 +14,14 @@ class ArtworkTint {
   PaletteController? _shell;
   bool _disposed = false;
 
-  void show(SameeriPalette? next) {
+  void show(SameeriPalette? next, {String? identity}) {
     if (_disposed || identical(next, _published)) return;
     _published = next;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_disposed || !identical(next, _published) ||
           !Get.isRegistered<PaletteController>()) return;
       _shell ??= Get.find<PaletteController>();
-      _shell!.showArtwork(this, next);
+      _shell!.showArtwork(this, next, identity: identity);
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -83,8 +84,8 @@ mixin ArtworkPalette<T extends StatefulWidget> on State<T> {
           SameeriPalette.fromArtwork(light.accent, light.alternate);
     }
     final active = live ?? _local ?? _fallback;
-    colors = active ?? SameeriPalette.inherited(host);
-    _tint.show(visible && tintShell ? active : null);
+    colors = Appearance.shared.palette ?? active ?? SameeriPalette.inherited(host);
+    _tint.show(visible && tintShell ? active : null, identity: identity);
   }
 
   ValueChanged<ui.Image>? get sampleArtwork {

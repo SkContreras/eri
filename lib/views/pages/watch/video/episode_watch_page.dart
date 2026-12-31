@@ -158,7 +158,7 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
     final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
     final text = Row(
       children: [
-        if (wide) ...[
+        if (wide || Platform.isAndroid && MediaQuery.sizeOf(context).width >= 530) ...[
           Icon(
             Icons.smart_display_rounded,
             size: 22,
@@ -709,15 +709,24 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
       );
     }
     final full = c.isFullScreen.value;
+    final panel = Platform.isAndroid && c.showSidebar.value;
+    final theme = Theme.of(context);
+    final background = theme.scaffoldBackgroundColor;
+    final scheme = theme.colorScheme;
     return PopScope(
-      canPop: !full,
+      canPop: !full && !panel,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && c.isFullScreen.value) unawaited(c.toggleFullscreen());
+        if (didPop) return;
+        if (panel) {
+          c.showSidebar.value = false;
+        } else if (c.isFullScreen.value) {
+          unawaited(c.toggleFullscreen());
+        }
       },
       child: Scaffold(
-        backgroundColor: const Color(0xff101720),
+        backgroundColor: background,
         body: SafeArea(
-          top: !full,
+          top: !full && !const bool.fromEnvironment('ERI_BLUESTACKS'),
           bottom: !full,
           left: !full,
           right: !full,
@@ -725,15 +734,15 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
             // The full-screen stage already paints an opaque black surface.
             // Keep the widget tree stable while skipping the covered gradient.
             decoration: BoxDecoration(
-              gradient: full ? null : const LinearGradient(
+              gradient: full ? null : LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xff132b35),
-                  Color(0xff101720),
-                  Color(0xff171c29),
+                  Color.lerp(background, scheme.primary, .11)!,
+                  background,
+                  Color.lerp(background, scheme.secondary, .07)!,
                 ],
-                stops: [0, .47, 1],
+                stops: const [0, .47, 1],
               ),
             ),
             child: LayoutBuilder(
@@ -760,7 +769,7 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
     final index = c.index.value;
     final seen = watched.contains(index);
     final title = c.watchInfo.releaseAt(index)?.title ?? c.title;
-    final wide = size.width >= 990 && !c.segmented;
+    final wide = size.width >= (Platform.isAndroid ? 900 : 990) && !c.segmented;
     final margin = size.width < 680 ? 12.0 : 28.0;
     const gap = 22.0;
     final aside = wide ? (size.width * .232).clamp(275.0, 362.0) + gap : 0.0;
@@ -834,7 +843,7 @@ class _EpisodeWatchPageState extends State<EpisodeWatchPage>
                             vertical: 9,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0x811d2b39),
+                            color: Theme.of(context).colorScheme.surface.withValues(alpha: .62),
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(color: const Color(0x25bfdef3)),
                           ),

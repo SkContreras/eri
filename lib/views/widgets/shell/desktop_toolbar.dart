@@ -56,7 +56,7 @@ class DesktopToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final es = eriSpanish(context);
-    final primary = Theme.of(context).colorScheme.primary;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -64,14 +64,7 @@ class DesktopToolbar extends StatelessWidget {
           type: MaterialType.transparency,
           child: Container(
             height: 62,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x7021202c), Color(0x8c0a0912)],
-              ),
-              border: Border(bottom: BorderSide(color: Color(0x32ffffff))),
-            ),
+            decoration: eriToolbarDecoration,
             child: Row(
               children: [
                 if (toggleRail != null) ...[
@@ -118,77 +111,10 @@ class DesktopToolbar extends StatelessWidget {
                                 constraints: const BoxConstraints(
                                   maxWidth: 396,
                                 ),
-                                child: SizedBox(
-                                  height: 39,
-                                  child: TextField(
-                                    focusNode: searchFocus,
-                                    textInputAction: TextInputAction.search,
-                                    onSubmitted: (q) {
-                                      searchFocus.unfocus();
-                                      onSearch(q.trim());
-                                    },
-                                    onTapOutside: (_) => searchFocus.unfocus(),
-                                    maxLines: 1,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 14,
-                                    ),
-                                    decoration: InputDecoration(
-                                      hintText: es
-                                          ? 'Buscar anime, manga o novelas'
-                                          : 'Search anime, manga or novels',
-                                      hintStyle: const TextStyle(
-                                        color: Color(0xffc5c6d5),
-                                        fontSize: 13.5,
-                                      ),
-                                      prefixIcon: const Icon(
-                                        Icons.search_rounded,
-                                        color: Color(0xffc1c7df),
-                                        size: 20,
-                                      ),
-                                      suffixIcon:
-                                          box.maxWidth > 610 &&
-                                              MediaQuery.textScalerOf(
-                                                    context,
-                                                  ).scale(14) <
-                                                  16
-                                          ? const Padding(
-                                              padding: EdgeInsets.only(
-                                                right: 11,
-                                              ),
-                                              child: Center(
-                                                widthFactor: 1,
-                                                child: Text(
-                                                  'Ctrl K',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: Color(0xffaeb6d2),
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                                ),
-                                              ),
-                                            )
-                                          : null,
-                                      isDense: true,
-                                      filled: true,
-                                      fillColor: const Color(0x15ffffff),
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            vertical: 10,
-                                            horizontal: 10,
-                                          ),
-                                      enabledBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(13),
-                                        borderSide: const BorderSide(
-                                          color: Color(0x38ffffff),
-                                        ),
-                                      ),
-                                      focusedBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(13),
-                                        borderSide: BorderSide(color: primary),
-                                      ),
-                                    ),
-                                  ),
+                                child: EriToolbarSearch(
+                                  searchFocus: searchFocus,
+                                  onSearch: onSearch,
+                                  shortcut: box.maxWidth > 610,
                                 ),
                               ),
                             ),
@@ -253,4 +179,94 @@ class FlexibleToolbarGroup extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, children: [actions, social]),
     ),
   );
+}
+
+const eriToolbarDecoration = BoxDecoration(
+  gradient: LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0x7021202c), Color(0x8c0a0912)],
+  ),
+  border: Border(bottom: BorderSide(color: Color(0x32ffffff))),
+);
+
+class EriToolbarSearch extends StatelessWidget {
+  const EriToolbarSearch({
+    super.key,
+    required this.searchFocus,
+    required this.onSearch,
+    this.controller,
+    this.shortcut = false,
+    this.compact = false,
+  });
+  final FocusNode searchFocus;
+  final ValueChanged<String> onSearch;
+  final TextEditingController? controller;
+  final bool shortcut, compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final es = eriSpanish(context);
+    final primary = Theme.of(context).colorScheme.primary;
+    return SizedBox(
+      height: 39,
+      child: TextField(
+        controller: controller,
+        focusNode: searchFocus,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (q) {
+          searchFocus.unfocus();
+          onSearch(q.trim());
+        },
+        onTapOutside: (_) => searchFocus.unfocus(),
+        maxLines: 1,
+        style: const TextStyle(color: Colors.white, fontSize: 14),
+        decoration: InputDecoration(
+          hintText: compact
+              ? (es ? "Buscar" : "Search")
+              : es
+              ? 'Buscar anime, manga o novelas'
+              : 'Search anime, manga or novels',
+          hintStyle: const TextStyle(color: Color(0xffc5c6d5), fontSize: 13.5),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: Color(0xffc1c7df),
+            size: 20,
+          ),
+          suffixIcon:
+              shortcut && MediaQuery.textScalerOf(context).scale(14) < 16
+              ? const Padding(
+                  padding: EdgeInsets.only(right: 11),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(
+                      'Ctrl K',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Color(0xffaeb6d2),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                )
+              : null,
+          isDense: true,
+          filled: true,
+          fillColor: const Color(0x15ffffff),
+          contentPadding: const EdgeInsets.symmetric(
+            vertical: 10,
+            horizontal: 10,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(13),
+            borderSide: const BorderSide(color: Color(0x38ffffff)),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(13),
+            borderSide: BorderSide(color: primary),
+          ),
+        ),
+      ),
+    );
+  }
 }

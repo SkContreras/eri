@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 /// The app's kana are part of the wordmark. Draw the two glyphs at a fixed
 /// aspect ratio even when the OS has no Japanese fallback font installed.
 class EriWordmark extends StatelessWidget {
-  const EriWordmark({super.key});
+  const EriWordmark({super.key, this.foreground});
+  final Color? foreground;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -16,8 +17,8 @@ class EriWordmark extends StatelessWidget {
         children: [
           CustomPaint(size: const Size(43, 23), painter: _Kana(Theme.of(context).colorScheme.primary)),
           const SizedBox(width: 2),
-          const Text('eri', textScaler: TextScaler.noScaling, style: TextStyle(
-            fontSize: 26, color: Colors.white, height: 1,
+          Text('eri', textScaler: TextScaler.noScaling, style: TextStyle(
+            fontSize: 26, color: foreground ?? Colors.white, height: 1,
             fontWeight: FontWeight.w800, letterSpacing: -1,
           )),
         ],

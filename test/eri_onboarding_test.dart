@@ -151,7 +151,7 @@ void main() {
                 ...destinations,
                 'source',
                 if (store && desktop) 'store-catalog',
-                if (desktop) 'room',
+                'room',
               ], contains(Uri.parse(e.path).path));
               expect(e.steps.length, greaterThanOrEqualTo(2));
             }
@@ -159,7 +159,9 @@ void main() {
               expect(entries.any((e) => e.path == '/extension_repo'), isFalse);
             }
             if (!desktop) {
-              expect(entries.any((e) => e.topic == GuideTopic.music), isFalse);
+              expect(entries.any((e) => e.topic == GuideTopic.music), isTrue);
+              expect(entries.any((e) => e.topic == GuideTopic.news), isTrue);
+              expect(entries.any((e) => e.topic == GuideTopic.rooms), isTrue);
             }
           }
         }
