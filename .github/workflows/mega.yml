@@ -1,0 +1,21 @@
+name: MEGA Windows x64
+on:
+  push:
+    branches: [feat/mega-native]
+    paths: ['native/mega/**', 'scripts/build-mega.ps1', '.github/workflows/mega.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  helper:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: ./scripts/build-mega.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eri-mega-x64
+          path: build/mega/bin/
+          if-no-files-found: error
