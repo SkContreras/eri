@@ -2,6 +2,10 @@
 
 Una **fuente** conecta Eri con un catálogo o un vídeo. Una **extensión** es el archivo JavaScript que le enseña a Eri cómo leer esa fuente. Puedes añadir una web sin programar, instalar un archivo que recibiste o preparar tu propio lector.
 
+## Añadir fuentes en Android
+
+En el [asistente de Eri para Android](android-mobile.md#primer-inicio), toca **Ver fuentes**, marca solo las que conozcas y pulsa **Instalar**. Si ya cerraste el asistente, vuelve a abrirlo desde **Ayuda → Configurar Eri**.
+
 ## Instalar desde el catálogo de Sameeri en Windows
 
 En la edición de Microsoft Store, también puedes abrir esta guía en **Extensiones → Tutorial**. Las capturas se guardan en la aplicación y puedes consultarlas sin conexión.

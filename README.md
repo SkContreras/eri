@@ -2,8 +2,21 @@
   <img src="assets/icon/sameeri.png" width="96" alt="">
   <h1>Sameeri · サメeri</h1>
   <p>Busca anime, manga y novelas en tus fuentes favoritas y retoma cada serie donde la dejaste.</p>
-  <p><strong><a href="https://eri-watch-party.vercel.app/instalar">Descargar para Windows y Linux</a></strong> · <a href="docs/discord.md">Eri en Discord</a> · <a href="https://skcontreras.github.io/eri/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="docs/extensiones.md">Añadir extensiones</a> · <a href="docs/microsoft-store.md">Edición para Microsoft Store</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
+  <p><strong><a href="https://eri-watch-party.vercel.app/instalar">Descargar para Android, Windows y Linux</a></strong> · <a href="docs/discord.md">Eri en Discord</a> · <a href="https://eri-watch-party.vercel.app/">Explorar en la web</a> · <a href="#instalación">Instalación</a> · <a href="docs/extensiones.md">Añadir extensiones</a> · <a href="docs/microsoft-store.md">Edición para Microsoft Store</a> · <a href="https://github.com/SkContreras/eri/issues">Reportar un problema</a></p>
 </div>
+
+## Eri 0.1.30 · Android, Windows y Linux
+
+**[Descargar la APK de Android](https://github.com/SkContreras/eri/releases/download/v0.1.30/Eri-0.1.30-Android.apk)** · [Comprobar SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.30/Eri-0.1.30-Android.apk.sha256) · [Guía para teléfonos y tabletas](docs/android-mobile.md)
+
+En Android 7 o posterior, abre la APK y pulsa **Instalar**. El asistente te permite elegir el catálogo, añadir fuentes y configurar el reproductor. Para ver episodios necesitas una fuente compatible. Si ya usabas una versión de prueba, instala la actualización encima para conservar tus datos.
+
+- Retoma tu episodio en **Continuar viendo** y elige si quieres saltar la introducción.
+- Personaliza la paleta y activa los tráilers automáticos del carrusel.
+- Crea una [sala con amigos](docs/watch-party.md) desde la barra superior. Cada participante necesita acceso al episodio.
+- Las descargas HLS reintentan los fragmentos interrumpidos y muestran el progreso verificado.
+
+[Notas de la versión 0.1.30](docs/releases/v0.1.30.md) · [Todos los archivos de la versión](https://github.com/SkContreras/eri/releases/tag/v0.1.30)
 
 ## Descargas de escritorio
 
@@ -19,7 +32,7 @@ Puedes [añadir Eri a tu cuenta de Discord](https://discord.com/oauth2/authorize
 
 Inicia sesión con Google o Discord en la app y en [Mis listas](https://eri-watch-party.vercel.app/listas). Eri recupera tu biblioteca, favoritos, historial y progreso automáticamente. Las descargas quedan en el equipo. Si otra persona usa el dispositivo, crea un perfil separado.
 
-En escritorio abre **Ajustes → Apariencia**. La vista previa te permite comparar 4, 6 y 8 columnas, probar una paleta y elegir un acento sin salir de Ajustes. El catálogo web incluye los mismos controles en **Configuración**.
+En Android abre **Más → Ajustes → Apariencia**. En escritorio abre **Ajustes → Apariencia**. La vista previa te permite comparar 4, 6 y 8 columnas, probar una paleta y elegir un acento sin salir de Ajustes. El catálogo web incluye los mismos controles en **Configuración**.
 
 ## Añadir extensiones
 

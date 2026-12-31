@@ -4,6 +4,8 @@ Dos o más personas pueden ver juntas una serie desde el reproductor nativo. Cad
 
 ## Internet con Vercel y Supabase
 
+En [Android](android-mobile.md), usa la versión **0.1.30** o posterior. Toca la puerta de la barra superior para crear una sala o pegar una invitación. Si ya tienes un episodio abierto, usa el icono de grupo del reproductor.
+
 En Windows y Linux, actualicen todos a **0.1.14 o posterior** y cuenten con la misma fuente compatible. Pueden entrar desde Inicio. La reproducción la realiza cada equipo.
 
 1. En la barra de arriba, pulsa **Unirse a sala** y elige **Internet → Crear sala**. También puedes hacerlo en el reproductor nativo. Comparte **Copiar invitación** en privado o invita a una amistad desde el panel.

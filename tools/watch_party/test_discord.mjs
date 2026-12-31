@@ -82,7 +82,7 @@ test('autocomplete excludes adult or incomplete entries, caches public IDs, and 
     assert.equal(all(result)[0].url,origin+path+'&abrir=1');
     assert.ok(result.data.embeds[0].title.includes('Frieren'));
     assert.equal(result.data.flags,64);
-    const page = await GET(new Request(all(result)[0].url)).text();
+    const page = await (await GET(new Request(all(result)[0].url))).text();
     assert.ok(page.includes('href="sameeri:/'+path+'"'));
     assert.ok(page.includes('href="/instalar"'));
     if (part) assert.ok(page.includes('href="sameeri://anime/154587?q=Sousou%20no%20Frieren"'));
@@ -104,6 +104,11 @@ test('private codes never reach search or command responses, and provider failur
 });
 test('installer comes from Microsoft and only advertises the Discord installer when ready',()=>{
   const html=installation();
+  const apk='https://github.com/SkContreras/eri/releases/download/v0.1.30/Eri-0.1.30-Android.apk';
+  assert.ok(html.includes('href="'+apk+'"'));
+  assert.ok(html.includes('href="'+apk+'.sha256"'));
+  assert.ok(html.includes('Android · APK'));
+  assert.ok(html.includes('docs/android-mobile.md'));
   assert.ok(html.includes('https://get.microsoft.com/installer/download/9NSMFGHQB282'));
   assert.ok(html.includes('https://apps.microsoft.com/detail/9nsmfghqb282?hl=es-ES&amp;gl=US'));
   assert.ok(html.includes('https://github.com/SkContreras/eri/releases/latest'));

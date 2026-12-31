@@ -4,11 +4,28 @@ La variante `mobile` usa el identificador `com.skcontreras.eri`. Se instala por 
 
 ## Instalar la 0.1.30
 
+Entra en [la web oficial de Eri](https://eri-watch-party.vercel.app/), pulsa **Descargar Eri** y elige **[Android · APK](https://eri-watch-party.vercel.app/instalar#android)**. El archivo se llama `Eri-0.1.30-Android.apk` y pesa 156 MB. Puedes verificarlo con la [suma SHA-256](https://github.com/SkContreras/eri/releases/download/v0.1.30/Eri-0.1.30-Android.apk.sha256).
+
 Descarga la [APK universal firmada](https://github.com/SkContreras/eri/releases/download/v0.1.30/Eri-0.1.30-Android.apk) para Android 7 o posterior. Abre el archivo y confirma la instalación. Si Android te pide autorizar la instalación desde el navegador, puedes retirar ese permiso al terminar.
 
 Esta edición usa el código de versión 42 para actualizar las pruebas móviles anteriores. La variante para BlueStacks se distribuye por separado durante las pruebas. La compatibilidad con dispositivos que usan páginas de memoria de 16 KB sigue pendiente de verificación.
 
-En Ajustes, abre General y luego Avances y sonido para configurar YouTube y la reproducción automática del carrusel.
+## Primer inicio
+
+1. En **Tu inicio en Eri**, activa las recomendaciones si quieres explorar el catálogo.
+2. En **Instala tus fuentes**, toca **Ver fuentes**, marca una fuente de anime de confianza y pulsa **Instalar**. El catálogo por sí solo no proporciona los vídeos.
+3. En **Cómo ver tus episodios**, elige si quieres saltar introducciones o avanzar al siguiente capítulo.
+4. En **Música y avances**, activa **Avances de YouTube** si quieres ver tráilers en Inicio. Puedes desactivar el sonido de los avances sin cambiar el volumen de los episodios.
+5. Revisa el resumen y toca **Ir a Inicio**. Puedes volver al asistente desde **Ayuda → Configurar Eri**.
+
+## Ver una serie
+
+- En **Buscar**, escribe el título, abre la ficha y toca un episodio. Puedes cambiar de servidor o de calidad cuando la fuente ofrezca varias opciones.
+- En **Inicio → Continuar viendo**, toca un episodio para reanudarlo.
+- Para ver en grupo, toca la puerta de la barra superior y elige **Crear una sala** o **Unirme**. Cada participante necesita acceso al mismo episodio. [Guía de salas](watch-party.md).
+- En **Más → Ajustes → Apariencia**, elige **Automática** para adaptar la paleta al anime o fija tu propio color.
+- Si no se muestran los tráilers, revisa **Más → Ajustes → General → Avances y sonido**. Activa la reproducción automática en Inicio y el reproductor integrado de YouTube. El perfil Económico desactiva los avances automáticos.
+
 
 ## Compilar
 
@@ -23,7 +40,7 @@ flutter build apk --release --flavor mobile --no-pub --build-number=42
 La APK universal se genera en `build/app/outputs/flutter-apk/app-mobile-release.apk`. Para generar una APK ARM64 de instalación directa con el mismo código de versión, usa el siguiente comando. Así se puede cambiar de paquete sin que Android interprete la APK universal como una versión anterior.
 
 ```sh
-flutter build apk --release --flavor mobile --no-pub --target-platform=android-arm64 --split-per-abi --android-project-arg=force-version-code-ignoring-abi=true
+flutter build apk --release --flavor mobile --no-pub --build-number=42 --target-platform=android-arm64 --split-per-abi --android-project-arg=force-version-code-ignoring-abi=true
 ```
 
 ## Firmar y comprobar

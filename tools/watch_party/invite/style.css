@@ -876,6 +876,7 @@ details input {
   flex-direction: column;
   align-items: flex-start;
 }
+.setup-options #discord { grid-column: 1 / -1; }
 .setup-options h2 {
   font-size: clamp(1.15rem, 2vw, 1.5rem);
   letter-spacing: -.035em;

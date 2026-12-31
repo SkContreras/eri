@@ -17,7 +17,7 @@ export const command = {
       options: [title, { type: 4, name: 'numero', description: 'Número de episodio',
         required: true, min_value: 1, max_value: 99999 }] },
     { type: 1, name: 'sala', description: 'Entra en una sala de Eri sin enviar el código a Discord' },
-    { type: 1, name: 'instalar', description: 'Descarga Eri para Windows o Linux' },
+    { type: 1, name: 'instalar', description: 'Descarga Eri para Android, Windows o Linux' },
     { type: 1, name: 'ayuda', description: 'Aprende a compartir una serie o una sala desde Eri' },
   ],
 };
