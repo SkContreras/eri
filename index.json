@@ -164,7 +164,7 @@
   },
   {
     "name": "TioAnime",
-    "version": "v0.2.10",
+    "version": "v0.2.11",
     "author": "サメeri",
     "lang": "es",
     "license": "MIT",
@@ -174,7 +174,7 @@
     "webSite": "https://tioanime.com",
     "description": "Anime en español Latino vía TioAnime (scraping directo)",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tioanime.js",
-    "sha256": "59179e376de3f29591f588d9804cf5e15c913526f666782bbfb8b5f5a5adf75d"
+    "sha256": "5e82375995c8e27a8dcd3de6eb75c48fb0af390cb2a4cf0c055455b1d12be487"
   },
   {
     "name": "TioHentai",

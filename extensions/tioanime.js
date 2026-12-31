@@ -1,6 +1,6 @@
 // ==JiruHubExtension==
 // @name         TioAnime
-// @version       v0.2.10
+// @version       v0.2.11
 // @author       サメeri
 // @lang         es
 // @license      MIT
@@ -43,7 +43,15 @@ function webOnly(url) {
 }
 
 function nativeResult(result) {
-  return result && (result.type === "mp4" || result.type === "hls") && publicServer(result.url);
+  if (!result || !["mp4", "hls"].includes(result.type)) return false;
+  return publicServer(result.url) || (result.type === "mp4" &&
+    result.downloadAllowed === false && yourUploadVideo(result.url));
+}
+
+function yourUploadVideo(url) {
+  return typeof url === "string" && url.length <= 8192 &&
+    !/[\s\\<>"'#\x00-\x1f\x7f]/.test(url) &&
+    /^https:\/\/vidcache\.net:8161\/[^?]+\.mp4(?:\?.*)?$/i.test(url);
 }
 
 function eriIdioma(html) {
@@ -78,6 +86,13 @@ export default class extends Extension {
       type: "input",
       description: "Dominio base del sitio (cámbialo si cambian de dominio)",
       defaultValue: "https://tioanime.com",
+    });
+    this.registerSetting({
+      title: "YourUpload nativo (escritorio)",
+      key: "youruploadNative",
+      type: "toggle",
+      description: "Permite MP4 de vidcache.net por el puerto 8161. Solo para la extensión del repositorio oficial en escritorio. Deja esta opción apagada en Microsoft Store o al importar un archivo.",
+      defaultValue: "false",
     });
   }
 
@@ -383,6 +398,7 @@ export default class extends Extension {
         return {
           type: result.type,
           browserFallbackUrl: pageUrl,
+          ...(result.downloadAllowed === false ? {downloadAllowed: false} : {}),
           serverChoices,
           url: result.url,
           headers: {
@@ -600,7 +616,13 @@ export default class extends Extension {
       (html.match(/["'](https?:\/\/[^"'<>\s]+\.mp4[^"'<>\s]*)/i)));
     const url = m && (m[1] || m[0]);
     if (!url) return this._err("yourupload");
+    const alternate = yourUploadVideo(url);
+    if (alternate && (!/^https:\/\/(?:www\.)?yourupload\.com\//i.test(embedUrl) ||
+        String(await this.getSetting("youruploadNative")) !== "true")) {
+      return { type: "browser", url: embedUrl };
+    }
     return {
+      ...(alternate ? {downloadAllowed: false} : {}),
       type: "mp4",
       url,
       headers: { "Referer": embedUrl, "Origin": "https://www.yourupload.com/" },

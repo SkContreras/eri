@@ -540,3 +540,26 @@ test('TioAnime handles direct HLS and MP4 and falls through to a playable backup
   assert.equal((await source.watch(hls)).type, 'hls');
   assert.equal((await source.watch(mp4)).type, 'mp4');
 });
+
+test('TioAnime limits optional YourUpload playback to the known MP4 host and provider', async () => {
+  const source = extension('tioanime');
+  const embed = 'https://www.yourupload.com/embed/demo';
+  const mp4 = 'https://vidcache.net:8161/video/demo.mp4?token=demo';
+  let file = mp4;
+  source.request = async (_, {headers}) => headers['Miru-Url'].includes('/ver/')
+    ? 'var videos = [["YourUpload","' + embed + '"]];' : 'file: "' + file + '"';
+  assert.equal((await source.watch(embed)).type, 'browser');
+  source.getSetting = async key => key === 'youruploadNative' ? 'true' : '';
+  for (const link of [embed, '/ver/demo']) {
+    const result = await source.watch(link);
+    assert.equal(result.type, 'mp4');
+    assert.equal(result.url, mp4);
+    assert.equal(result.headers.Referer, embed);
+    assert.equal(result.downloadAllowed, false);
+  }
+  assert.equal((await source.watch('https://yourupload.example/embed/demo')).type,'browser');
+  for (file of ['https://vidcache.net.example:8161/demo.mp4','https://vidcache.net:8162/demo.mp4',
+    'https://vidcache.net:8161/demo.m3u8','https://vidcache.net:8161/demo.mp4#other']) {
+    assert.equal((await source.watch(embed)).type,'browser');
+  }
+});
