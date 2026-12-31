@@ -2,6 +2,14 @@
 
 La variante `mobile` usa el identificador `com.skcontreras.eri`. Se instala por separado de JiruHub (`com.jiruhub.app`) y de Eri TV. No migra datos de esas apps.
 
+## Instalar la 0.1.30
+
+Descarga la [APK universal firmada](https://github.com/SkContreras/eri/releases/download/v0.1.30/Eri-0.1.30-Android.apk) para Android 7 o posterior. Abre el archivo y confirma la instalación. Si Android te pide autorizar la instalación desde el navegador, puedes retirar ese permiso al terminar.
+
+Esta edición usa el código de versión 42 para actualizar las pruebas móviles anteriores. La variante para BlueStacks se distribuye por separado durante las pruebas. La compatibilidad con dispositivos que usan páginas de memoria de 16 KB sigue pendiente de verificación.
+
+En Ajustes, abre General y luego Avances y sonido para configurar YouTube y la reproducción automática del carrusel.
+
 ## Compilar
 
 Usa la versión de Flutter indicada en `.fvmrc`, JDK 17, Android SDK 36, NDK 28.2.13676358 y CMake 3.22.1. Ejecuta desde la raíz del repositorio.
@@ -9,7 +17,7 @@ Usa la versión de Flutter indicada en `.fvmrc`, JDK 17, Android SDK 36, NDK 28.
 ```sh
 flutter pub get --enforce-lockfile
 flutter test --no-pub --flavor mobile test/eri_onboarding_test.dart test/episode_downloads_test.dart test/guarded_mp4_session_test.dart test/public_video_resolver_test.dart
-flutter build apk --release --flavor mobile --no-pub
+flutter build apk --release --flavor mobile --no-pub --build-number=42
 ```
 
 La APK universal se genera en `build/app/outputs/flutter-apk/app-mobile-release.apk`. Para generar una APK ARM64 de instalación directa con el mismo código de versión, usa el siguiente comando. Así se puede cambiar de paquete sin que Android interprete la APK universal como una versión anterior.

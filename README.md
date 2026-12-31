@@ -99,6 +99,7 @@ Para probar los paquetes antes de su publicación, abre [las compilaciones de es
 
 | Sistema | Última versión estable | Cómo usarla |
 | --- | --- | --- |
+| Android 7 o posterior | [APK universal](https://github.com/SkContreras/eri/releases/download/v0.1.30/Eri-0.1.30-Android.apk) | [Instalación y compatibilidad](docs/android-mobile.md) |
 | Windows 10 y 11 · x64 | [Instalador EXE](https://github.com/SkContreras/eri/releases/latest) | Ejecuta el instalador y abre Sameeri desde Inicio. |
 | Windows · x64 | [Edición portátil ZIP](https://github.com/SkContreras/eri/releases/latest/download/sameeri-windows-x86_64.zip) | Extrae la carpeta completa y abre `sameeri.exe`. El instalador registra los enlaces del navegador. |
 | Linux · x86-64 | [Kit de instalación y actualización](https://github.com/SkContreras/eri/releases/latest/download/sameeri-linux-update-kit.tar.gz) | Incluye la aplicación, las extensiones y el lanzador. |
