@@ -1,4 +1,6 @@
 import 'package:jiruhub/data/providers/anilist_catalog.dart';
+import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/services/reader/reader_discovery.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/utils/catalog_labels.dart';
 import 'anilist_grid.dart';
@@ -122,17 +124,16 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
 
   Future<void> _selectWork(AniListWork item) async {
     if (_opening || !_online || !widget.metadataEnabled) return;
-    if (item['type'] == 'MANGA') {
-      final target = item['format'] == 'NOVEL' ? DiscoverSection.novel : DiscoverSection.comic;
-      widget.onViewChanged!((section: target, bySource: false), item);
-      return;
-    }
     final filter = _filter;
     final access = widget.accessChanges?.value;
     bool current() => mounted && _online && widget.metadataEnabled && _foreground &&
         _filter == filter && access == widget.accessChanges?.value;
     _opening = true;
     try {
+      if (item['type'] == 'MANGA') {
+        await _openReader(item, current);
+        return;
+      }
       await openDiscoveredAnime(context, item, current: current,
         onOpen: widget.onOpenVerifiedDetail,
         manualSearch: () => widget.onViewChanged!(
@@ -143,6 +144,82 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       _opening = false;
     }
   }
+  bool _findingBook = false;
+
+  Future<void> _openReader(AniListWork work, bool Function() current) async {
+    final novel = work['format'] == 'NOVEL';
+    final type = novel ? ExtensionType.fikushon : ExtensionType.manga;
+    final title = AniListCatalog.title(work);
+    final sources = ExtensionUtils.runtimes.values.where((r) =>
+        r.isAvailable && r.extension.type == type && !r.extension.nsfw &&
+        _allowed(r.extension)).toList();
+    bool live(Extension source) {
+      final runtime = ExtensionUtils.runtimes[source.package];
+      return runtime != null && runtime.isAvailable &&
+          identical(runtime.extension, source) && _allowed(source);
+    }
+    final options = <CatalogMatch>[];
+    setState(() => _findingBook = true);
+    try {
+      await Future.wait(sources.map((runtime) async {
+        try {
+          final rows = await runtime.search(title, 1).timeout(const Duration(seconds: 10));
+          if (!current() || !live(runtime.extension)) return;
+          for (final row in readerMatches(work, rows)) {
+            options.add((source: runtime.extension, item: row));
+          }
+        } catch (_) {
+          // One offline provider must not block the other installed readers.
+        }
+      }));
+    } finally {
+      if (mounted) setState(() => _findingBook = false);
+    }
+    if (!mounted || !current() || ModalRoute.of(context)?.isCurrent == false) return;
+    options.removeWhere((m) => !live(m.source));
+    if (options.any((m) => m.item.anilistId == work['id'])) {
+      options.removeWhere((m) => m.item.anilistId != work['id']);
+    }
+    options.sort((a,b) => a.source.name.compareTo(b.source.name));
+    CatalogMatch? chosen;
+    if (options.length == 1) {
+      chosen = options.single;
+    } else {
+      final choice = await showDialog<int>(context: context, builder: (ctx) =>
+        SimpleDialog(title: Text(title), children: [
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+            child: Text(options.isNotEmpty ? 'Elige una edición' :
+              sources.isEmpty ? 'Falta una extensión de lectura compatible.' :
+              'No se encontró una coincidencia segura en tus fuentes.')),
+          for (var i=0; i<options.length; i++)
+            ListTile(title: Text(options[i].item.title),
+              subtitle: Text([options[i].source.name, if (options[i].item.releaseDate != null) options[i].item.releaseDate!].join(' · ')),
+              onTap: () => Navigator.pop(ctx, i)),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, -1),
+            child: const Text('Buscar por título en mis fuentes')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cerrar')),
+        ]));
+      if (!current() || choice == null) return;
+      if (choice == -1) {
+        widget.onViewChanged!((section: novel ? DiscoverSection.novel : DiscoverSection.comic,
+            bySource: true), work);
+        return;
+      }
+      chosen = options[choice];
+    }
+    if (!mounted || !live(chosen.source)) return;
+    final hint = SearchCatalogHint(source: chosen.source, item: chosen.item,
+        readerBanner: ExtensionDetail.readOptionalText(work['bannerImage']));
+    if (widget.onOpenVerifiedDetail != null) {
+      await widget.onOpenVerifiedDetail!(chosen, hint);
+    } else if (widget.onOpenDetail != null) {
+      await widget.onOpenDetail!(chosen);
+    } else {
+      await DetailPage.open(context, package: chosen.source.package, url: chosen.item.url, hint: hint);
+    }
+  }
+
   final _collapsedSources = <String>{};
   bool _opening = false;
   final scroll = ScrollController();
@@ -904,7 +981,13 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         _tint.show(current && _paletteEnabled && light != DiscoverArtworkColors.fallback
             ? SameeriPalette.fromArtwork(light.accent, light.alternate)
             : null);
-        return child!;
+        return Stack(fit: StackFit.expand, children: [
+          child!,
+          if (_findingBook)
+            const Positioned(top: 0, left: 0, right: 0,
+              child: LinearProgressIndicator(minHeight: 3,
+                semanticsLabel: 'Buscando la edición en tus fuentes')),
+        ]);
       },
       child: ValueListenableBuilder<int>(
         valueListenable: UnifiedCatalogStore.changes,

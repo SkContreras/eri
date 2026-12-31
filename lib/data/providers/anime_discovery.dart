@@ -396,6 +396,21 @@ class AnimeDiscovery {
     return images;
   }
 
+  static Future<String?> readerBanner(int id) async {
+    if (id <= 0 || !metadataEnabled) return null;
+    final value = await _cached('reader.banner.v1.$id', (token) async {
+      final result = await _query(
+        r'query($id:Int!){Media(id:$id,type:MANGA,isAdult:false){id isAdult bannerImage}}',
+        {'id': id}, token, stage: 'reader',
+      );
+      final row = result?['Media'];
+      return row is Map && row['id'] == id && row['isAdult'] == false ? row : null;
+    }, recommendation: false, ttl: const Duration(days: 7));
+    if (!metadataEnabled || value is! Map || value['id'] != id) return null;
+    final url = value['bannerImage'];
+    return url is String ? url : null;
+  }
+
   static Future<Map<Object?,Object?>?> seriesInstallmentById(int id) async {
     if(id<=0||!metadataEnabled)return null;
     final value=await _cached('series.installment.v4.$id',(token) async {

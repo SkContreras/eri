@@ -747,14 +747,31 @@ class ExtensionService {
 
   Future<ExtensionDetail> detail(String url) async {
     return runExtension(() async {
-      final payload = await _evaluate(
-        '${className}Instance.detail(${jsonEncode(url)})',
-      );
+      final instance = '${className}Instance';
+      final arg = jsonEncode(url);
+      final preferred = extension.type == ExtensionType.bangumi ? null :
+          JiruHubStorage.getSetting('reader.language.${extension.package}');
+      final payload = await _evaluate(preferred is String
+          ? 'typeof $instance.readerChapters === "function"'
+            '? $instance.detail($arg,${jsonEncode(preferred)}) : $instance.detail($arg)'
+          : '$instance.detail($arg)');
       final result = await _documents.decode(payload, ExtensionParser.detail);
       result.headers ??= await _defaultHeaders;
       return result;
     });
   }
+
+  Future<List<ExtensionEpisode>> readerChapters(String url, String language) =>
+      runExtension(() async {
+        if (extension.type == ExtensionType.bangumi) {
+          throw StateError('Unsupported reader');
+        }
+        final payload = await _evaluate(
+          '${className}Instance.readerChapters(${jsonEncode(url)},${jsonEncode(language)})',
+        );
+        final rows = await _documents.decode<Object?>(payload, jsonDecode) as List;
+        return rows.map((e) => ExtensionEpisode.fromJson(e as Map<String, dynamic>)).toList();
+      });
 
   Future<Object?> watch(String url) async {
     final result = await _watch(url);

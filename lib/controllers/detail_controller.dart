@@ -51,6 +51,7 @@ import 'package:jiruhub/controllers/home_controller.dart';
 import 'package:jiruhub/views/pages/watch/watch_page.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/services/reader/reader_languages.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/detail_preview_cache.dart';
 import 'package:jiruhub/utils/extension.dart';
@@ -85,6 +86,7 @@ class DetailPageController extends GetxController {
   final RxBool isLoading = true.obs;
   final localPreview = Rx<ExtensionDetail?>(null);
   final RxInt selectEpGroup = 0.obs;
+  final readerBanner = RxnString();
   final RxString aniListID = ''.obs;
   final Rx<TMDBDetail?> tmdb = Rx(null);
   final animeChoices=<OfficialInstallment>[].obs;
@@ -377,7 +379,22 @@ class DetailPageController extends GetxController {
       // their results before user interaction, so late history cannot change
       // the episode group that the user just selected.
       await favorite;
-      try{await getHistory(pending:historyRequest);}catch(_){}
+      int? readingSelection;
+      if (type != ExtensionType.bangumi && _sourceAvailable) {
+        final groups = detail?.episodes ?? const <ExtensionEpisodeGroup>[];
+        if (groups.isNotEmpty && groups.any(languageGroup)) {
+          final saved = JiruHubStorage.getSetting(_languageKey);
+          final selected = readerGroup(groups, saved is String ? saved : null,
+              locale: Get.locale?.languageCode ?? 'es');
+          await selectReaderGroup(selected, remember: false);
+          readingSelection = selected;
+        }
+      }
+      if (!_sourceAvailable) return;
+      try { await getHistory(pending: historyRequest); } catch (_) {}
+      if (_sourceAvailable && readingSelection != null) {
+        selectEpGroup.value = readingSelection;
+      }
     } catch (_) {
       if (!_closed) error.value = 'search.detail-load-failed'.i18n;
     } finally {
@@ -498,8 +515,20 @@ class DetailPageController extends GetxController {
     animeChoices.clear();tmdbChoices.clear();
     if(selected==null||!_sourceAvailable)return;
     try {
-      if(type!=ExtensionType.bangumi||extension?.nsfw==true){
-        if(type!=ExtensionType.bangumi||_tmdbID>0)await getTMDBDetail(epoch);
+      if (type != ExtensionType.bangumi) {
+        readerBanner.value = null;
+        final id = int.tryParse(aniListID.value) ?? selected.anilistId;
+        if (id != null && extension?.nsfw == false && selected.backdrop == null &&
+            searchCatalogHint?.readerBanner == null && AnimeDiscovery.metadataEnabled) {
+          final banner = await AnimeDiscovery.readerBanner(id);
+          if (_sourceAvailable && epoch == _tmdbEpoch && identical(detail, selected)) {
+            readerBanner.value = banner;
+          }
+        }
+        return;
+      }
+      if (extension?.nsfw == true) {
+        if (_tmdbID > 0) await getTMDBDetail(epoch);
         return;
       }
       await DetailMetadataIdentity.enrich(
@@ -1185,6 +1214,37 @@ class DetailPageController extends GetxController {
       unawaited(_syncAniListFavorite(id));
     }
     await refreshFavorite();
+  }
+
+  String get _languageKey => 'reader.language.$package';
+  final readingBusy = false.obs;
+  final readingFailed = false.obs;
+
+  Future<void> selectReaderGroup(int index, {bool remember = true}) async {
+    final groups = detail?.episodes;
+    if (!_sourceAvailable || readingBusy.value || groups == null ||
+        index < 0 || index >= groups.length || type == ExtensionType.bangumi) return;
+    final group = groups[index];
+    selectEpGroup.value = index;
+    readingFailed.value = false;
+    if (group.edition == 'reader-language' && group.urls.isEmpty) {
+      readingBusy.value = true;
+      try {
+        final rows = await runtime.value!.readerChapters(url, group.title);
+        if (!_sourceAvailable || !identical(groups, detail?.episodes)) return;
+        group.urls.addAll(rows);
+      } catch (_) {
+        readingFailed.value = true;
+        return;
+      } finally {
+        readingBusy.value = false;
+      }
+    }
+    if (remember && languageGroup(group)) {
+      try {
+        await JiruHubStorage.setSetting(_languageKey, languageCode(group.title));
+      } catch (_) {}
+    }
   }
 
   Future<void> getHistory({Future<History?>? pending}) async {

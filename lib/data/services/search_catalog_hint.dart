@@ -9,6 +9,7 @@ class SearchCatalogHint {
   SearchCatalogHint({
     required Extension source,
     required this.item,
+    this.readerBanner,
     this.releaseId,
     this.rootId,
     this.sourceIdentityConfirmed = true,
@@ -51,6 +52,7 @@ class SearchCatalogHint {
 
   final Extension _source;
   final ExtensionListItem item;
+  final String? readerBanner;
   final String package, version, url, listedTitle;
   final String? releaseDate;
   final int? releaseId, rootId, reportedCount, reportedId, artworkId;

@@ -150,7 +150,7 @@
   },
   {
     "name": "MangaDex",
-    "version": "v0.0.10",
+    "version": "v0.0.11",
     "discoverFilters": "true",
     "author": "サメeri",
     "lang": "all",
@@ -160,7 +160,7 @@
     "type": "manga",
     "webSite": "https://api.mangadex.org",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/mangadex.org.js",
-    "sha256": "f1e342b26f34f7ada3dc0d201fa0363e72139cf16b4a24e9468c25ee45657ef9"
+    "sha256": "704d4fa5cf6318f3d7cc0df82f1f1310b3c0023c155e7a3a089f727dde7052e9"
   },
   {
     "name": "TioAnime",

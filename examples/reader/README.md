@@ -15,6 +15,14 @@ Estos dos ejemplos usan un dominio de demostración y datos de prueba. Están se
 5. Ejecuta `node examples/reader/check.mjs --index` para probar ambos ejemplos y regenerar sus hashes. Adapta también los casos simulados y los nombres de paquete del verificador al crear tu propia fuente. Publica `index.json` y `extensions/` bajo la misma base HTTPS. Incrementa la versión semántica al modificar el código. Conserva los finales de línea LF.
 6. Configura la URL base en el repositorio de extensiones de Eri. En la edición Store usa la importación de repositorios con revisión individual. Prueba búsqueda, ficha, cambio de capítulo, lectura sin conexión y cancelación.
 
+## Idiomas, ficha y navegación
+
+Devuelve un grupo de capítulos por traducción. Usa códigos como `es-la`, `es`, `en` o `pt-br` en `title`. Conserva un orden estable entre visitas para que las referencias del historial sigan apuntando a la misma edición. Eri recuerda el idioma elegido por perfil y extensión.
+
+Para catálogos grandes, implementa `readerChapters(id, language)` y marca los grupos con `edition: "reader-language"`. En este caso Eri pasa la preferencia guardada como segundo argumento opcional de `detail(id, language)`. Devuelve el grupo elegido con sus capítulos y los demás con `urls: []`. Al cambiar de idioma, Eri solicita únicamente el grupo pendiente. El método devuelve una lista de capítulos con los mismos campos que `urls`.
+
+Incluye `anilistId` numérico en los resultados y la ficha si la fuente indica el ID exacto. En Descubrir se prioriza esa referencia. Para el encabezado utiliza `backdrop` con una imagen horizontal distinta de `cover`, además de `format`, `year`, `status` y `desc` cuando estén disponibles.
+
 ## Seguimiento
 
 El botón de progreso envía el último capítulo entero completado a la lista del servicio elegido. Primero consulta el progreso actual para evitar retrocesos. El número de capítulo en la cuenta y la posición local dentro del capítulo son independientes.
