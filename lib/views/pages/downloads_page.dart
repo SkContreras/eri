@@ -53,12 +53,17 @@ String downloadErrorLabel(BuildContext c, String? code) => switch (code) {
   'missingFile' => downloadsText(c, 'Archivo local ausente o dañado.', 'Local file missing or damaged.'),
   'insufficientSpace' => downloadsText(c,'Espacio insuficiente o cuota de descargas agotada.','Insufficient free space or download quota reached.'),
   'storageError' || 'sizeLimit' => downloadsText(c, 'Error de almacenamiento o límite de tamaño.', 'Storage error or size limit.'),
-  'reopenEpisode' => downloadsText(c, 'Esta fuente no ofrece un identificador persistente. Abre la ficha para reintentar.', 'This source has no stable locator. Reopen the episode to retry.'),
+  'reopenEpisode' => downloadsText(c, 'Abre la ficha de la serie y vuelve a elegir el episodio para reintentar.', 'Reopen the episode from the series page to retry.'),
   'resolutionError' => downloadsText(c, 'No se pudo consultar la fuente; puedes reintentar.', 'Could not resolve the source; you can retry.'),
   'sourceUnavailable' => downloadsText(c, 'La fuente ya no está disponible.', 'Source no longer available.'),
   'retryLater' => downloadsText(c, 'El servidor pide una pausa. Puedes reintentar más tarde.', 'The server requested a pause. Try again later.'),
   'httpError' => downloadsText(c, 'El servidor rechazó la descarga o el enlace caducó. Puedes reintentar.', 'The server rejected the download or the link expired. You can retry.'),
   'invalidMedia' => downloadsText(c, 'El servidor no devolvió un vídeo completo y válido.', 'The server did not return a complete, valid video.'),
+  'transferError' || 'incomplete' => downloadsText(
+    c,
+    'La transferencia se interrumpió. Puedes reintentar la descarga.',
+    'The transfer was interrupted. You can retry the download.',
+  ),
   'unsafeAddress' => downloadsText(c, 'Dirección no permitida.', 'Address not permitted.'),
   _ => downloadsText(c, 'No se pudo completar la transferencia.', 'Transfer could not be completed.'),
 };
@@ -441,9 +446,11 @@ class _DownloadsPageState extends State<DownloadsPage> {
               part.toLowerCase() != 'unknown',
         )
         .join(' · ');
-    final error =
-        entry.error ??
-        (!retry && !entry.running && !completed ? 'reopenEpisode' : null);
+    final needsSource = !retry && !entry.running && !completed;
+    final error = needsSource &&
+            const {null, 'transferError', 'incomplete'}.contains(entry.error)
+        ? 'reopenEpisode'
+        : entry.error;
     final fraction = entry.fraction;
     final playLabel = downloadsText(context, 'Reproducir', 'Play');
     final VoidCallback? play = playing
@@ -561,7 +568,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                   ),
               ],
             ),
-            if (entry.running) ...[
+            if (entry.running && entry.state != DownloadState.queued) ...[
               const SizedBox(height: 12),
               Row(
                 children: [

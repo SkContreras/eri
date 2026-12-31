@@ -8,8 +8,13 @@ Rama: `feat/episode-downloads`. El contrato actual de extensiones está en
 El botón **Descargar episodio** en la ficha encola el episodio y muestra su
 progreso. No requiere abrir el reproductor ni elegir manualmente un servidor.
 La sección **Descargas** permite pausar, reintentar, cancelar, eliminar y abrir
-los archivos locales. El catálogo de animación libre es un ejemplo opcional;
-las demás extensiones también pueden proporcionar descargas.
+los archivos locales. Los episodios en cola esperan sin barra animada. En una
+descarga HLS, el porcentaje indica la proporción de fragmentos verificados
+de la lista actual. Mientras se descargan los fragmentos, los MB solo incluyen
+los que terminaron. Si al reiniciar falta el botón de reintento, vuelve a
+elegir el episodio desde la ficha de la serie para obtener un nuevo enlace.
+El catálogo de animación libre es un ejemplo opcional. Las demás extensiones
+también pueden proporcionar descargas.
 
 La selección sigue este orden:
 
@@ -53,9 +58,16 @@ y conservan el orden de la lista aunque terminen en otro orden.
 Ante HTTP 429 o 503, Eri respeta las indicaciones de `Retry-After` en segundos
 o fecha HTTP. Si la espera supera 30 segundos, deja libre la tarea para
 probar otra fuente o reintentar más tarde. Tras la espera limita temporalmente
-ese origen a una petición a la vez durante 30 segundos. Cada petición permite
-como máximo un reintento automático. Las páginas web externas administran
+ese origen a una petición a la vez durante 30 segundos. Ante esas respuestas
+se permite como máximo un reintento HTTP. Las páginas web externas administran
 sus propias conexiones.
+
+Si la conexión se corta, vence el tiempo de espera o llega un fragmento
+incompleto, la descarga HLS vuelve a pedir solo ese fragmento hasta dos
+veces, tras 0,5 s y 1 s. El gestor libera el espacio de la escritura fallida
+antes de repetirla. Pausar o cancelar interrumpe la espera. Los rechazos
+HTTP, errores de formato, permisos y límites de disco quedan fuera de estos
+reintentos. Si se agotan, el gestor sigue con las alternativas disponibles.
 
 ## Transporte y almacenamiento
 
@@ -122,9 +134,10 @@ Manga y novelas quedan fuera del gestor de vídeos.
 ## Validación
 
 El workflow `verify-episode-downloads.yml` ejecuta las pruebas de protocolo,
-HTTPS, cabeceras, runtime y recuperación de servidores en Linux y Windows,
-además del análisis de la integración. Las pruebas usan servidores y medios
-locales reproducibles; no dependen de la disponibilidad de sitios externos.
+HTTPS, cabeceras, runtime, reintentos HLS, pantalla de descargas y recuperación
+de servidores en Linux y Windows, además del análisis de la integración.
+Las pruebas usan servidores y medios locales reproducibles y no dependen de
+la disponibilidad de sitios externos.
 Las pruebas HTTPS requieren OpenSSL y generan certificados y claves temporales
 que eliminan al terminar. No se conservan claves de prueba en el repositorio.
 

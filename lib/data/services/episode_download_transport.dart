@@ -35,6 +35,23 @@ class DownloadToken {
     for (final callback in _listeners.toList()) { callback(); }
     _listeners.clear();
   }
+
+  Future<void> _wait(Duration delay) async {
+    check();
+    final done = Completer<void>();
+    void wake() {
+      if (!done.isCompleted) done.complete();
+    }
+    final timer = Timer(delay, wake);
+    final detach = onCancel(wake);
+    try {
+      await done.future;
+      check();
+    } finally {
+      timer.cancel();
+      detach();
+    }
+  }
 }
 
 class DownloadSubtitle {
@@ -284,7 +301,10 @@ class EpisodeDownloadTransport {
       }
       request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
       if (rangeStart != null) request.headers.set('range', 'bytes=' + rangeStart.toString() + '-');
-      final response = await request.close().timeout(_timeout);
+      final response = await request.close().timeout(_timeout, onTimeout: () {
+        request.abort();
+        throw TimeoutException('HTTP response', _timeout);
+      });
       if (response.statusCode >= 400) {
         logger.warning('[EpisodeDownload] HTTP ${response.statusCode} '
             'kind=${media.hls ? "hls" : "file"} resume=${rangeStart != null}');
@@ -642,7 +662,7 @@ class EpisodeDownloadTransport {
       parts.removeWhere((part) => resume._files.containsKey(part.name));
     }
     var received = resume?.bytes ?? 0, next = 0;
-    if (received > 0) progress(received, null);
+    if (resume != null) progress(received, null);
     var stopped = false;
     void reserve(int bytes) {
       if (stopped) throw const DownloadFailure('cancelled');
@@ -652,25 +672,62 @@ class EpisodeDownloadTransport {
 
     final workers = DownloadToken();
     final detach = token.onCancel(workers.cancel);
+    Future<void> writePart(({Uri uri, String name}) part) async {
+      final file = File(p.join(dir.path, part.name));
+      const delays = [Duration(milliseconds: 500), Duration(seconds: 1)];
+      for (var attempt = 0; ; attempt++) {
+        _check(media, workers);
+        if (remaining <= 0) throw const DownloadFailure('sizeLimit');
+        var reserved = 0;
+        try {
+          await _file(client, media, part.uri, file, workers,
+            remaining < _segmentLimit ? remaining : _segmentLimit,
+            (_, _) {}, kind: 'segment',
+            reserve: (bytes) {
+              reserve(bytes);
+              reserved += bytes;
+            },
+            onSegment: resume == null ? null : (size, digest, stamp) {
+              resume._checked[part.name] = stamp;
+              resume._files[part.name] = (size: size, digest: digest);
+            },
+          );
+        } catch (error) {
+          _check(media, workers);
+          // HTTP refusals, Retry-After, validation and disk failures have
+          // their own policies. Only replay an interrupted GET.
+          if (error is! SocketException && error is! TimeoutException &&
+              error is! HttpException &&
+              !(error is DownloadFailure && error.code == 'incomplete')) {
+            rethrow;
+          }
+          // Do not log the exception text: it can contain a signed URL.
+          logger.warning('[EpisodeDownload] HLS ${part.name} '
+              'attempt=${attempt + 1} error=${error.runtimeType}');
+          if (attempt == delays.length) rethrow;
+          // _file closed the sink and released the host slot. Reclaim only
+          // this writer's bytes, after removing its unfinished segment.
+          if (reserved > 0) {
+            await file.delete();
+            remaining += reserved;
+          }
+          await workers._wait(delays[attempt]);
+          continue;
+        }
+        // Report only complete parts. Concurrent retries never add bytes
+        // twice, and the displayed total matches the resumable checkpoint.
+        if (!stopped) {
+          received += reserved;
+          progress(received, null);
+        }
+        return;
+      }
+    }
+
     Future<void> worker() async {
       try {
         while (!stopped && next < parts.length) {
-          _check(media, token);
-          if (remaining <= 0) throw const DownloadFailure('sizeLimit');
-          final part = parts[next++];
-          var previous = 0;
-          await _file(client, media, part.uri, File(p.join(dir.path, part.name)), workers,
-              remaining < _segmentLimit ? remaining : _segmentLimit, (n, _) {
-            if (stopped || n == previous) return;
-            _check(media, token);
-            received += n - previous;
-            previous = n;
-            progress(received, null);
-          }, kind: 'segment', reserve: reserve,
-          onSegment: resume == null ? null : (size, digest, stamp) {
-            resume._checked[part.name] = stamp;
-            resume._files[part.name] = (size: size, digest: digest);
-          });
+          await writePart(parts[next++]);
         }
       } catch (_) {
         if (stopped) return;
