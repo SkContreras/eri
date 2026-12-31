@@ -15,18 +15,18 @@ class HomeSectionHeader extends StatelessWidget {
       Expanded(child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: Colors.white54,
+          Text(label, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant,
             fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 2)),
           const SizedBox(height: 4),
-          Text(title, style: const TextStyle(color: Colors.white,
+          Text(title, style: TextStyle(color: Theme.of(context).colorScheme.onSurface,
             fontSize: 26, fontWeight: FontWeight.w800)),
         ],
       )),
       TextButton(onPressed: onMore, child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('home.view-all'.i18n, style: const TextStyle(color: Colors.white70)),
-          Icon(Icons.chevron_right_rounded, color: accent, size: 22),
+          Text('home.view-all'.i18n, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          Icon(Icons.chevron_right_rounded, color: Theme.of(context).brightness == Brightness.light ? Theme.of(context).colorScheme.primary : accent, size: 22),
         ],
       )),
     ],

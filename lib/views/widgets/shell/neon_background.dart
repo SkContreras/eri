@@ -5,7 +5,8 @@ import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 
 class NeonBackground extends StatelessWidget {
-  const NeonBackground({super.key, required this.child});
+  const NeonBackground({super.key, required this.child, this.light = false});
+  final bool light;
 
   final Widget child;
   @override
@@ -22,6 +23,8 @@ class NeonBackground extends StatelessWidget {
             child: Obx(
               () => GlassBackground(
                 palette: pc.chrome,
+                light: light,
+                artwork: Appearance.shared.palette == null,
                 pattern: Appearance.shared.pattern.value,
                 animate: animate,
               ),
@@ -40,13 +43,15 @@ class GlassBackground extends StatelessWidget {
     super.key,
     required this.palette,
     required this.pattern,
+    this.artwork = false,
     this.animate = false,
+    this.light = false,
     this.child,
   });
 
   final SameeriPalette palette;
   final BackgroundPattern pattern;
-  final bool animate;
+  final bool animate, light, artwork;
   final Widget? child;
 
   @override
@@ -56,14 +61,29 @@ class GlassBackground extends StatelessWidget {
     final tint = HSLColor.fromColor(
       palette.accent,
     ).withLightness(.44).toColor();
-    final strength = 1 - .48 * tint.computeLuminance();
-    Color shade(double amount) =>
-        Color.lerp(palette.background, tint, strength * amount)!;
+    final alternate = HSLColor.fromColor(
+      palette.accentAlt,
+    ).withLightness(.44).toColor();
+    Color shade(double amount, {double secondary = 0}) {
+      final hue = artwork ? Color.lerp(tint, alternate, secondary)! : tint;
+      final strength = 1 - .48 * hue.computeLuminance();
+      return Color.lerp(
+        light ? Colors.white : palette.background,
+        hue,
+        light ? .055 + strength * amount * .45 : strength * amount,
+      )!;
+    }
+
     final decoration = BoxDecoration(
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [shade(.57), shade(.23), shade(.045), shade(.44)],
+        colors: [
+          shade(.57),
+          shade(.23),
+          shade(artwork ? .13 : .045, secondary: .4),
+          shade(.44, secondary: .84),
+        ],
         stops: const [0, .32, .62, 1],
       ),
     );

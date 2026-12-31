@@ -19,14 +19,15 @@ class _AnimeCatalogRailState extends State<AnimeCatalogRail> {
   @override
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return widget.headerAction ?? const SizedBox.shrink();
-    final heading = Text(widget.title, style: const TextStyle(
-      fontSize: 21, color: Colors.white, fontWeight: FontWeight.w700));
+    final colors = Theme.of(context).colorScheme;
+    final heading = Text(widget.title, style: TextStyle(
+      fontSize: 21, color: colors.onSurface, fontWeight: FontWeight.w700));
     return Padding(padding:const EdgeInsets.only(top:24),child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
         if (widget.headerAction == null) heading else Wrap(
           spacing: 12, crossAxisAlignment: WrapCrossAlignment.center,
           children: [heading, widget.headerAction!]),
-        Text(widget.subtitle,style:const TextStyle(color:Colors.white70)),
+        Text(widget.subtitle,style:TextStyle(color:colors.onSurfaceVariant)),
         const SizedBox(height:10),
         HomePosterRail(controller:_scroll,navigation:true,itemCount:widget.items.length,
           itemBuilder:(context,index){

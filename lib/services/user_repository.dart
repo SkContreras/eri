@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/imported_extension.dart';
 import 'package:jiruhub/data/services/public_source_page.dart';
 import 'package:jiruhub/edition.dart';
@@ -231,11 +232,13 @@ class RepositoryReview {
   final RepositoryEntry entry;
   final String script;
   final String? previous;
-  Future<void> install() => ExtensionUtils.installValidatedScript(
-    script,
-    onlyIfAbsent: previous == null,
-    preserveEnabled: true,
-    expectedDigest: previous,
-    publicOnly: true,
-  );
+  Future<void> install({DiscoverCancellation? cancellation}) =>
+      ExtensionUtils.installValidatedScript(
+        script,
+        cancellation: cancellation,
+        onlyIfAbsent: previous == null,
+        preserveEnabled: true,
+        expectedDigest: previous,
+        publicOnly: true,
+      );
 }

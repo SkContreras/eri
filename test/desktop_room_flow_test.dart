@@ -142,6 +142,71 @@ class _Decoder {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'mobile room follows host from home to a verified source and back',
+    () async {
+      final host = DesktopRoom()..enabled = true;
+      final guest = DesktopRoom()..enabled = true;
+      final previous = ExtensionUtils.runtimes.remove(_package);
+      final routes = <PartyDestination?>[];
+      guest.mobileBrowse = routes.add;
+      try {
+        expect(host.session.canStart, isTrue);
+        await host.session.host(address: InternetAddress.loopbackIPv4);
+        await _wait(() => host.session.invitation != null, 'No invitation');
+        await guest.session.join(host.session.invitation!);
+        await _wait(
+          () =>
+              host.session.people == 2 &&
+              guest.session.destination?.home == true,
+          'Join failed',
+        );
+        host.showDetail(host, _page, (_) => false, ready: true);
+        await _wait(
+          () => guest.issue.value == 'source',
+          'Missing source accepted',
+        );
+        expect(routes.whereType<PartyDestination>(), isEmpty);
+        ExtensionUtils.runtimes[_package] = ExtensionService()
+          ..extension = Extension(
+            package: _package,
+            author: '',
+            lang: '',
+            license: '',
+            version: '1',
+            type: ExtensionType.bangumi,
+            webSite: '',
+            name: 'Test only',
+          )
+          ..isinit = true;
+        await guest.retry();
+        await _wait(
+          () => _page.samePage(routes.lastOrNull),
+          'No Android detail navigation',
+        );
+        guest.showDetail(guest, _page, (_) => false, ready: true);
+        await _wait(
+          () => !host.session.holding,
+          'Guest readiness not received',
+        );
+        host.home();
+        await _wait(
+          () =>
+              routes.lastOrNull == null &&
+              guest.session.destination?.home == true,
+          'Did not navigate home',
+        );
+      } finally {
+        ExtensionUtils.runtimes.remove(_package);
+        if (previous != null) ExtensionUtils.runtimes[_package] = previous;
+        await guest.session.dispose();
+        await host.session.dispose();
+        guest.issue.dispose();
+        host.issue.dispose();
+      }
+    },
+  );
+
+  test(
     'desktop shell follows catalogue from home and acknowledges each real paused decoder',
     () async {
       MediaKit.ensureInitialized(

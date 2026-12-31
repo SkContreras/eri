@@ -28,7 +28,22 @@ class PaletteController extends GetxController {
       Appearance.shared.palette ?? _overlay.value ?? palette.value;
   SameeriPalette get current => Appearance.shared.palette ?? palette.value;
 
-  void showArtwork(Object owner, SameeriPalette? colors) {
+  // Keep only colors, so the player can reuse the detail artwork after
+  // navigation hides its route. Never retain a cover image or its URL.
+  final _recent = <String, SameeriPalette>{};
+
+  SameeriPalette episodeColors(String title, String aniListId) {
+    final id = int.tryParse(aniListId);
+    final key = id != null && id > 0 ? 'anilist:$id' : 'title:$title';
+    return Appearance.shared.palette ?? _recent[key] ?? SameeriPalette.forTitle(key);
+  }
+
+  void showArtwork(Object owner, SameeriPalette? colors, {String? identity}) {
+    if (colors != null && identity != null) {
+      _recent.remove(identity);
+      _recent[identity] = colors;
+      if (_recent.length > 24) _recent.remove(_recent.keys.first);
+    }
     if (colors == null && !identical(_owner, owner)) return;
     _owner = colors == null ? null : owner;
     _overlay.value = colors;

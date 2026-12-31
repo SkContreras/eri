@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'package:jiruhub/views/pages/settings/settings_page.dart';
+import 'package:jiruhub/views/pages/music_library_page.dart';
+import 'package:jiruhub/controllers/main_controller.dart';
+import 'package:get/get.dart' show Get, Inst;
 import 'dart:collection';
 import 'package:jiruhub/views/widgets/sameeri_overlay_theme.dart';
 import 'package:flutter/material.dart';
@@ -32,7 +36,8 @@ import 'shared_extension_card.dart';
 import 'welcome.dart';
 
 class SocialBar extends StatefulWidget {
-  const SocialBar({super.key});
+  const SocialBar({super.key, this.mobile = false});
+  final bool mobile;
   @override
   State<SocialBar> createState() => SocialBarState();
 }
@@ -53,6 +58,7 @@ class SocialBarState extends State<SocialBar> {
   @override
   void initState() {
     super.initState();
+    if (widget.mobile) return; // Android restores the account in MainApp.
     _links = DesktopLinks.shared.links.listen((link) {
       _pending.add(() => _openLink(link));
       if (mounted) unawaited(_handlePending());
@@ -72,15 +78,78 @@ class SocialBarState extends State<SocialBar> {
     final open = _pending.removeFirst();
     _showing = true;
     try {
-      try {
-        await windowManager.show();
-        await windowManager.focus();
-      } catch (_) {}
+      if (!widget.mobile)
+        try {
+          await windowManager.show();
+          await windowManager.focus();
+        } catch (_) {}
       if (!mounted) return;
       await open();
     } finally {
       _showing = false;
       unawaited(_handlePending());
+    }
+  }
+
+  Future<void> _push(Widget page) async {
+    await Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute(builder: (_) => page));
+  }
+
+  Future<void> _profile() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: ProfileArt(c.card, size: 38),
+                title: Text(t('Mi perfil', 'My profile')),
+                subtitle: Text(
+                  t(
+                    'Perfil social y personalización',
+                    'Social profile and customization',
+                  ),
+                ),
+                onTap: () => Navigator.pop(sheet, 'me'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.link_rounded),
+                title: Text(
+                  c.provider == null
+                      ? t('Conectar cuenta', 'Connect account')
+                      : t('Cuentas vinculadas', 'Linked accounts'),
+                ),
+                subtitle: const Text(
+                  'Google · Discord · AniList · AnimeThemes',
+                ),
+                onTap: () => Navigator.pop(sheet, 'account'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.manage_accounts_outlined),
+                title: Text(t('Perfiles y biblioteca', 'Profiles and library')),
+                onTap: () => Navigator.pop(sheet, 'profiles'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'me') {
+      await _panel(SocialPage.me);
+    } else {
+      await _push(
+        SettingsPage(
+          account: action == 'account',
+          profiles: action == 'profiles',
+        ),
+      );
     }
   }
 
@@ -90,6 +159,7 @@ class SocialBarState extends State<SocialBar> {
         final ticket = GuildTicket.parse(link.value);
         if (ticket != null) await linkDiscordGuild(context, ticket, es: es);
       case EriDestination.accounts:
+        if (widget.mobile) return _push(const SettingsPage(account: true));
         router.go('/settings?section=account', extra: ++_musicRequest);
       case EriDestination.catalog:
         await openCatalogExtension(context, link.value, es: es);
@@ -99,6 +169,13 @@ class SocialBarState extends State<SocialBar> {
         if (link.musicId != null) {
           // Opening the same message again should reveal the song even
           // when the retained library has moved on to another gallery.
+          if (widget.mobile)
+            return _push(
+              MusicLibraryPage(
+                sharedTrack: link.musicId.toString(),
+                sharedRequest: ++_musicRequest,
+              ),
+            );
           router.go('/music?track=${link.musicId}', extra: ++_musicRequest);
         }
       case EriDestination.post:
@@ -115,6 +192,14 @@ class SocialBarState extends State<SocialBar> {
         if (link.animeId != null) {
           await openSharedAnime(context, link, es: es);
           break;
+        }
+        if (widget.mobile) {
+          Get.find<MainController>().searchMobile(
+            link.value,
+            type: ExtensionType.bangumi,
+            mediaId: link.animeId,
+          );
+          return;
         }
         router.go(
           DiscoverNavigation.searchLocation(
@@ -234,6 +319,8 @@ class SocialBarState extends State<SocialBar> {
     try {
       if (page == null) {
         await _room();
+      } else if (widget.mobile && page == SocialPage.me) {
+        await _profile();
       } else {
         await _panel(page);
       }
@@ -258,7 +345,10 @@ class SocialBarState extends State<SocialBar> {
       builder: (context, _) => ValueListenableBuilder<String?>(
         valueListenable: desktop.issue,
         builder: (context, issue, _) {
-          final narrow = MediaQuery.sizeOf(context).width < 780;
+          final narrow = widget.mobile
+              ? MediaQuery.sizeOf(context).width < 1100 ||
+                    MediaQuery.textScalerOf(context).scale(14) > 16
+              : MediaQuery.sizeOf(context).width < 780;
           final attention =
               room.active &&
               (issue != null ||
@@ -273,6 +363,8 @@ class SocialBarState extends State<SocialBar> {
                         'Waiting · ${room.waitingFor}',
                       )
                     : t('En sala · ${room.people}', 'Room · ${room.people}')
+              : widget.mobile
+              ? t('Crear o unirse a sala', 'Create or join room')
               : t('Unirse a sala', 'Join room');
           return CommunityActions(
             es: es,

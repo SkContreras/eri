@@ -128,34 +128,33 @@ class MusicCatalog {
   static const _work = r'''
     fragment Work on Anime {
       slug season year title { romaji english native }
-      images(first: 5) {nodes {facet link}}
-      resources(site: ANILIST, first: 3) {nodes {site external_id: externalId}}
-      series(first: 6) {nodes {slug name}}
-      studios(first: 6) {nodes {slug name}}
+      images {nodes {facet link}}
+      resources {nodes {site external_id: externalId}}
+      series {nodes {slug name:title {romaji}}}
+      studios {nodes {slug name}}
     }
   ''';
   static const _track = r'''
-    fragment Track on AnimeTheme {
+    fragment Track on Theme {
       id slug type
       song {id title {romaji native}
-        performances(first: 20) {artist {slug name {main native}}}
-        resources(first: 8) {nodes {link}}
+        performances:staff {artist {slug name {main native}}}
+        resources {nodes {link}}
       }
-      animethemeentries(first: 8, spoiler: false) {
+      animethemeentries:entries {
         id episodes nsfw spoiler
-        videos(first: 6) {nodes {link audio {link}}}
+        videos {nodes {link audio {link}}}
       }
     }
   ''';
   static const _full =
-      'fragment Full on AnimeTheme { ...Track anime { ...Work } } $_work $_track';
+      'fragment Full on Theme { ...Track anime { ...Work } } $_work $_track';
   static const _artistFields =
-      'slug name {main native} images(first: 3) {nodes {facet link}}';
-  static const _studioFields =
-      'slug name images(first: 3) {nodes {facet link}}';
+      'slug name {main native} images {nodes {facet link}}';
+  static const _studioFields = 'slug name images {nodes {facet link}}';
 
   static _GraphRequest _build(MusicQuery q, int page, String? cursor) {
-    final vars = <String, Object?>{'page': page};
+    final vars = <String, Object?>{'after': cursor};
     final value = q.value?.trim();
     if (q.type != null && !const {'OP', 'ED', 'IN'}.contains(q.type)) {
       throw const FormatException('Invalid kind');
@@ -175,10 +174,10 @@ class MusicCatalog {
         }
         vars.addAll({'season': season.season, 'year': season.year});
         doc =
-            r'''query Season($page:Int!, $year:Int!, $season:AnimeSeason!) {
-          animePagination(season:$season,year:$year,sort:[UPDATED_AT_DESC],first:8,page:$page){
-            paginatorInfo {hasMorePages}
-            data {...Work animethemes(first:12){...Track}}
+            r'''query Season($after:String, $year:Int!, $season:AnimeSeason!) {
+          animePagination:animeConnection(filter:{season:$season,year:$year},sort:[UPDATED_AT_DESC],pagination:{first:8,after:$after}){
+            paginatorInfo:pageInfo{hasMorePages:hasNextPage endCursor}
+            data:nodes {...Work animethemes:themes{...Track}}
           }
         }''' +
             _work +
@@ -191,19 +190,19 @@ class MusicCatalog {
           throw const FormatException('Invalid theme');
         }
         if (q.type != null) vars['type'] = q.type;
-        if (entry) vars['id'] = id;
+        if (entry) vars['id'] = [id];
         doc =
-            r'''query Themes($page:Int!, $type:ThemeType, $id:Int) {
-          animethemePagination(id:$id,type:$type,first:16,page:$page,sort:[ID_DESC]){
-            paginatorInfo {hasMorePages} data {...Full}
+            r'''query Themes($after:String, $type:ThemeType, $id:[Int!]) {
+          animethemePagination:themeConnection(filter:{idIn:$id,type:$type},pagination:{first:16,after:$after},sort:[ID_DESC]){
+            paginatorInfo:pageInfo{hasMorePages:hasNextPage endCursor} data:nodes {...Full}
           }
         }''' +
             _full;
       case MusicView.shuffle:
         vars['types'] = q.type == null ? ['OP', 'ED', 'IN'] : [q.type];
         doc =
-            r'''query Mix($page:Int!,$types:[ThemeType!]) {
-          animethemeShuffle(type:$types,spoiler:false,first:16,page:$page){...Full}
+            r'''query Mix($types:[ThemeType!]) {
+          animethemeShuffle:themeShuffle(input:{type:$types,spoiler:false},first:16){...Full}
         }''' +
             _full;
       case MusicView.search:
@@ -211,39 +210,43 @@ class MusicCatalog {
           throw const FormatException('Invalid search');
         }
         vars['term'] = value;
+        vars['page'] = page;
         doc =
             r'''query Search($term:String!, $page:Int!) {
           search(search:$term,first:6,page:$page){
-            artists {slug name {main native}} studios {slug name} series {slug name}
-            anime {...Work animethemes(first:5){...Track}}
-            animethemes {...Full} songs {animethemes(first:4){...Full}}
+            artists {pageInfo{hasNextPage} data{slug name {main native}}}
+            studios {pageInfo{hasNextPage} data{slug name}}
+            series {pageInfo{hasNextPage} data{slug name:title{romaji}}}
+            anime {pageInfo{hasNextPage} data{...Work animethemes:themes{...Track}}}
+            animethemes:themes {pageInfo{hasNextPage} data{...Full}}
+            songs {pageInfo{hasNextPage} data{animethemes:themes{...Full}}}
           }
         }''' +
             _full;
       case MusicView.artists:
         doc =
-            r'''query Artists($page:Int!){
-          artistPagination(first:24,page:$page,sort:[NAME_MAIN]) {
-            paginatorInfo{hasMorePages} data {''' +
+            r'''query Artists($after:String){
+          artistPagination:artistConnection(pagination:{first:24,after:$after},sort:[NAME_MAIN]) {
+            paginatorInfo:pageInfo{hasMorePages:hasNextPage endCursor} data:nodes {''' +
             _artistFields +
             '}}}';
       case MusicView.studios:
         doc =
-            r'''query Studios($page:Int!){
-          studioPagination(first:24,page:$page,sort:[NAME]){
-            paginatorInfo{hasMorePages} data {''' +
+            r'''query Studios($after:String){
+          studioPagination:studioConnection(pagination:{first:24,after:$after},sort:[NAME]){
+            paginatorInfo:pageInfo{hasMorePages:hasNextPage endCursor} data:nodes {''' +
             _studioFields +
             '}}}';
       case MusicView.franchises:
-        doc = r'''query SeriesIndex($page:Int!){
-          seriesPagination(first:24,page:$page) {
-            paginatorInfo{hasMorePages} data {slug name}
+        doc = r'''query SeriesIndex($after:String){
+          seriesPagination:seriesConnection(pagination:{first:24,after:$after}) {
+            paginatorInfo:pageInfo{hasMorePages:hasNextPage endCursor} data:nodes {slug name:title{romaji}}
           }
         }''';
       case MusicView.playlists:
-        doc = r'''query PublicLists($page:Int!){
-          playlistPagination(first:18,page:$page,visibility:PUBLIC,sort:[UPDATED_AT_DESC]){
-            paginatorInfo{hasMorePages} data {id name visibility tracksCount}
+        doc = r'''query PublicLists($after:String){
+          playlistPagination:playlistConnection(pagination:{first:18,after:$after},sort:[UPDATED_AT_DESC]){
+            paginatorInfo:pageInfo{hasMorePages:hasNextPage endCursor} data:nodes {id name visibility tracksCount}
           }
         }''';
       case MusicView.anime:
@@ -257,43 +260,41 @@ class MusicCatalog {
         vars['slug'] = value;
         if (q.view == MusicView.artist) {
           doc =
-              r'''query Artist($slug:String!, $page:Int!) {
-            artist(slug:$slug){performances(first:12,page:$page){song{animethemes(first:8){...Full}}}}
+              r'''query Artist($slug:String!) {
+            artist(slug:$slug){performances:songStaff{song{animethemes:themes{...Full}}}}
           }''' +
               _full;
         } else if (q.view == MusicView.anime) {
           doc =
-              r'''query AnimeTracks($slug:String!, $page:Int!) {
-            anime(slug:$slug){...Work animethemes(first:32,page:$page){...Track}}
+              r'''query AnimeTracks($slug:String!) {
+            anime(slug:$slug){...Work animethemes:themes{...Track}}
           }''' +
               _work +
               _track;
         } else if (q.view == MusicView.playlist) {
           doc =
-              r'''query Playlist($slug:String!, $page:Int!) {
-            playlist(id:$slug){visibility tracks(first:16,page:$page,sort:[POSITION]){
-              animethemeentry {id nsfw spoiler episodes videos(first:5){nodes{link audio{link}}}
-                animetheme {...Full}}
+              r'''query Playlist($slug:String!, $after:String) {
+            playlist(id:$slug){visibility tracks(pagination:{first:16,after:$after},sort:[POSITION]){pageInfo{hasNextPage endCursor} nodes{
+              animethemeentry:entry {id nsfw spoiler episodes videos{nodes{link audio{link}}}
+                animetheme:theme {...Full}}}
             }}
           }''' +
               _full;
         } else {
           final source = q.view == MusicView.studio ? 'studio' : 'series';
-          vars.remove('page');
-          vars['after'] = cursor;
           doc =
-              r'query Works($slug:String!, $after:String) {' +
+              r'query Works($slug:String!) {' +
               source +
               r'''(slug:$slug){
-            anime(first:8,after:$after,sort:[YEAR_DESC]){
-              pageInfo{hasNextPage endCursor}
-              nodes{...Work animethemes(first:12){...Track}}
+            anime{
+              nodes{...Work animethemes:themes{...Track}}
             }}
           }''' +
               _work +
               _track;
         }
     }
+    if (!doc.contains(r'$after')) vars.remove('after');
     return (query: doc, variables: vars);
   }
 
@@ -448,7 +449,10 @@ class MusicCatalog {
     List<Object?> page(String name) {
       final section = require(name);
       final info = section['paginatorInfo'];
-      more = info is Map && info['hasMorePages'] == true;
+      if (info is Map && info['hasMorePages'] == true) {
+        cursor = AnimeTheme.text(info['endCursor']);
+        more = !info.containsKey('endCursor') || cursor != null;
+      }
       if (section['data'] is! List) throw const FormatException('Invalid page');
       return rows(section['data']);
     }
@@ -476,7 +480,14 @@ class MusicCatalog {
       case MusicView.playlists:
         entities(MusicEntityType.playlist, page('playlistPagination'));
       case MusicView.search:
-        final search = require('search');
+        final search = <Object?, Object?>{};
+        require('search').forEach((key, section) {
+          final info = section is Map ? section['pageInfo'] : null;
+          search[key] = section is Map ? section['data'] : section;
+          more |= info is Map
+              ? info['hasNextPage'] == true
+              : rows(section).length == 6;
+        });
         entities(MusicEntityType.artist, search['artists']);
         entities(MusicEntityType.studio, search['studios']);
         entities(MusicEntityType.series, search['series']);
@@ -490,17 +501,14 @@ class MusicCatalog {
         for (final item in rows(search['anime'])) {
           anime(item);
         }
-        more = search.values.any((v) => rows(v).length == 6);
       case MusicView.anime:
         final item = require('anime');
         anime(item);
-        more = rows(item['animethemes']).length == 32;
       case MusicView.artist:
         final performances = rows(require('artist')['performances']);
         for (final perf in performances.whereType<Map<Object?, Object?>>()) {
           song(perf['song']);
         }
-        more = performances.length == 12;
       case MusicView.studio:
       case MusicView.series:
         final section = require(query.view.name)['anime'];
@@ -518,7 +526,13 @@ class MusicCatalog {
         if (list['visibility'] != 'PUBLIC') {
           throw const FormatException('Playlist not public');
         }
-        final entries = rows(list['tracks']);
+        final section = list['tracks'];
+        final info = section is Map ? section['pageInfo'] : null;
+        if (info is Map && info['hasNextPage'] == true) {
+          cursor = AnimeTheme.text(info['endCursor']);
+          more = cursor != null;
+        }
+        final entries = rows(section is Map ? section['nodes'] : section);
         for (final row in entries.whereType<Map<Object?, Object?>>()) {
           final e = row['animethemeentry'];
           if (e is! Map || e['animetheme'] is! Map) continue;
@@ -527,7 +541,6 @@ class MusicCatalog {
             'animethemeentries': [e],
           });
         }
-        more = entries.length == 16;
     }
     if (tracks.isEmpty &&
         links.isEmpty &&

@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/media/android_home_preview.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:async';
@@ -26,7 +27,7 @@ import 'package:jiruhub/data/providers/trailers/trailer_resolver.dart';
 import 'package:jiruhub/data/services/detail_trailer.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/models/home_performance_profile.dart';
-import 'package:jiruhub/services/media/youtube_preview_player.dart';
+import 'package:jiruhub/views/widgets/home/android_trailer.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/services/media/preview_recovery.dart';
 import 'package:jiruhub/services/windows_vanguard.dart';
@@ -136,7 +137,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         : nativeBox != null
             ? PreviewVisibility.visibleFraction(nativeBox, youtube: true)
             : PreviewVisibility.visibleFraction(hero, area: bounds, youtube: true);
-    final paused = !visible || (fits && fraction == 0);
+    final paused = !visible || (fits && (Platform.isAndroid ? fraction <= .5 : fraction == 0));
     final changed = paused != _scrollPaused;
     final autoplay = fraction > .5;
     final geometryChanged = fits != _geometryFits || autoplay != _autoplayInView;
@@ -177,7 +178,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   int _windowEpoch = 0;
   bool _manualPreview = false;
   bool _blockedUntilSelection = false;
-  bool get _canEmbed => embeddedYouTubeAvailable && widget.youtubeAllowed;
+  bool get _canEmbed => homeEmbedAvailable && widget.youtubeAllowed && (!Platform.isAndroid || _hasYouTube(widget.item));
   Duration get _previewLimit => HomeMediaPreferences.effectiveLimit(widget.profile, widget.previewSeconds);
 
   void _windowUnavailable() {
@@ -329,7 +330,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         _imageIndex < images.length ? _imageKey(images[_imageIndex].source) : null);
   }
 
-  late final _mediaController = widget.mediaController ?? FeaturedMediaController();
+  late final _mediaController = widget.mediaController ?? FeaturedMediaController(createSession: createHomePreviewSession);
   bool get _youtubeSurface => _mediaController.surfaceSource == TrailerSource.youtube;
   String? _previewKey;
   bool _openingTrailer = false;
@@ -364,7 +365,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
       _blockedUntilSelection = true;
       _manualPreview = false;
       _mediaController.suspend();
-      final opened = await YouTubePreviewPlayer.openExternal(asset);
+      if (Platform.isAndroid) await _music?.stop();
+      if (!current()) return;
+      final opened = await showTrailer(context, asset);
       if (!opened && current()) _trailerError();
     } catch (_) { if (current()) _trailerError(); }
     finally { if (mounted && generation == _trailerGeneration) setState(() => _openingTrailer = false); }
@@ -527,7 +530,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
   }
 
   void _syncPreview() {
-    if (VanguardGuard.shared.protected || _musicState != null) {
+    if (VanguardGuard.shared.protected || _musicState != null ||
+        (Platform.isAndroid && (!widget.showPreviewActions || !_canEmbed))) {
       // Autoplay must not interrupt a song or race it for the playback lease.
       _mediaController.suspend();
       return;
@@ -687,13 +691,15 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         final geometry = YouTubePreviewGeometry.calculate(
           constraints.maxWidth, math.min(heroHeight, viewportHeight),
         );
-        final bounds = geometry.fits ? geometry.playerBounds(layoutSize) : null;
+        final bounds = Platform.isAndroid
+            ? mobilePreviewBounds(layoutSize, viewportHeight)
+            : geometry.fits ? geometry.playerBounds(layoutSize) : null;
         if (_playerBounds != bounds) {
           _playerBounds = bounds;
           _visibilityObserver.request();
         }
         // Keep the native widget mounted and clipped by the scroll viewport.
-        final youtube = _visible && _windowVisible && _youtubeSurface && geometry.fits
+        final youtube = _visible && _windowVisible && _youtubeSurface && bounds != null
             ? _mediaController.surface : null;
         final backdrop = AnimatedContainer(
           duration: _reduceMotion ? Duration.zero : const Duration(milliseconds: 550),
@@ -738,6 +744,12 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           ),
         );
         final info = _info(c, it, youtube != null && geometry.fits ? !geometry.sideBySide : compact);
+        if (Platform.isAndroid && youtube != null && bounds != null) {
+          return MobileTrailerCard(height: heroHeight, bounds: bounds,
+            title: it.title, accent: c.accent, onView: _openDetails,
+            onClose: _mediaController.skip,
+            player: KeyedSubtree(key: _youtubeBounds, child: youtube));
+        }
         return YouTubePreviewLayout(
           height: heroHeight,
           geometry: geometry,
@@ -747,7 +759,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           onClose: _mediaController.skip,
           fallback: Stack(fit: StackFit.expand, children: [
             Padding(
-              padding: EdgeInsets.fromLTRB(compact ? 18 : 48, 24, compact ? 18 : constraints.maxWidth * .36, 36),
+              padding: Platform.isAndroid ? const EdgeInsets.fromLTRB(16, 12, 16, 14)
+                  : EdgeInsets.fromLTRB(compact ? 18 : 48, 24, compact ? 18 : constraints.maxWidth * .36, 36),
               child: FadeTransition(opacity: _entrance, child: info),
             ),
           ]),
@@ -798,7 +811,21 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         primary: false,
         child: Column(mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _chip(c, it.reason),
+          if (Platform.isAndroid && widget.showPreviewActions && _hasYouTube(it))
+            Row(children: [
+              Expanded(child: Align(alignment: Alignment.centerLeft, child: _chip(c, it.reason))),
+              const SizedBox(width: 6),
+              IconButton.filledTonal(
+                style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                tooltip: 'Ver tráiler',
+                onPressed: _openingTrailer ? null : () => _openTrailer(it),
+                icon: _openingTrailer
+                    ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.ondemand_video_rounded),
+              ),
+            ])
+          else
+            _chip(c, it.reason),
           const SizedBox(height: 16),
           _title(it, compact),
           const SizedBox(height: 14),
@@ -813,13 +840,13 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
               Text(m, style: const TextStyle(color: Colors.white70, fontSize: 14)),
           ]),
           const SizedBox(height: 12),
-          Text(_displayOverview(it), maxLines: compact ? 3 : 4, overflow: TextOverflow.ellipsis,
+          Text(_displayOverview(it), maxLines: Platform.isAndroid ? 2 : compact ? 3 : 4, overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white70, fontSize: 15, height: 1.5)),
-          const SizedBox(height: 20),
+          SizedBox(height: Platform.isAndroid ? 10 : 20),
           Wrap(spacing: 14, runSpacing: 8, children: [
             _primary(c),
             if (widget.onFavorite != null || widget.isFavorite) _secondary(),
-            if (widget.showPreviewActions && !_mediaController.state.holdsCarousel)
+            if (!Platform.isAndroid && widget.showPreviewActions && !_mediaController.state.holdsCarousel)
               Tooltip(
                 message: _previewUnavailable(it) ?? 'Reproducir dentro de Sameeri',
                 child: TextButton.icon(
@@ -830,11 +857,11 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
                       ? 'Pausar música y ver avance' : 'Reproducir avance'),
                 ),
               ),
-            if (widget.showPreviewActions && _hasYouTube(it))
+            if (!Platform.isAndroid && widget.showPreviewActions && _hasYouTube(it))
               YouTubePreviewView(opening: _openingTrailer,
                 onOpen: () => _openTrailer(it)),
           ]),
-          if (widget.showPreviewActions && !_mediaController.state.holdsCarousel)
+          if (!Platform.isAndroid && widget.showPreviewActions && !_mediaController.state.holdsCarousel)
             _previewStatus(it),
 
         ]),
@@ -856,8 +883,8 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         description,
         TextButton(
           onPressed: () {
-            Get.find<MainController>().changeTab(4);
-            router.go('/settings');
+            Get.find<MainController>().changeTab(Platform.isAndroid ? 3 : 4);
+            if (!Platform.isAndroid) router.go('/settings');
           },
           child: const Text('Ajustes'),
         ),
@@ -873,13 +900,13 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           it.title.trim().isNotEmpty);
 
   Widget _title(Featured item, bool compact) {
-    final text = Text(item.title, maxLines: 3, overflow: TextOverflow.ellipsis,
-      style: TextStyle(color: Colors.white, fontSize: compact ? 34 : 52,
+    final text = Text(item.title, maxLines: Platform.isAndroid ? 2 : 3, overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: Colors.white, fontSize: Platform.isAndroid ? 27 : compact ? 34 : 52,
         height: 1.04, fontWeight: FontWeight.w800, letterSpacing: -1));
     final logo = Uri.tryParse(item.titleLogo ?? _tmdb.logo ?? '');
     if (logo == null || logo.scheme != 'https' || logo.host.isEmpty) return text;
     return Semantics(label: item.title, image: true, child: Image.network(
-      logo.toString(), cacheWidth: 500, height: compact ? 70 : 110, fit: BoxFit.contain,
+      logo.toString(), cacheWidth: 500, height: Platform.isAndroid ? 58 : compact ? 70 : 110, fit: BoxFit.contain,
       alignment: Alignment.centerLeft,
       frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : text,
       errorBuilder: (_, __, ___) => text));
@@ -908,7 +935,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.auto_awesome, size: 15, color: c.accent),
           const SizedBox(width: 8),
-          Flexible(child: Text(text, style: const TextStyle(
+          Flexible(child: Text(text, maxLines: Platform.isAndroid ? 2 : null, overflow: TextOverflow.ellipsis, style: const TextStyle(
             color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600))),
         ]),
       ),

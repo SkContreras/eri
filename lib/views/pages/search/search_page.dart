@@ -20,7 +20,8 @@ import 'extension_searcher_page.dart';
 import 'unified_catalog.dart';
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, this.initialQuery, this.initialType, this.initialMediaId});
+  const SearchPage({super.key, this.initialQuery, this.initialType, this.initialMediaId, this.searchRevision = 0});
+  final int searchRevision;
   final String? initialQuery;
   final ExtensionType? initialType;
   final int? initialMediaId;
@@ -151,7 +152,8 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void didUpdateWidget(covariant SearchPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialMediaId != oldWidget.initialMediaId ||
+    if (widget.searchRevision != oldWidget.searchRevision ||
+        widget.initialMediaId != oldWidget.initialMediaId ||
         widget.initialQuery != oldWidget.initialQuery ||
         widget.initialType != oldWidget.initialType) {
       _setRouteMode();

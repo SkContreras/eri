@@ -534,17 +534,22 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
     ]);
   }
 
-  Widget _buildAndroid(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_title(context)), actions: [
-      if (widget.type == null) const MedalButton(compact: true),
-    ]),
-    body: Column(
-      children: [
-        if (_showAniList) _syncControls(context),
-        Expanded(child: _grid(desktop: false)),
-      ],
-    ),
-  );
+  Widget _buildAndroid(BuildContext context) {
+    if (widget.type == null && MediaQuery.sizeOf(context).width >= 640) {
+      return _buildDesktop(context);
+    }
+    return Scaffold(
+      appBar: AppBar(title: Text(_title(context)), actions: [
+        if (widget.type == null) const MedalButton(compact: true),
+      ]),
+      body: Column(
+        children: [
+          if (_showAniList) _syncControls(context),
+          Expanded(child: _grid(desktop: false)),
+        ],
+      ),
+    );
+  }
 
   Widget _buildDesktop(BuildContext context) => Padding(
     padding: DiscoverGridLayout.panelPadding,

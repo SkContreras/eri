@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:jiruhub/theme/sameeri_palette.dart';
 
 /// Shared dark palette for the two in-app playback surfaces.
 class MediaSurfaceTheme extends StatelessWidget {
-  const MediaSurfaceTheme({super.key, required this.child});
+  const MediaSurfaceTheme({super.key, required this.child, this.palette});
+  final SameeriPalette? palette;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    const scheme = ColorScheme.dark(
+    const fallback = ColorScheme.dark(
       primary: Color(0xff72d6ed),
       onPrimary: Color(0xff062f39),
       primaryContainer: Color(0xff234350),
@@ -25,18 +27,20 @@ class MediaSurfaceTheme extends StatelessWidget {
       outlineVariant: Color(0xff334755),
     );
     final inherited = Theme.of(context);
-    final base = inherited.brightness == Brightness.dark
+    final dark = inherited.brightness == Brightness.dark
         ? inherited
         : ThemeData.dark(useMaterial3: true);
+    final base = palette?.materialTheme(dark) ?? dark;
+    final scheme = palette == null ? fallback : base.colorScheme;
     return Theme(
       data: base.copyWith(
         colorScheme: scheme,
-        scaffoldBackgroundColor: const Color(0xff101720),
+        scaffoldBackgroundColor: palette?.background ?? const Color(0xff101720),
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         chipTheme: base.chipTheme.copyWith(
           selectedColor: scheme.primaryContainer,
-          backgroundColor: const Color(0x151f3e55),
-          side: const BorderSide(color: Color(0x504c7184)),
+          backgroundColor: scheme.surface.withValues(alpha: .65),
+          side: BorderSide(color: scheme.primary.withValues(alpha: .24)),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),

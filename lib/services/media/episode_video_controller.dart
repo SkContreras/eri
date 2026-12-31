@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kProfileMode;
 
 import 'package:jiruhub/services/media/episode_anime4k.dart';
 import 'package:jiruhub/edition.dart';
@@ -44,6 +45,12 @@ VideoController createEpisodeVideoController(
 }) {
   if (isTvEdition && Platform.isAndroid) {
     return VideoController(player, configuration: TvVideoPolicy.video);
+  }
+  // BlueStacks profile uses CPU decoding, but keeps a GPU texture for Flutter.
+  if (Platform.isAndroid && kProfileMode) {
+    return VideoController(player, configuration: const VideoControllerConfiguration(
+      hwdec: 'no', enableHardwareAcceleration: false, vo: 'gpu',
+    ));
   }
   if (!Platform.isLinux && !Platform.isWindows) return VideoController(player);
   final protected = VanguardGuard.shared.blockNow || requireSoftware;

@@ -1,8 +1,7 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
+import 'package:jiruhub/controllers/application_controller.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/theme/sameeri_palette.dart';
 import 'package:jiruhub/views/widgets/settings/settings_category_layout.dart';
@@ -15,6 +14,13 @@ class AppearanceSettings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = Appearance.shared;
+    Future<void> followArtwork() async {
+      if (!GetPlatform.isAndroid || !Get.isRegistered<ApplicationController>())
+        return;
+      final controller = Get.find<ApplicationController>();
+      if (!controller.desktopPalette.value) await controller.changeTheme('eri');
+    }
+
     return Obx(() {
       final data = style.values.value;
       final palette =
@@ -50,7 +56,8 @@ class AppearanceSettings extends StatelessWidget {
             children: [
               for (final n in [4, 6, 8])
                 ChoiceChip(
-                  backgroundColor: palette.background.withValues(alpha: .55),
+                  backgroundColor: palette.background,
+                  labelStyle: const TextStyle(color: Colors.white),
                   selectedColor: Color.lerp(
                     palette.surface,
                     palette.accent,
@@ -111,7 +118,8 @@ class AppearanceSettings extends StatelessWidget {
             children: [
               for (final item in choices.entries)
                 ChoiceChip(
-                  backgroundColor: palette.background.withValues(alpha: .55),
+                  backgroundColor: palette.background,
+                  labelStyle: const TextStyle(color: Colors.white),
                   selectedColor: Color.lerp(
                     palette.surface,
                     palette.accent,
@@ -127,21 +135,21 @@ class AppearanceSettings extends StatelessWidget {
                   selected:
                       data['palette'] == item.key &&
                       (item.key != 'auto' || data['accent'] == null),
-                  onSelected: (_) =>
-                      style.update({'palette': item.key, 'accent': null}),
+                  onSelected: (_) async {
+                    if (item.key == 'auto') await followArtwork();
+                    await style.update({'palette': item.key, 'accent': null});
+                  },
                 ),
             ],
           ),
-          if (!Platform.isAndroid) ...[
-            const SizedBox(height: 6),
-            Text(
-              t(
-                'Elige Automática para que el fondo siga los colores del banner.',
-                'Choose Automatic to match the background to the banner.',
-              ),
-              style: Theme.of(context).textTheme.bodySmall,
+          const SizedBox(height: 6),
+          Text(
+            t(
+              'Automática adapta los colores al anime. Elegir un acento fija la paleta hasta que vuelvas a Automática.',
+              'Automatic follows the anime artwork. Choosing an accent fixes the palette until you select Automatic again.',
             ),
-          ],
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           const SizedBox(height: 16),
           Text(
             t('Color de acento', 'Accent color'),
@@ -227,8 +235,8 @@ class AppearanceSettings extends StatelessWidget {
             icon: const Icon(Icons.restore),
             onPressed: () async {
               await Future.wait([
-                if (!Platform.isAndroid)
-                  style.setPattern(BackgroundPattern.prism),
+                followArtwork(),
+                style.setPattern(BackgroundPattern.prism),
                 style.update(Appearance.defaults),
               ]);
             },
@@ -541,14 +549,16 @@ class _CatalogPreview extends StatelessWidget {
         ],
       ),
     );
-    final sample = Platform.isAndroid
-        ? ColoredBox(color: palette.background, child: content)
-        : GlassBackground(
-            key: const ValueKey('catalog-preview'),
-            palette: palette,
-            pattern: pattern,
-            child: content,
-          );
+    final sample = GlassBackground(
+      key: const ValueKey('catalog-preview'),
+      artwork: Appearance.shared.palette == null,
+      light:
+          Theme.of(context).brightness == Brightness.light &&
+          Appearance.shared.palette == null,
+      palette: palette,
+      pattern: pattern,
+      child: content,
+    );
     final screen = MediaQuery.withNoTextScaling(
       child: SizedBox(width: 540, height: 400, child: sample),
     );
@@ -575,8 +585,7 @@ class _CatalogPreview extends StatelessWidget {
             ),
           ),
         ),
-        if (!Platform.isAndroid)
-          _PatternPicker(es: es, palette: palette, pattern: pattern),
+        _PatternPicker(es: es, palette: palette, pattern: pattern),
       ],
     );
   }

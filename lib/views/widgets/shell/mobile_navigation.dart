@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'eri_guide.dart';
 
-/// The controller still uses the seven original page indices. On phones
+/// The controller still uses the original page indices. On phones
 /// reserve a full tap target for each destination and label every tab.
 class EriMobileNavigation extends StatelessWidget {
   const EriMobileNavigation({
@@ -21,6 +21,7 @@ class EriMobileNavigation extends StatelessWidget {
     final choice = await showModalBottomSheet<int>(
       context: context,
       useSafeArea: true,
+      isScrollControlled: true,
       showDragHandle: true,
       builder: (dialog) {
         Widget action(int index, IconData icon, String label) => ListTile(
@@ -34,6 +35,16 @@ class EriMobileNavigation extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                action(
+                  7,
+                  Icons.library_music_outlined,
+                  es ? 'Música' : 'Music',
+                ),
+                action(
+                  8,
+                  Icons.newspaper_outlined,
+                  es ? 'Comunidad y noticias' : 'Community and news',
+                ),
                 action(
                   4,
                   Icons.download_outlined,
@@ -75,6 +86,7 @@ class EriMobileNavigation extends StatelessWidget {
     final es = eriSpanish(context);
     final index = _primary.indexOf(selected);
     return NavigationBar(
+      height: 68,
       selectedIndex: index < 0 ? _primary.length : index,
       onDestinationSelected: (i) {
         if (i == _primary.length) {

@@ -13,6 +13,9 @@ import 'session.dart';
 class DesktopRoom {
   static final shared = DesktopRoom();
   bool enabled = false;
+  // Android uses a Navigator stack instead of the desktop GoRouter.
+  void Function(PartyDestination? target)? mobileBrowse;
+  Route<dynamic>? mobileDetail;
   PartyPlayer? _player;
   bool Function()? _prepared;
   PartyDestination? _watching;
@@ -189,6 +192,10 @@ class DesktopRoom {
     if (epoch != _navigation || !enabled) return;
     if (target == null || target.home) {
       if (target == null && session.active) return;
+      if (mobileBrowse != null) {
+        mobileBrowse!(null);
+        return;
+      }
       router.go('/');
       return;
     }
@@ -200,6 +207,10 @@ class DesktopRoom {
     if (target.samePage(_page) && _play != null) {
       launchIfReady();
     } else {
+      if (mobileBrowse != null) {
+        mobileBrowse!(target);
+        return;
+      }
       router.go(
         DiscoverNavigation.detailLocation(target.package, target.detail)!,
       );

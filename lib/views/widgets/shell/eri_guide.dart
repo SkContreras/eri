@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:jiruhub/views/pages/settings/settings_page.dart';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' show Get, Inst;
@@ -7,6 +8,7 @@ import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/dialogs/extension_repositories.dart';
 import 'package:jiruhub/views/widgets/home/first_source.dart';
+import 'package:jiruhub/views/widgets/home/initial_setup.dart';
 import 'package:jiruhub/views/widgets/shell/retained_tabs.dart';
 import 'guide_topics.dart';
 
@@ -28,9 +30,24 @@ const mobileDestinations = [
   '/downloads',
   '/identify',
   '/favorites',
+  '/music',
+  '/news',
 ];
 
 void openEriPage(BuildContext context, String path) {
+  if (Platform.isAndroid && path == '/settings?section=account') {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const SettingsPage(account: true)),
+    );
+    return;
+  }
+  if (path == 'setup') {
+    if (!SetupHome.pending) {
+      showEriSetup(context);
+      return;
+    }
+    path = '/';
+  }
   if (isStoreEdition && path == 'store-catalog') {
     showExtensionRepositories(context, suggested: true);
     return;
@@ -214,6 +231,27 @@ class _EriGuideState extends State<EriGuide> {
                     ),
                   ),
                   const SizedBox(height: 12),
+                  if (_search.text.isEmpty)
+                    ListTile(
+                      key: const Key('guide-setup'),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      leading: const Icon(Icons.tune_rounded, size: 20),
+                      title: Text(
+                        es ? 'Configurar Eri' : 'Set up Eri',
+                        style: TextStyle(
+                          color: primary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
+                      ),
+                      trailing: const Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 17,
+                      ),
+                      onTap: () => Navigator.pop(context, 'setup'),
+                    ),
                   if (matches.isEmpty)
                     Padding(
                       padding: const EdgeInsets.all(12),

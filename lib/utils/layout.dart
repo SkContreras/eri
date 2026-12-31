@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:jiruhub/router/router.dart';
 
 class LayoutUtils {
-  static bool? _isTablet;
 
   // 获取当前宽度
   static double get width {
@@ -16,6 +15,6 @@ class LayoutUtils {
 
   // 是否是平板
   static bool get isTablet {
-    return _isTablet ??= width > 800;
+    return width > 800;
   }
 }

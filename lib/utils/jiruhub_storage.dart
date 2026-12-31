@@ -78,6 +78,13 @@ class JiruHubStorage {
 
     Future<void> openSettings() async {
       settings = await Hive.openBox<dynamic>('settings');
+      await markFirstStart(settings, _path);
+      // Also welcome early mobile testers who have not configured Home yet.
+      if (Platform.isAndroid && !isTvEdition &&
+          !settings.containsKey(SettingKey.setupStep) &&
+          settings.get(SettingKey.homeConsentAnswered) != true) {
+        await settings.put(SettingKey.setupStep, 0);
+      }
       // For an existing, up-to-date database, the native open is independent
       // of the activity box and settings housekeeping. No version writes here.
       final ready = settings.get(SettingKey.databaseVersion) == _lastDatabaseVersion;
@@ -197,6 +204,15 @@ class JiruHubStorage {
     );
   }
 
+  // Check before either migration or default settings write to this profile.
+  // Profiles from earlier versions have no marker and keep their old home.
+  static Future<void> markFirstStart(Box<dynamic> box, String directory) async {
+    if (!isTvEdition && box.isEmpty &&
+        !await File(p.join(directory, 'default.isar')).exists()) {
+      await box.put(SettingKey.setupStep, 0);
+    }
+  }
+
   // 获取数据库版本
   static Future<int> getDatabaseVersion() async {
     // 先获取数据库版本
@@ -239,7 +255,17 @@ class JiruHubStorage {
     _initSetting(SettingKey.autoCheckUpdate, true);
     _initSetting(SettingKey.language, isTvEdition || Platform.localeName.startsWith('es') ? 'es' : 'en');
     _initSetting(SettingKey.novelFontSize, 18.0);
-    _initSetting(SettingKey.theme, 'system');
+    // Migrate only the old Android default. Explicit light, dark and OLED
+    // preferences survive, and System remains selectable after the upgrade.
+    const mobilePalette = 'mobile.eriTheme.v1';
+    if (Platform.isAndroid && !isTvEdition && !settings.containsKey(mobilePalette)) {
+      pending[mobilePalette] = true;
+      if (settings.get(SettingKey.theme, defaultValue: 'system') == 'system') {
+        pending[SettingKey.theme] = 'dark';
+      }
+    } else {
+      _initSetting(SettingKey.theme, 'system');
+    }
     _initSetting(SettingKey.enableNSFW, false);
     _initSetting(SettingKey.videoPlayer, 'built-in');
     _initSetting(SettingKey.episodeRenderMode, 'auto');
@@ -436,6 +462,7 @@ class SettingKey {
   static const homeTastePicks = 'SameeriHomeTastePicks';
   static const homePersonalRatings = 'SameeriHomePersonalRatings';
   static const homeConsentAnswered = 'SameeriHomeConsentAnswered';
+  static const setupStep = 'eri.setup.step.v1';
   static const homeYouTubePreview = 'SameeriHomeYouTubePreview';
   static const homeFullPreview = 'SameeriHomeFullPreview';
   static const homePreviewSeconds = 'SameeriHomePreviewSeconds';

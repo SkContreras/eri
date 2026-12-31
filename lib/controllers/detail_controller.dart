@@ -515,7 +515,7 @@ class DetailPageController extends GetxController {
     }
   }
 
-  bool get _usesUnifiedCatalog=>DetailMetadataIdentity.usesUnifiedCatalog(android:Platform.isAndroid);
+  bool get _usesUnifiedCatalog=>DetailMetadataIdentity.usesUnifiedCatalog(android:Platform.isAndroid,tv:isTvEdition);
 
   Future<void> _loadOfficialStructure({int attempt = 0}) async {
     final selected=detail, epoch=_nextStructureEpoch();
@@ -978,6 +978,10 @@ class DetailPageController extends GetxController {
 
   Future<void> playUnified(BuildContext context,CanonicalEpisode episode,SourcePreference preference,
       {EpisodeDestination? resumeDestination})async{
+    if (Platform.isAndroid && !isTvEdition && preference.mode == SourceMode.auto) {
+      preference = SourcePreference(mode: SourceMode.quality, package: preference.package,
+          audio: preference.audio, edition: preference.edition, recover: preference.recover);
+    }
     if(_catalogPublishTimer!=null)_publishCatalog();
     final catalog=unifiedCatalog.value;
     if(catalog==null||!_sourceAvailable||(!AnimeDiscovery.metadataEnabled&&!_localCatalogOnly))return;
@@ -1482,6 +1486,7 @@ class DetailPageController extends GetxController {
             throw StateError('La fuente no entregó un enlace para el reproductor externo.');
           }
           if (delivery == EpisodeDelivery.browser) {
+            if (Platform.isAndroid) throw StateError('Try native mirrors first');
             if (!await ExternalBrowserService.openWeb(watchData.url) &&
                 current()) {
               showPlatformSnackbar(

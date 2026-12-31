@@ -204,7 +204,7 @@ class VideoPlayerController extends GetxController {
     try {
       final prior = sources.previous;
       final local = _hasLocalVideo && _nativePlayer != null;
-      final result = await sources.resolve(
+      final resolving = sources.resolve(
         index:requested,number:watchInfo.numberAt(requested),currentServer:currentServerName.value,
         skipTarget:watchInfo.skipTarget(requested),
         cancellation:token,active:current,released:playbackLease.released,package:package,page:pageFallback,
@@ -212,6 +212,12 @@ class VideoPlayerController extends GetxController {
         duration:resume?.duration ?? (local ? player.state.duration : prior?.duration ?? Duration.zero),
         onTrying:(name){if(current())switchingSource.value=name;},
       );
+      final result = await (Platform.isAndroid && !isTvEdition
+          ? resolving.timeout(const Duration(seconds: 21), onTimeout: () {
+              token.cancel('Source selection timeout');
+              return null;
+            })
+          : resolving);
       if (!current()) return false;
       if (result != null && sources.replace(result)) {
         _recovering = true;
@@ -583,7 +589,7 @@ class VideoPlayerController extends GetxController {
     isGettingWatchData.value = false;
     if (mode == EpisodeEngine.web && canTryWeb) {
       await startWeb();
-    } else if (mode == EpisodeEngine.browser) {
+    } else if (mode == EpisodeEngine.browser && !Platform.isAndroid) {
       await openBrowserPlayback();
     }
   }
@@ -975,7 +981,7 @@ class VideoPlayerController extends GetxController {
 
   List<({String server, int height})> get tvFileQualities {
     final current = _publicServers[currentServerName.value];
-    if (!isTvEdition || segmented || current == null) return const [];
+    if ((!isTvEdition && !Platform.isAndroid) || segmented || current == null) return const [];
     final source = EpisodePlaybackOptions.rendition(current);
     if (source == null) return const [];
     final rows = <({String server, int height})>[];
@@ -1748,7 +1754,7 @@ class VideoPlayerController extends GetxController {
       final direct = delivery == EpisodeDelivery.direct || delivery == EpisodeDelivery.alternatives;
       final selectedEngine = engines.choose(direct: direct, webPage: validPage != null,
           segmented: segmented, last: engines.recent(validPage, currentServerName.value),
-          override: _party?.active==true&&direct?EpisodeEngine.native:requested);
+          override: direct && (_party?.active == true || (Platform.isAndroid && automatic && engines.preferred == EpisodeEngine.auto)) ? EpisodeEngine.native : requested);
       // Prefer the CPU-capable native path over an embedded web player when
       // both are available. Keep an explicit external-browser choice intact.
       final engine = direct && selectedEngine == EpisodeEngine.web &&
@@ -2042,9 +2048,11 @@ class VideoPlayerController extends GetxController {
     if (recovery == null) {
       _qualityServer = _serverIdentity(primary.url, firstName);
       HlsSourceManifest? manifest;
+      final qualityMode = Platform.isAndroid && sourceMode == SourceMode.auto
+          ? SourceMode.quality : sourceMode;
       if (!isTvEdition && primary.type == ExtensionWatchBangumiType.hls && !segmented &&
           primary.audioTrack == null && EpisodePlaybackOptions.web(primary.url) &&
-          (sourceMode == SourceMode.quality || sourceMode == SourceMode.data) &&
+          (qualityMode == SourceMode.quality || qualityMode == SourceMode.data) &&
           UnifiedCatalogStore.qualityProbeEnabled && inTime()) {
         // Selecting a rendition and establishing host reachability are
         // independent. Neither check opens another video stream.
@@ -2052,7 +2060,7 @@ class VideoPlayerController extends GetxController {
         inspectedPrimary = true;
         manifest = await getQuality();
       }
-      final variant = manifest?.preferredVariant(sourceMode)?.uri;
+      final variant = manifest?.preferredVariant(qualityMode)?.uri;
       if (await tryServer(primary, firstName, variant: variant)) return true;
       if (!active()) return false;
       if (attempted.isNotEmpty) {
@@ -2140,18 +2148,22 @@ class VideoPlayerController extends GetxController {
     try {
       data = cached != null && requestedIndex == playIndex
           ? cached
-          : await runtime.watch(playUrl) as ExtensionBangumiWatch;
+          : await (Platform.isAndroid && !isTvEdition
+              ? runtime.watch(playUrl).timeout(const Duration(seconds: 12))
+              : runtime.watch(playUrl)) as ExtensionBangumiWatch;
     } catch (_) {
       if (_closing || generation != _progressLoadGeneration ||
           !identical(ExtensionUtils.runtimes[runtime.extension.package], runtime) ||
           !SearchSourceAccess.canOpen(runtime.extension.package)) rethrow;
       if (isTvEdition) rethrow;
-      final fallback = await PublicVideoResolver.resolve(
+      final lookup = PublicVideoResolver.resolve(
         playUrl,
         isActive: () => !_closing && generation == _progressLoadGeneration &&
             identical(ExtensionUtils.runtimes[runtime.extension.package], runtime) &&
             SearchSourceAccess.canOpen(runtime.extension.package),
       );
+      final fallback = await (Platform.isAndroid
+          ? lookup.timeout(const Duration(seconds: 8)) : lookup);
       if (fallback == null) rethrow;
       data = fallback;
     }
@@ -2204,6 +2216,18 @@ class VideoPlayerController extends GetxController {
     if (segmented || data.type == ExtensionWatchBangumiType.torrent ||
         data.type == ExtensionWatchBangumiType.browser) return;
     final pin = engines.matchFavorite(availableServers.keys);
+    if (Platform.isAndroid && pin == null && data.publicStreams.isNotEmpty &&
+        availableServers[currentServerName.value] == data.url) {
+      _publicServers[currentServerName.value] = data;
+    }
+    if (Platform.isAndroid && pin == null &&
+        (sourceMode == SourceMode.auto || sourceMode == SourceMode.quality)) {
+      final best = tvFileQualities.firstOrNull;
+      if (best != null && best.server != currentServerName.value) {
+        watchData = _publicServers[best.server]!;
+        currentServerName.value = best.server;
+      }
+    }
     if (pin == null || pin == currentServerName.value) return;
     bool active() => !_closing && generation == _progressLoadGeneration &&
         requestedIndex == index.value && playbackLease.isActive &&

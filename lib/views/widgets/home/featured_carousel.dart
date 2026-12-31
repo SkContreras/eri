@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/media/android_home_preview.dart';
 import 'dart:io';
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
@@ -42,7 +43,7 @@ class FeaturedCarousel extends StatefulWidget {
 class _FeaturedCarouselState extends State<FeaturedCarousel>
     with WidgetsBindingObserver {
   late FeaturedCarouselController _controller;
-  final _mediaController = FeaturedMediaController();
+  final _mediaController = FeaturedMediaController(createSession: createHomePreviewSession);
   late final ArtworkPreload _nextCover;
   bool _routeVisible = true;
   int _lastGeneration = 0;

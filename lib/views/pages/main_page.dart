@@ -5,7 +5,10 @@ import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/views/widgets/music/music_workspace.dart';
 import 'package:jiruhub/views/community/social_bar.dart';
 import 'package:jiruhub/services/watch_party/desktop_room.dart';
-import 'package:jiruhub/views/widgets/shell/mobile_navigation.dart';
+import 'package:jiruhub/services/watch_party/destination.dart';
+import 'package:jiruhub/views/pages/detail_page.dart';
+import 'package:jiruhub/views/widgets/shell/mobile_frame.dart';
+import 'package:jiruhub/views/widgets/home/first_source.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
 import 'package:jiruhub/views/widgets/shell/desktop_toolbar.dart';
 import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
@@ -22,6 +25,9 @@ import 'package:go_router/go_router.dart';
 import 'package:jiruhub/views/pages/extension/extension_page.dart';
 import 'package:jiruhub/views/pages/favorites_page.dart';
 import 'package:jiruhub/views/pages/home_page.dart';
+import 'package:jiruhub/views/pages/music_library_page.dart';
+import 'package:jiruhub/views/pages/news_page.dart';
+import 'package:jiruhub/views/widgets/home/initial_setup.dart';
 import 'package:jiruhub/controllers/main_controller.dart';
 import 'package:jiruhub/controllers/palette_controller.dart';
 import 'package:jiruhub/views/pages/search/search_page.dart';
@@ -29,7 +35,6 @@ import 'package:jiruhub/views/pages/settings/settings_page.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/utils/application.dart';
 import 'package:jiruhub/utils/i18n.dart';
-import 'package:jiruhub/utils/layout.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -209,10 +214,12 @@ class DesktopSideRail extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     this.expanded = false,
+    this.mobile = false,
   });
   final int selected;
   final ValueChanged<int> onSelect;
   final bool expanded;
+  final bool mobile;
 
   @override
   Widget build(BuildContext context) {
@@ -243,7 +250,11 @@ class DesktopSideRail extends StatelessWidget {
             String text, {
             String? tooltip,
           }) {
-            final active = selected == index || (index == 9 && selected == 10);
+            final destination = mobile
+                ? mobileDestinations.indexOf(desktopTabs[index])
+                : index;
+            if (destination < 0) return const SizedBox.shrink();
+            final active = selected == destination || (!mobile && index == 9 && selected == 10);
             final foreground = active
                 ? Color.lerp(accent, Colors.white, .18)!
                 : const Color(0xffd7d7e4);
@@ -256,7 +267,7 @@ class DesktopSideRail extends StatelessWidget {
                 child: Padding(
                   padding: EdgeInsets.symmetric(
                     horizontal: expanded ? 12 : 11,
-                    vertical: 4,
+                    vertical: mobile ? 2 : 4,
                   ),
                   child: Material(
                     color: active
@@ -269,10 +280,10 @@ class DesktopSideRail extends StatelessWidget {
                           : BorderSide.none,
                     ),
                     child: InkWell(
-                      onTap: () => onSelect(index),
+                      onTap: () => onSelect(destination),
                       borderRadius: BorderRadius.circular(13),
                       child: SizedBox(
-                        height: 42,
+                        height: mobile ? 46 : 42,
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
@@ -460,6 +471,37 @@ class AndroidMainPage extends fluent.StatefulWidget {
 class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
   late MainController c;
 
+  final _mobileSocial = GlobalKey<SocialBarState>();
+
+  void _browseRoom(PartyDestination? target) {
+    if (!mounted) return;
+    final room = DesktopRoom.shared;
+    final old = room.mobileDetail;
+    room.mobileDetail = null;
+    if (old != null && old.isActive) old.navigator?.removeRoute(old);
+    if (target == null) {
+      c.changeTab(0);
+      return;
+    }
+    final location = DiscoverNavigation.detailLocation(target.package, target.detail);
+    if (location == null) return;
+    Navigator.of(context).push<void>(MaterialPageRoute(
+      settings: RouteSettings(name: location),
+      builder: (_) => DetailPage(package: target.package, url: target.detail, tag: location),
+    ));
+  }
+
+  @override
+  void dispose() {
+    if (!isTvEdition && DesktopRoom.shared.mobileBrowse == _browseRoom) {
+      DesktopRoom.shared
+        ..mobileBrowse = null
+        ..mobileDetail = null
+        ..enabled = false;
+    }
+    super.dispose();
+  }
+
   final pages = const [
     HomePage(),
     SearchPage(),
@@ -468,12 +510,19 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
     DownloadsPage(),
     IdentifyAnimePage(),
     FavoritesPage(),
+    MusicLibraryPage(),
+    NewsPage(),
   ];
 
   @override
   void initState() {
     c = Get.put(MainController());
-    if (!isTvEdition && JiruHubStorage.getSetting(SettingKey.autoCheckUpdate) == true) {
+    if (!isTvEdition) {
+      DesktopRoom.shared
+        ..enabled = true
+        ..mobileBrowse = _browseRoom;
+    }
+    if (!isTvEdition && !SetupHome.pending && JiruHubStorage.getSetting(SettingKey.autoCheckUpdate) == true) {
       ApplicationUtils.checkUpdate(context);
     }
     super.initState();
@@ -492,7 +541,12 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
       // Reload favorites on each visit. Only keep the two frequently used tabs.
       return RetainedTabs(index: index, retain: const {0, 1}, child: section);
     }
-    return RetainedTabs(index: index, retain: const {0, 1, 6}, child: pages[index]);
+    final search = c.mobileSearch.value;
+    final page = index == 1 && search != null
+        ? SearchPage(initialQuery: search.query, initialType: search.type,
+            initialMediaId: search.id, searchRevision: search.revision)
+        : pages[index];
+    return RetainedTabs(index: index, retain: const {0, 1, 6}, child: page);
   }
 
   @override
@@ -500,74 +554,25 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
     if (isTvEdition) {
       return Obx(() => TvShell(index: c.selectedTab.value, onSelect: c.changeTab, child: _body()));
     }
-    List<_Destination> destinations = <_Destination>[
-      _Destination(Icons.home_outlined, Icons.home, 'common.home'.i18n),
-      _Destination(Icons.search_outlined, Icons.search, 'common.search'.i18n),
-      _Destination(
-        Icons.extension_outlined,
-        Icons.extension,
-        'common.extension'.i18n,
-      ),
-      _Destination(
-        Icons.settings_outlined,
-        Icons.settings,
-        'common.settings'.i18n,
-      ),
-      _Destination(
-        Icons.download_outlined,
-        Icons.download,
-        downloadsText(context, 'Descargas', 'Downloads'),
-      ),
-      _Destination(
-        Icons.image_search_outlined,
-        Icons.image_search,
-        sceneText(context, 'Identificar anime', 'Identify anime'),
-      ),
-      _Destination(
-        Icons.favorite_outline_rounded,
-        Icons.favorite_rounded,
-        'common.library'.i18n,
-      ),
-    ];
-    return Obx(
-      () => Scaffold(
-        body: LayoutUtils.isTablet
-            ? Row(
-                children: [
-                  NavigationRail(
-                    groupAlignment: 0,
-                    labelType: NavigationRailLabelType.all,
-                    destinations: destinations
-                        .map(
-                          (e) => NavigationRailDestination(
-                            icon: Icon(e.icon),
-                            selectedIcon: Icon(e.selectedIcon),
-                            label: Text(e.label),
-                          ),
-                        )
-                        .toList(),
-                    selectedIndex: c.selectedTab.value,
-                    onDestinationSelected: c.changeTab,
-                  ),
-                  Expanded(child: _body()),
-                ],
-              )
-            : _body(),
-        bottomNavigationBar: LayoutUtils.isTablet
-            ? null
-            : EriMobileNavigation(
-                selected: c.selectedTab.value,
-                onSelect: c.changeTab,
-                onGuide: () => showEriGuide(context),
-              ),
-      ),
-    );
+    return SetupHome(home: EriGuideHost(
+      openRoom: () => _mobileSocial.currentState?.openRoom(),
+      child: Builder(builder: (shell) => Obx(() {
+      final index = c.selectedTab.value;
+      return EriMobileFrame(
+        social: SocialBar(key: _mobileSocial, mobile: true),
+        selected: index,
+        onSelect: c.changeTab,
+        onSearch: c.searchMobile,
+        onGuide: () => showEriGuide(shell),
+        onAdd: () => chooseFirstSource(context),
+        rail: (expanded) => DesktopSideRail(
+          selected: index,
+          onSelect: c.changeTab,
+          expanded: expanded,
+          mobile: true,
+        ),
+        child: _body(),
+      );
+    }))));
   }
-}
-
-class _Destination {
-  const _Destination(this.icon, this.selectedIcon, this.label);
-  final IconData selectedIcon;
-  final IconData icon;
-  final String label;
 }
