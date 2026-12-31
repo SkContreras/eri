@@ -18,3 +18,17 @@ plugins {
 }
 
 include ":app"
+
+// AGP 9 removed the legacy ProGuard template used by InAppWebView 1.1.3.
+// Redirect only this plugin's build script and leave the shared pub cache intact.
+def webView = findProject(':flutter_inappwebview_android')
+if (webView != null) {
+    def script = new File(webView.projectDir, 'build.gradle')
+    if (script.isFile() && script.getText('UTF-8').contains("'proguard-android.txt'")) {
+        def patched = new File(settingsDir, '.gradle/eri/inappwebview.gradle')
+        patched.parentFile.mkdirs()
+        patched.setText(script.getText('UTF-8').replace(
+            "'proguard-android.txt'", "'proguard-android-optimize.txt'"), 'UTF-8')
+        webView.buildFileName = webView.projectDir.toPath().relativize(patched.toPath()).toString()
+    }
+}

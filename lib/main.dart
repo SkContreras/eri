@@ -420,11 +420,11 @@ class _MainAppState extends State<MainApp> {
       "Arial Unicode MS",
     ];
     return Obx(()=>GetMaterialApp(
-      title: "サメeri",
+      title: isTvEdition ? 'Eri TV' : 'Eri',
       debugShowCheckedModeBanner: false,
       themeMode: isTvEdition ? ThemeMode.dark : c.theme,
       locale: isTvEdition ? const Locale('es') : null,
-      supportedLocales: isTvEdition ? const [Locale('es'), Locale('en')] : const [Locale('en', 'US')],
+      supportedLocales: const [Locale('en'), Locale('es')],
       theme: _buildTheme(Brightness.light, cjkFontFallback),
       darkTheme: _buildTheme(Brightness.dark, cjkFontFallback,black:c.themeText.value=='black'),
       builder: (_, child) => isTvEdition
@@ -439,11 +439,9 @@ class _MainAppState extends State<MainApp> {
       }),
       home: const AndroidMainPage(),
       localizationsDelegates: [
-        if (isTvEdition) ...[
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
         I18nUtils.flutterI18nDelegate,
       ],
     ));

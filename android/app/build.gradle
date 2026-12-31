@@ -19,7 +19,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     defaultConfig {
-        applicationId "com.jiruhub.app"
+        applicationId "com.skcontreras.eri"
         minSdk flutter.minSdkVersion
         targetSdk flutter.targetSdkVersion
         versionCode flutter.versionCode
