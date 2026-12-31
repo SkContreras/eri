@@ -103,8 +103,13 @@ class DownloadEntry {
 
   bool get running => const {DownloadState.queued, DownloadState.resolving,
     DownloadState.downloading, DownloadState.verifying}.contains(state);
-  double? get fraction => total == null || total! <= 0 ? null :
-    (received / total!).clamp(0.0, 1.0).toDouble();
+  double? _hlsFraction;
+  double? get fraction {
+    if (total != null && total! > 0) {
+      return (received / total!).clamp(0.0, 1.0).toDouble();
+    }
+    return state == DownloadState.downloading ? _hlsFraction : null;
+  }
 
   Map<String, Object?> toJson() => {
     'version': 1, 'id': id, 'allowPresence':allowPresence, 'title': title, 'group': group, 'episode': episode,
@@ -725,9 +730,11 @@ class EpisodeDownloadManager extends ChangeNotifier {
         await staging.create();
         try {
           if (!_hasPartial(e.id)) { e.received = 0; e.total = null; }
+          e._hlsFraction = null;
           _state(e, DownloadState.downloading);
           final result = await _transport.transfer(media, staging, token, (n,total) {
             e.received = n; e.total = total;
+            e._hlsFraction = _hls[e.id]?.completedFraction;
             if (_changed.elapsedMilliseconds >= 250) {
               _changed.reset(); notifyListeners();
             }

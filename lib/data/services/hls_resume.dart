@@ -11,6 +11,12 @@ class HlsResume {
   int get bytes => _files.values.fold(0, (sum, file) => sum + file.size);
   bool get hasParts => _files.isNotEmpty;
 
+  // The playlist supplies a count, not a byte length. Only expose a ratio
+  // after checking the current playlist and all retained files.
+  int _partCount = 0;
+  double? get completedFraction =>
+      _partCount == 0 ? null : _files.length / _partCount;
+
   Map<String, Object?>? toCheckpoint() => !hasParts
       ? null
       : {
@@ -79,6 +85,7 @@ class HlsResume {
     Set<String> names,
     DownloadToken token,
   ) async {
+    _partCount = 0;
     _checked.clear();
     if (identity != _identity) _files.clear();
     _identity = identity;
@@ -98,5 +105,6 @@ class HlsResume {
         _checked[name] = before;
       }
     }
+    _partCount = names.length;
   }
 }
