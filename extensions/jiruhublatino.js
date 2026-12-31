@@ -1,8 +1,8 @@
 // ==MiruExtension==
 // @name         JiruHub Latino
-// @version       v0.3.12
+// @version       v0.3.13
 // @discoverFilters true
-// @author       jephMD
+// @author       サメeri
 // @lang         es
 // @license      MIT
 // @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/jiruhublatino.png
@@ -11,6 +11,7 @@
 // @webSite      https://www.1024terabox.com
 // @nsfw         false
 // ==/MiruExtension==
+// Autoría original: jephMD
 
 const API_URL = "https://raw.githubusercontent.com/jephersonRD/JiruHub/main/extensions/anime_db.json";
 const PAGE_SIZE = 20;

@@ -1,8 +1,8 @@
 // ==JiruHubExtension==
 // @name          AnimeFLV
 // @package       animeflv.at
-// @version       v0.1.2
-// @author ERI
+// @version       v0.1.3
+// @author       サメeri
 // @lang          es
 // @type bangumi
 // @license MIT

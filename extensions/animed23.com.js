@@ -1,8 +1,8 @@
 // ==JiruHubExtension==
 // @name          AnimeD23
 // @package       animed23.com
-// @version       v0.1.3
-// @author ERI
+// @version       v0.1.4
+// @author       サメeri
 // @lang          es
 // @type bangumi
 // @license MIT

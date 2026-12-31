@@ -1,8 +1,8 @@
 // ==JiruHubExtension==
 // @name         MangaDex
-// @version       v0.0.9
+// @version       v0.0.10
 // @discoverFilters true
-// @author       bethro
+// @author       サメeri
 // @lang         all
 // @license      MIT
 // @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/mangadex.org.png
@@ -10,6 +10,7 @@
 // @type         manga
 // @webSite      https://api.mangadex.org
 // ==/JiruHubExtension==
+// Autoría original: bethro
 
 function localized(values, language) {
   if (!values) return "";

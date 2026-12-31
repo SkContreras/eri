@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         AnimeFenix
-// @version       v0.2.6
-// @author       JiruHub
+// @version       v0.2.7
+// @author       サメeri
 // @lang         es
 // @license      MIT
 // @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animefenix.vip.png
@@ -10,6 +10,7 @@
 // @webSite      https://ww1.animefenix.vip
 // @description  Anime en español vía AnimeFenix (scraping directo)
 // ==/JiruHubExtension==
+// Autoría original: JiruHub
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";

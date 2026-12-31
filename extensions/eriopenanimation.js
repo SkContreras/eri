@@ -1,7 +1,7 @@
 // ==MiruExtension==
 // @name         Animación libre
-// @version       v1.0.2
-// @author       Sameeri
+// @version       v1.0.3
+// @author       サメeri
 // @lang         es
 // @license      MIT
 // @package       eriopenanimation

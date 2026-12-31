@@ -1,8 +1,8 @@
 // ==JiruHubExtension==
 // @name         AnimeYT
 // @package       animeyt.cc
-// @version       v0.2.2
-// @author       ERI
+// @version       v0.2.3
+// @author       サメeri
 // @lang         es
 // @type         bangumi
 // @license      MIT

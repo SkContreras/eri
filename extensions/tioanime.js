@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         TioAnime
-// @version       v0.2.9
-// @author       JiruHub
+// @version       v0.2.10
+// @author       サメeri
 // @lang         es
 // @license      MIT
 // @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/tioanime.png
@@ -10,14 +10,14 @@
 // @webSite      https://tioanime.com
 // @description  Anime en español Latino vía TioAnime (scraping directo)
 // ==/JiruHubExtension==
+// Autoría original: JiruHub
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
-// Orden de preferencia. Primero lo que entrega m3u8, luego mp4, Mega al final.
+// Enlaces directos primero. Los servidores web quedan para selección manual.
 const PRIORITY = [
-  /mp4upload/i, /yourupload/i,
-  /voe/i,
+  /voe/i, /yourupload/i, /mp4upload/i,
   /ok\.?ru/i,
   /filemoon|filemoon\.sx/i,
   /streamtape/i,
@@ -25,8 +25,26 @@ const PRIORITY = [
   /dood/i,
   /mixdrop/i,
   /hqq|netu/i,
-  /mega/i,
 ];
+
+function publicServer(url) {
+  if (typeof url !== "string" || url.length > 8192 || /[\s\\<>"'\x00-\x1f\x7f]/.test(url)) return false;
+  const host = /^https:\/\/((?:[a-z0-9-]+\.)+[a-z]{2,63})(?::443)?(?=\/|[?#]|$)/i.exec(url);
+  return !!host && !/\.(?:localhost|local|internal|lan|home|arpa)$/i.test(host[1]);
+}
+
+function directType(url) {
+  const path = url.split(/[?#]/, 1)[0];
+  return /\.mp4$/i.test(path) ? "mp4" : /\.m3u8$/i.test(path) ? "hls" : "";
+}
+
+function webOnly(url) {
+  return /^https:\/\/(?:[\w-]+\.)*mega\.(?:nz|co\.nz)(?:[/:?#]|$)/i.test(url);
+}
+
+function nativeResult(result) {
+  return result && (result.type === "mp4" || result.type === "hls") && publicServer(result.url);
+}
 
 function eriIdioma(html) {
   const text = String(html || "");
@@ -96,7 +114,7 @@ export default class extends Extension {
     };
     if (referer) headers["Referer"] = referer;
     try {
-      return await this.request("", { headers });
+      return await this.request("", { headers, timeoutMs: 8000 });
     } catch (error) {
       if (throwOnError) throw error;
       return "";
@@ -319,7 +337,12 @@ export default class extends Extension {
     if (!/^https?:\/\//i.test(pageUrl)) return this._err("watch-page");
     if (this._origin(pageUrl) !== this._origin(base)) {
       const name = (this._serverNames || {})[pageUrl] || "";
-      return this._extract(name, pageUrl);
+      if (!publicServer(pageUrl)) return this._err("watch-server");
+      try {
+        const result = await this._extract(name, pageUrl);
+        if (nativeResult(result)) return result;
+      } catch (_) {}
+      return { type: "browser", url: pageUrl };
     }
     const html = await this._get(pageUrl, base + "/directorio");
     if (!html || typeof html !== "string") return this._err("watch-page");
@@ -333,41 +356,37 @@ export default class extends Extension {
     const audio = /\b(?:latino|castellano|doblado|dub)\b/i.test(title) ? ""
       : /\b(?:sub espa[nñ]ol|subtitulado)\b/i.test(title) ? "SUB · " : "";
 
-    const embedUrls = {};
-    const referers = {};
-    this._serverNames = {};
-    for (const s of servers) {
-      if (!s.name || !s.url) continue;
-      if (embedUrls[s.name]) continue;
-      embedUrls[s.name] = s.url;
-      this._serverNames[s.url] = s.name;
-      referers[s.name] = this._refererFor(s.url);
-    }
-
-    const names = this._orderNames(Object.keys(embedUrls));
-    const labeled = values => Object.fromEntries(
-      Object.entries(values).map(([name, value]) => [audio + name, value])
-    );
+    const priority = ({ name, url }) => {
+      if (webOnly(url)) return PRIORITY.length + 1;
+      if (directType(url)) return -1;
+      const rank = PRIORITY.findIndex(re => re.test(name) || re.test(this._origin(url)));
+      return rank < 0 ? PRIORITY.length : rank;
+    };
+    servers.sort((a, b) => priority(a) - priority(b));
+    this._serverNames = Object.fromEntries(servers.map(s => [s.url, s.name]));
+    const serverChoices = Object.fromEntries(servers.map(s => [audio + s.name, s.url]));
+    const referers = Object.fromEntries(servers.map(s => [audio + s.name, this._refererFor(s.url)]));
     const baseHeaders = {
-      "X-Servers": JSON.stringify(labeled(embedUrls)),
-      "X-Server-Referers": JSON.stringify(labeled(referers)),
+      "X-Servers": JSON.stringify(serverChoices),
+      "X-Server-Referers": JSON.stringify(referers),
     };
 
-    for (const name of names) {
-      const embedUrl = embedUrls[name];
-      if (!embedUrl) continue;
+    for (const {name, url: embedUrl} of servers) {
+      if (webOnly(embedUrl)) continue;
       let result = null;
       try {
         result = await this._extract(name, embedUrl);
       } catch (_) {
         result = null;
       }
-      if (result && result.url && !String(result.url).startsWith("error://")) {
+      if (nativeResult(result)) {
         return {
-          type: result.type || "hls",
+          type: result.type,
+          browserFallbackUrl: pageUrl,
+          serverChoices,
           url: result.url,
           headers: {
-            "Referer": referers[name] || this._refererFor(embedUrl),
+            "Referer": referers[audio + name],
             ...(result.headers || {}),
             "X-Primary-Server": audio + name,
             ...baseHeaders,
@@ -380,39 +399,22 @@ export default class extends Extension {
     return {
       type: "browser",
       url: pageUrl,
-      headers: { ...baseHeaders, "X-Primary-Server": names[0] ? audio + names[0] : "" },
+      serverChoices,
+      headers: { ...baseHeaders, "X-Primary-Server": audio + servers[0].name },
     };
-  }
-
-  _orderNames(names) {
-    const used = new Set();
-    const ordered = [];
-    for (const re of PRIORITY) {
-      for (const n of names) {
-        if (used.has(n)) continue;
-        if (re.test(n) || re.test(this._hostOf(n))) {
-          used.add(n);
-          ordered.push(n);
-        }
-      }
-    }
-    for (const n of names) if (!used.has(n)) ordered.push(n);
-    return ordered;
-  }
-
-  _hostOf(name) {
-    return String(name || "");
   }
 
   _parseServers(html) {
     const out = [];
     const add = (label, url) => {
-      if (!label || !url || out.some(row => row.url === url)) return;
+      if (url.startsWith("//")) url = "https:" + url;
+      if (!label || label.length > 60 || /[\x00-\x1f\x7f]/.test(label) ||
+          !publicServer(url) || out.some(row => row.url === url)) return;
       let name = label, n = 1;
       while (out.some(row => row.name === name)) name = label + " " + (++n);
       out.push({ name, url });
     };
-    const arr = (html.match(/var\s+videos\s*=\s*(\[[\s\S]*?\])\s*;/i) || [])[1];
+    const arr = (html.match(/(?:var|let|const)\s+videos\s*=\s*(\[[\s\S]*?\])\s*(?:;|<\/script>)/i) || [])[1];
     if (!arr) return out;
 
     const cleanUrl = (value) => String(value || "")
@@ -449,8 +451,11 @@ export default class extends Extension {
   }
 
   async _extract(name, embedUrl) {
+    if (webOnly(embedUrl)) return {type: "browser", url: embedUrl};
+    const type = directType(embedUrl);
+    if (type) return {type, url: embedUrl, headers: {Referer: await this._base() + "/"}};
     const n = String(name || "").toLowerCase();
-    const u = String(embedUrl || "").toLowerCase();
+    const u = this._origin(embedUrl);
     if (u.includes("voe") || n.includes("voe")) return this._watchVoe(embedUrl);
     if (u.includes("ok.ru") || u.includes("okru") || n.includes("okru")) return this._watchOkru(embedUrl);
     if (u.includes("filemoon") || n.includes("filemoon")) return this._watchFilemoon(embedUrl);
@@ -460,7 +465,6 @@ export default class extends Extension {
     if (u.includes("dood") || n.includes("dood")) return this._watchDood(embedUrl);
     if (u.includes("hqq") || u.includes("netu") || n.includes("netu") || n.includes("hqq"))
       return this._watchNetu(embedUrl);
-    if (u.includes("mega.nz") || n.includes("mega")) return this._watchMega(embedUrl);
     return this._watchGeneric(embedUrl, this._refererFor(embedUrl));
   }
 
@@ -511,10 +515,10 @@ export default class extends Extension {
         if (!Array.isArray(entry) || typeof entry[0] !== "string") continue;
         const config = this._voeConfig(entry[0]);
         const headers = { Referer: playerUrl };
-        if (/^https?:\/\//i.test(config.direct_access_url)) {
+        if (publicServer(config.direct_access_url)) {
           return { type: "mp4", url: config.direct_access_url, headers };
         }
-        if (/^https?:\/\//i.test(config.source)) return { type: "hls", url: config.source, headers };
+        if (publicServer(config.source)) return { type: "hls", url: config.source, headers };
       } catch (_) {
         // Puede haber otros bloques JSON en la página.
       }
@@ -664,12 +668,6 @@ export default class extends Extension {
       url,
       headers: { "Referer": embedUrl, "Origin": "https://hqq.tv" },
     };
-  }
-
-  // Los enlaces de descarga cifrados no son flujos de video decodificables.
-  async _watchMega(embedUrl) {
-    const html = await this._get(embedUrl, "https://mega.nz/");
-    return this._fromHtml(html, embedUrl) || this._err("mega");
   }
 
   async _watchGeneric(embedUrl, referer) {

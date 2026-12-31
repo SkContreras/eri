@@ -15,20 +15,20 @@
   {
     "name": "AnimeD23",
     "package": "animed23.com",
-    "version": "v0.1.3",
-    "author": "ERI",
+    "version": "v0.1.4",
+    "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
     "license": "MIT",
     "webSite": "https://wvw.animed23.com",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animed23.com.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animed23.com.js",
-    "sha256": "acb5bb8185c5e56b452d15ee9bb805b641ba8478a498d15abfa7cf8128ec24cc"
+    "sha256": "a8955c7bfad0b8feafada92182b759694a4fd6a4d6d838d14467280d74efe385"
   },
   {
     "name": "AnimeFenix",
-    "version": "v0.2.6",
-    "author": "JiruHub",
+    "version": "v0.2.7",
+    "author": "サメeri",
     "lang": "es",
     "license": "MIT",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animefenix.vip.png",
@@ -37,20 +37,20 @@
     "webSite": "https://ww1.animefenix.vip",
     "description": "Anime en español vía AnimeFenix (scraping directo)",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animefenix.vip.js",
-    "sha256": "d9dfec335e7c50dd3d9798454d0b4d47e9c7faa42f2b159cb1ac3954051ec8bc"
+    "sha256": "b5ee87511a145008c2f6bbb7c4118566d2dd94467bdba73268b65f28f084423f"
   },
   {
     "name": "AnimeFLV",
     "package": "animeflv.at",
-    "version": "v0.1.2",
-    "author": "ERI",
+    "version": "v0.1.3",
+    "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
     "license": "MIT",
     "webSite": "https://animeflv.at",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animeflv.at.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animeflv.at.js",
-    "sha256": "b04838e42d6f3874caaefed80a505d265031c434b51287cad03c3c97fdfc5ff5"
+    "sha256": "8e33652bafe6af61f43639e066b2abe7faa005443e01c580f88b40077f9f1277"
   },
   {
     "name": "AnimeX",
@@ -68,15 +68,15 @@
   {
     "name": "AnimeYT",
     "package": "animeyt.cc",
-    "version": "v0.2.2",
-    "author": "ERI",
+    "version": "v0.2.3",
+    "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
     "license": "MIT",
     "webSite": "https://animeyt.cc",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/animeyt.cc.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/animeyt.cc.js",
-    "sha256": "697ce6a49b714322dc95c5e69d6cbb86f57df5363b36e2f9c0f8db5ef0800bf3"
+    "sha256": "94d47272c21aeb94a10d6da4be00404677f41d2ef785d2648d928398c3a66c88"
   },
   {
     "name": "HentaiLA",
@@ -94,9 +94,9 @@
   },
   {
     "name": "JiruHub Latino",
-    "version": "v0.3.12",
+    "version": "v0.3.13",
     "discoverFilters": "true",
-    "author": "jephMD",
+    "author": "サメeri",
     "lang": "es",
     "license": "MIT",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/jiruhublatino.png",
@@ -105,7 +105,7 @@
     "webSite": "https://www.1024terabox.com",
     "nsfw": "false",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jiruhublatino.js",
-    "sha256": "d410a0c29b5fa935b62979b203db21d91e0a60e17153af18727353231e850135"
+    "sha256": "dd25555da067c84ada1ce7cd88f322c46c07c9ca598ff56131f5678ebe3af7ea"
   },
   {
     "name": "JKAnime",
@@ -136,8 +136,8 @@
   {
     "name": "Kotomare",
     "package": "kotomare.com",
-    "version": "v1.0.2",
-    "author": "OpenAI Codex y ERI",
+    "version": "v1.0.3",
+    "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
     "license": "MIT",
@@ -146,13 +146,13 @@
     "description": "Lector independiente de Kotomare para Eri. Selección de audio y reproducción local cuando está disponible.",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/kotomare.com.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/kotomare.com.js",
-    "sha256": "97d07c86cb1ed077c3cc0ef6ea150439e891d2d3ebb1b2e0aa590ecb64ca7600"
+    "sha256": "e6727b35668ec9693288aa91ad1f296096de4bd4ca3b5377147fa606b8956a61"
   },
   {
     "name": "MangaDex",
-    "version": "v0.0.9",
+    "version": "v0.0.10",
     "discoverFilters": "true",
-    "author": "bethro",
+    "author": "サメeri",
     "lang": "all",
     "license": "MIT",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/mangadex.org.png",
@@ -160,12 +160,12 @@
     "type": "manga",
     "webSite": "https://api.mangadex.org",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/mangadex.org.js",
-    "sha256": "26fc116bdcc1ea32cc361a827d1dfc05d08e691bba61eee0339a635e8c3ef15d"
+    "sha256": "f1e342b26f34f7ada3dc0d201fa0363e72139cf16b4a24e9468c25ee45657ef9"
   },
   {
     "name": "TioAnime",
-    "version": "v0.2.9",
-    "author": "JiruHub",
+    "version": "v0.2.10",
+    "author": "サメeri",
     "lang": "es",
     "license": "MIT",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/tioanime.png",
@@ -174,12 +174,12 @@
     "webSite": "https://tioanime.com",
     "description": "Anime en español Latino vía TioAnime (scraping directo)",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tioanime.js",
-    "sha256": "7916ba0058d4d29bd2da7e2178226b50c102f98c19349703bbce8f98b117fe90"
+    "sha256": "59179e376de3f29591f588d9804cf5e15c913526f666782bbfb8b5f5a5adf75d"
   },
   {
     "name": "TioHentai",
-    "version": "v0.2.5",
-    "author": "JiruHub",
+    "version": "v0.2.6",
+    "author": "サメeri",
     "lang": "es",
     "license": "MIT",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/tiohentai.png",
@@ -189,6 +189,6 @@
     "webSite": "https://tiohentai.com",
     "description": "Catálogo y episodios de TioHentai",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/tiohentai.js",
-    "sha256": "e9351702d8eb521ed057ab6683a958cc43b945f17f77a8e3e7c436831724e81e"
+    "sha256": "0337c2f5c6540a5d734008f4fd64ce58dfd16ee6b4d0ec62ca8abb8ef6c3ca22"
   }
 ]

@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         TioHentai
-// @version       v0.2.5
-// @author       JiruHub
+// @version       v0.2.6
+// @author       サメeri
 // @lang         es
 // @license      MIT
 // @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/tiohentai.png
@@ -11,6 +11,7 @@
 // @webSite      https://tiohentai.com
 // @description  Catálogo y episodios de TioHentai
 // ==/JiruHubExtension==
+// Autoría original: JiruHub
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";

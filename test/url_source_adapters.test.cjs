@@ -492,3 +492,51 @@ test('JKAnime retains the episode language even when the first result only has a
   assert.equal(result.type,'browser');
   assert.deepEqual(Object.keys(JSON.parse(result.headers['X-Servers'])),['SUB · Opción 1']);
 });
+
+test('TioAnime prefers native mirrors and keeps web-only options for manual selection', async () => {
+  const source = extension('tioanime');
+  const episode = 'https://tioanime.com/ver/demo-2';
+  const mega = 'https://mega.nz/embed/demo';
+  const voe = 'https://voe.sx/e/film';
+  const upload = 'https://www.yourupload.com/embed/demo';
+  const requests = [];
+  source.request = async (_, {headers}) => {
+    const url = headers['Miru-Url'];
+    requests.push(url);
+    if (url === episode) return '<script>const videos = ' + JSON.stringify([
+      ['Mega', mega], ['YourUpload', upload], ['Opción', '//voe.sx/e/film'],
+      ['Duplicado', voe], ['Invalid', 'javascript:void(0)'], ['Private', 'https://127.0.0.1/player'],
+    ]) + '</script>';
+    if (url === upload) return 'file: "https://cdn.example:8161/demo.mp4"';
+  };
+  source._watchVoe = async () => ({type:'mp4',url:'https://video.example/film.mp4'});
+  const result = await source.watch(episode);
+  assert.equal(result.type, 'mp4');
+  assert.equal(result.browserFallbackUrl, episode);
+  assert.deepEqual(Object.keys(result.serverChoices), ['Opción','YourUpload','Mega']);
+  assert.deepEqual(JSON.parse(result.headers['X-Servers']), {...result.serverChoices});
+  assert.equal(result.headers['X-Primary-Server'], 'Opción');
+  assert.equal((await source.watch(mega)).type, 'browser');
+  assert.deepEqual(requests, [episode]);
+  assert.equal((await source.watch(upload)).type, 'browser');
+  source._watchVoe = async () => { throw Error('offline'); };
+  assert.equal((await source.watch(episode)).type, 'browser');
+  assert.ok(!requests.includes(mega));
+});
+
+test('TioAnime handles direct HLS and MP4 and falls through to a playable backup', async () => {
+  const source = extension('tioanime');
+  const hls = 'https://cdn.example/master.m3u8?v=1';
+  const mp4 = 'https://cdn.example/demo.mp4?v=2';
+  const upload = 'https://www.yourupload.com/embed/demo';
+  source.request = async (_, {headers}) => headers['Miru-Url'] === upload
+    ? 'file: "' + mp4 + '"'
+    : 'var videos = [["Voe","https://voe.sx/demo"],["YourUpload","' + upload + '"]];';
+  source._watchVoe = async () => ({type:'mp4',url:'https://media.example:8161/bad.mp4'});
+  const result = await source.watch('/ver/demo');
+  assert.equal(result.url, mp4);
+  assert.equal(result.headers['X-Primary-Server'], 'YourUpload');
+  assert.equal(result.headers.Referer, upload);
+  assert.equal((await source.watch(hls)).type, 'hls');
+  assert.equal((await source.watch(mp4)).type, 'mp4');
+});

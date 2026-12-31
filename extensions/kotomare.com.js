@@ -1,8 +1,8 @@
 // ==JiruHubExtension==
 // @name Kotomare
 // @package       kotomare.com
-// @version       v1.0.2
-// @author OpenAI Codex y ERI
+// @version       v1.0.3
+// @author       サメeri
 // @lang es
 // @type bangumi
 // @license MIT
@@ -11,6 +11,7 @@
 // @description Lector independiente de Kotomare para Eri. Selección de audio y reproducción local cuando está disponible.
 // @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/kotomare.com.png
 // ==/JiruHubExtension==
+// Autoría original: OpenAI Codex y ERI
 
 // La licencia cubre el lector. Los contenidos y los reproductores pertenecen a sus titulares.
 async function eriAvMedia(ctx, page, embeds) {
