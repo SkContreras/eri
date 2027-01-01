@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         TioHentai
-// @version       v0.2.5
-// @author       JiruHub
+// @version       v0.2.8
+// @author       サメeri
 // @lang         es
 // @license      MIT
 // @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/tiohentai.png
@@ -11,24 +11,12 @@
 // @webSite      https://tiohentai.com
 // @description  Catálogo y episodios de TioHentai
 // ==/JiruHubExtension==
+// Autoría original: JiruHub
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
 // Orden de preferencia. Primero lo que entrega m3u8, luego mp4, Mega al final.
-const PRIORITY = [
-  /mp4upload/i, /yourupload/i,
-  /voe/i,
-  /ok\.?ru/i,
-  /filemoon|filemoon\.sx/i,
-  /streamtape/i,
-
-  /dood/i,
-  /mixdrop/i,
-  /hqq|netu/i,
-  /mega/i,
-];
-
 function eriIdioma(html) {
   const text = String(html || "");
   const tags = text.match(/<title\b[^>]*>[^<]*|<meta\b[^>]*(?:og:title|twitter:title|name="title")[^>]*>|<div\s+class="tab-item-name"[^>]*>[^<]*|data-language=["'][\w-]+|[?;]lang=[\w-]+/gi) || [];
@@ -53,8 +41,220 @@ async function eriMarcar(ctx,urls,read) {
   if (known.size>300) known.clear();
 }
 
+// <eri:urls>
+// Generado desde tools/extensions/native/urls.js
+function publicServer(url) {
+  if (typeof url !== "string" || url.length > 8192 || /[\s\\<>"'\x00-\x1f\x7f]/.test(url)) return false;
+  const host = /^https:\/\/((?:[a-z0-9-]+\.)+[a-z]{2,63})(?::443)?(?=\/|[?#]|$)/i.exec(url);
+  return !!host && !/\.(?:localhost|local|internal|lan|home|arpa)$/i.test(host[1]);
+}
+
+function directType(url) {
+  if (/^https:\/\/(?:www\.)?(?:streamtape\.[a-z]+|mega\.nz|mega\.co\.nz|(?:www\.)?mediafire\.com)\//i.test(url)) return "";
+  const path = url.split(/[?#]/, 1)[0];
+  return /\.mp4$/i.test(path) ? "mp4" : /\.m3u8$/i.test(path) ? "hls" : "";
+}
+
+function webOnly(url) {
+  return /^https:\/\/(?:[\w-]+\.)*mega\.(?:nz|co\.nz)(?:[/:?#]|$)/i.test(url);
+}
+
+// Keep MEGA in the server menu. Only the host can open the SDK stream.
+function eriPlayerLink(url) {
+  if (!webOnly(url)) return url;
+  const match=/^https:\/\/(?:www\.)?mega\.(?:co\.)?nz\/(?:#!|embed\/!|(?:file|embed)\/)([A-Za-z0-9_-]{8})[!#]([A-Za-z0-9_-]{43})$/.exec(url);
+  return match ? "https://mega.nz/embed/"+match[1]+"#"+match[2] : url;
+}
+// </eri:urls>
+// <eri:media>
+// Generado desde tools/extensions/native/media.js
+const eriHost = url => /^https:\/\/([a-z0-9.-]+)(?::443)?(?=[/?#]|$)/i.exec(url)?.[1].toLowerCase() || "";
+function eriClean(value) {
+  return String(value || "").replace(/\\\//g,"/").replace(/&amp;|&#38;|\\u0026/gi,"&").trim();
+}
+function eriMedia(url, referer) {
+  if (typeof url !== "string") return null;
+  const type = directType(url);
+  const guarded = type === "mp4" && !url.includes("#") &&
+    /^https:\/\/[^/]+:183\//i.test(url) && publicServer(url.replace(":183/", "/"));
+  if (!type || (!guarded && !publicServer(url))) return null;
+  return {type,url,headers:{Referer:referer},...(guarded ? {downloadAllowed:false} : {})};
+}
+function eriLiteral(html, referer) {
+  if (typeof html !== "string") return null;
+  // Only player fields and media tags. Never execute a provider's JavaScript.
+  const fields = /(?:<(?:video|source)\b[^>]*?\s(?:data-)?src\s*=|(?:^|[{\s,])["']?(?:src|file|url)["']?\s*:)\s*["']([^"'<>\s]+)["']/gi;
+  for (const [,raw] of html.matchAll(fields)) {
+    let url = eriClean(raw);
+    if (url.startsWith("//")) url = "https:" + url;
+    if (url.startsWith("/") && eriHost(referer)) url = "https://" + eriHost(referer) + url;
+    const media = eriMedia(url, referer);
+    if (media) return media;
+  }
+  return null;
+}
+// </eri:media>
+// <eri:voe>
+// Generado desde tools/extensions/native/voe.js
+// Adaptador de Voe del lector TioAnime de JiruHub (MIT).
+class EriVoe {
+  constructor(read,page) { this.read=read; this.page=page; }
+  _base() { return "https://" + eriHost(this.page); }
+  _get(url,ref) { return publicServer(url) ? this.read(url,ref) : ""; }
+  _err() { return null; }
+  async _watchVoe(embedUrl) {
+    let playerUrl = embedUrl;
+    let html = await this._get(playerUrl, await this._base() + "/");
+    if (typeof html !== "string" || !html) return this._err("voe-page");
+    const redirect = html.match(/window\.location\.href\s*=\s*['"](https:\/\/[^'"\s]+)['"]/i);
+    if (redirect && redirect[1] !== playerUrl) {
+      playerUrl = redirect[1];
+      html = await this._get(playerUrl, embedUrl);
+    }
+    if (typeof html !== "string" || !html) return this._err("voe-page");
+    // El reproductor incluye una URL de muestra fuera de su configuración JSON.
+    const scripts = /<script\b[^>]*\btype=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi;
+    let script;
+    while ((script = scripts.exec(html)) !== null) {
+      try {
+        const entry = JSON.parse(script[1]);
+        if (!Array.isArray(entry) || typeof entry[0] !== "string") continue;
+        const config = this._voeConfig(entry[0]);
+        const headers = { Referer: playerUrl };
+        if (publicServer(config.direct_access_url)) {
+          return { type: "mp4", url: config.direct_access_url, headers };
+        }
+        if (publicServer(config.source)) return { type: "hls", url: config.source, headers };
+      } catch (_) {
+        // Puede haber otros bloques JSON en la página.
+      }
+    }
+    return this._err("voe-source");
+  }
+
+  _voeConfig(value) {
+    const rotated = value.replace(/[a-z]/gi, (c) => {
+      const first = c <= "Z" ? 65 : 97;
+      return String.fromCharCode(first + (c.charCodeAt(0) - first + 13) % 26);
+    });
+    const data = rotated.replace(/@\$|\^\^|~@|%\?|\*~|!!|#&|_/g, "");
+    const unpack = (s) => CryptoJS.enc.Base64.parse(s).toString(CryptoJS.enc.Latin1);
+    const reversed = Array.from(unpack(data), c => String.fromCharCode(c.charCodeAt(0) - 3));
+    return JSON.parse(unpack(reversed.reverse().join("")));
+  }
+
+}
+// </eri:voe>
+// <eri:players>
+// Generado desde tools/extensions/native/players.js
+function yourUploadVideo(url) {
+  return typeof url === "string" && url.length <= 8192 &&
+    !/[\s\\<>"'#\x00-\x1f\x7f]/.test(url) &&
+    /^https:\/\/vidcache\.net:8161\/[^?]+\.mp4(?:\?.*)?$/i.test(url);
+}
+function eriAttr(tag, name) {
+  return eriClean(new RegExp("\\s"+name+"\\s*=\\s*([\"'])(.*?)\\1","i").exec(tag)?.[2]);
+}
+async function eriPage(ctx,url,referer) {
+  if (!publicServer(url)) return "";
+  const body = await ctx.request("",{timeoutMs:4800,headers:{"Miru-Url":url,Referer:referer}});
+  return typeof body === "string" ? body : "";
+}
+async function eriOK(html, url, read) {
+  for (const [,,raw] of html.matchAll(/\bdata-options=(["'])(.*?)\1/gi)) {
+    try {
+      const data = JSON.parse(raw.replace(/&quot;|&#34;/g,'"').replace(/&amp;/g,'&'));
+      const metadata = data.flashvars?.metadata;
+      const info = typeof metadata === "string" ? JSON.parse(metadata) : metadata;
+      for (const candidate of [info?.hlsMasterPlaylistUrl,info?.ondemandHls]) {
+        if (!publicServer(candidate) || directType(candidate)!=="hls") continue;
+        try {
+          const manifest=await read(candidate,url);
+          if (typeof manifest==="string" && manifest.trimStart().startsWith("#EXTM3U"))
+            return {type:"hls",url:candidate,headers:{Referer:url}};
+        } catch (_) {}
+
+      }
+      for (const v of info?.videos || []) {
+        if (publicServer(v.url) && /^video\/mp4$/i.test(v.contentType || ""))
+          return {type:"mp4",url:v.url,headers:{Referer:url}};
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+async function eriResolve(ctx,url,page,read) {
+  const media = eriMedia(url,page);
+  if (media) return media;
+  if (!publicServer(url) || webOnly(url)) return null;
+  const host = eriHost(url);
+  const get = read || ((u,r)=>eriPage(ctx,u,r));
+  if (/^(?:www\.)?voe\.sx$/.test(host)) {
+    const player = new EriVoe(get, page);
+    const result = await player._watchVoe(url);
+    return publicServer(result?.url) ? result : null;
+  }
+  if (/^(?:www\.)?streamtape\./.test(host)) return null;
+  const html = await get(url,page);
+  if (typeof html !== "string") return null;
+  if (/(?:^|\.)ok\.ru$/.test(host)) return eriOK(html,url,get);
+  return eriPlayerMedia(ctx,html,url);
+}
+async function eriPlayerMedia(ctx,html,url) {
+  if (/^(?:www\.)?yourupload\.com$/.test(eriHost(url))) {
+    const raw=eriClean(html.match(/\bfile\s*:\s*["']([^"']+)["']/i)?.[1] ||
+      html.match(/["'](https:\/\/vidcache\.net:8161\/[^"']+)["']/i)?.[1]);
+    if (yourUploadVideo(raw) && String(await ctx.getSetting?.("youruploadNative"))==="true")
+      return {type:"mp4",url:raw,downloadAllowed:false,headers:{Referer:url,Origin:"https://www.yourupload.com"}};
+  }
+  return eriLiteral(html,url);
+}
+function eriLabel(url) {
+  if (webOnly(url)) return "Mega";
+  const host=eriHost(url).replace(/^www\./,"");
+  return ({"voe.sx":"Voe","mp4upload.com":"MP4Upload","yourupload.com":"YourUpload",
+    "archive.org":"Archive.org","mega.nz":"Mega","ok.ru":"OK.ru","ytplay.rpmvid.com":"RPMvid",
+    "player.abyssplayer.com":"AbyssPlayer","bysesukior.com":"Byse"})[host] || host;
+}
+function eriOrder(url) {
+  if (directType(url)) return 0;
+  if (webOnly(url) || /^(?:www\.)?streamtape\./.test(eriHost(url))) return 9;
+  return ({"MP4Upload":1,"Voe":2,"OK.ru":3,"YourUpload":4})[eriLabel(url)] || 5;
+}
+// </eri:players>
+// <eri:priority>
+// Generado desde tools/extensions/native/priority.js
+const PRIORITY = [
+  /voe/i, /yourupload/i, /mp4upload/i,
+  /ok\.?ru/i,
+  /filemoon|filemoon\.sx/i,
+  /streamtape/i,
+
+  /dood/i,
+  /mixdrop/i,
+  /hqq|netu/i,
+];
+
+function nativeResult(result) {
+  if (!result || !["mp4", "hls"].includes(result.type)) return false;
+  return publicServer(result.url) || eriMedia(result.url,"")?.downloadAllowed === false || (result.type === "mp4" &&
+    result.downloadAllowed === false && yourUploadVideo(result.url));
+}
+// </eri:priority>
+
 export default class extends Extension {
   async load() {
+// <eri:setting>
+// Generado desde tools/extensions/native/setting.js
+    this.registerSetting({
+      title: "YourUpload nativo (escritorio)",
+      key: "youruploadNative",
+      type: "toggle",
+      description: "Permite MP4 de vidcache.net por el puerto 8161. Solo para la extensión del repositorio oficial en escritorio. Deja esta opción apagada en Microsoft Store o al importar un archivo.",
+      defaultValue: "false",
+    });
+// </eri:setting>
+
     this.registerSetting({
       title: "Dominio de TioHentai",
       key: "tiohentai",
@@ -97,7 +297,7 @@ export default class extends Extension {
     };
     if (referer) headers["Referer"] = referer;
     try {
-      return await this.request("", { headers });
+      return await this.request("", { headers,timeoutMs:5500 });
     } catch (_) {
       return "";
     }
@@ -295,7 +495,12 @@ export default class extends Extension {
     if (!/^https?:\/\//i.test(pageUrl)) return this._err("watch-page");
     if (this._origin(pageUrl) !== this._origin(base)) {
       const name = (this._serverNames || {})[pageUrl] || "";
-      return this._extract(name, pageUrl);
+      if (!publicServer(pageUrl)) return this._err("watch-server");
+      try {
+        const result = await this._extract(name, pageUrl);
+        if (nativeResult(result)) return result;
+      } catch (_) {}
+      return { type: "browser", url: pageUrl };
     }
     const html = await this._get(pageUrl, base + "/directorio");
     if (!html || typeof html !== "string") return this._err("watch-page");
@@ -304,87 +509,80 @@ export default class extends Extension {
     const servers = this._parseServers(html);
     if (!servers.length) return {type:"browser",url:pageUrl};
 
-    const embedUrls = {};
-    const referers = {};
-    this._serverNames = {};
-    for (const s of servers) {
-      if (!s.name || !s.url) continue;
-      if (embedUrls[s.name]) continue;
-      embedUrls[s.name] = s.url;
-      this._serverNames[s.url] = s.name;
-      referers[s.name] = this._refererFor(s.url);
-    }
-
-    const names = this._orderNames(Object.keys(embedUrls));
+    const audio = "";
+// <eri:list>
+// Generado desde tools/extensions/native/list.js
+    const valid = servers.filter(s=>publicServer(s.url) && s.name && s.name.length<=60 && !/[\x00-\x1f\x7f]/.test(s.name)).slice(0,32).map(s=>({...s,url:eriPlayerLink(s.url)}));
+    if (!valid.length) return {type:"browser",url:pageUrl};
+    const priority = ({ name, url }) => {
+      if (webOnly(url)) return PRIORITY.length + 1;
+      if (directType(url)) return -1;
+      const rank = PRIORITY.findIndex(re => re.test(name) || re.test(this._origin(url)));
+      return rank < 0 ? PRIORITY.length : rank;
+    };
+    valid.sort((a, b) => priority(a) - priority(b));
+    this._serverNames = Object.fromEntries(valid.map(s => [s.url, s.name]));
+    const serverChoices = Object.fromEntries(valid.map(s => [audio + s.name, s.url]));
+    const referers = Object.fromEntries(valid.map(s => [audio + s.name, this._refererFor(s.url)]));
     const baseHeaders = {
-      "X-Servers": JSON.stringify(embedUrls),
+      "X-Servers": JSON.stringify(serverChoices),
       "X-Server-Referers": JSON.stringify(referers),
     };
 
-    for (const name of names) {
-      const embedUrl = embedUrls[name];
-      if (!embedUrl) continue;
+    const start = Date.now();
+    for (const {name, url: embedUrl} of valid) {
+      if (Date.now()-start>14000) break;
+      if (webOnly(embedUrl)) continue;
       let result = null;
       try {
         result = await this._extract(name, embedUrl);
       } catch (_) {
         result = null;
       }
-      if (result && result.url && !String(result.url).startsWith("error://")) {
+      if (nativeResult(result)) {
         return {
-          type: result.type || "hls",
+          type: result.type,
+          browserFallbackUrl: pageUrl,
+          ...(result.downloadAllowed === false ? {downloadAllowed: false} : {}),
+          serverChoices,
           url: result.url,
           headers: {
-            "Referer": referers[name] || this._refererFor(embedUrl),
+            "Referer": referers[audio + name],
             ...(result.headers || {}),
-            "X-Primary-Server": name,
+            "X-Primary-Server": audio + name,
             ...baseHeaders,
           },
         };
       }
     }
 
-    // Nada extraíble: devolvemos la lista para que se elija a mano.
+    // Nada extraÃ­ble: devolvemos la lista para que se elija a mano.
     return {
       type: "browser",
       url: pageUrl,
-      headers: { ...baseHeaders, "X-Primary-Server": names[0] || "" },
+      serverChoices,
+      headers: { ...baseHeaders, "X-Primary-Server": audio + valid[0].name },
     };
   }
+// </eri:list>
 
-  _orderNames(names) {
-    const used = new Set();
-    const ordered = [];
-    for (const re of PRIORITY) {
-      for (const n of names) {
-        if (used.has(n)) continue;
-        if (re.test(n) || re.test(this._hostOf(n))) {
-          used.add(n);
-          ordered.push(n);
-        }
-      }
-    }
-    for (const n of names) if (!used.has(n)) ordered.push(n);
-    return ordered;
-  }
-
-  _hostOf(name) {
-    return String(name || "");
-  }
-
+// <eri:parsed>
+// Generado desde tools/extensions/native/parsed.js
   _parseServers(html) {
     const out = [];
     const add = (label, url) => {
-      if (!label || !url || out.some(row => row.url === url)) return;
+      if (url.startsWith("//")) url = "https:" + url;
+      if (!label || label.length > 60 || /[\x00-\x1f\x7f]/.test(label) ||
+          !publicServer(url) || out.some(row => row.url === url)) return;
       let name = label, n = 1;
       while (out.some(row => row.name === name)) name = label + " " + (++n);
       out.push({ name, url });
     };
-    const arr = (html.match(/var\s+videos\s*=\s*(\[[\s\S]*?\])\s*;/i) || [])[1];
+    const arr = (html.match(/(?:var|let|const)\s+videos\s*=\s*(\[[\s\S]*?\])\s*(?:;|<\/script>)/i) || [])[1];
     if (!arr) return out;
 
     const cleanUrl = (value) => String(value || "")
-      // TioHentai serializa las barras como \/ dentro de var videos.
+      // TioAnime serializa las barras como \/ dentro de var videos.
       .replace(/\\\//g, "/")
       .replace(/\\u0026/gi, "&")
       .replace(/\\x26/gi, "&")
@@ -415,126 +613,42 @@ export default class extends Extension {
     }
     return out;
   }
-
-  async _extract(name, embedUrl) {
-    const n = String(name || "").toLowerCase();
-    const u = String(embedUrl || "").toLowerCase();
-    if (u.includes("voe") || n.includes("voe")) return this._watchVoe(embedUrl);
-    if (u.includes("ok.ru") || u.includes("okru") || n.includes("okru")) return this._watchOkru(embedUrl);
-    if (u.includes("filemoon") || n.includes("filemoon")) return this._watchFilemoon(embedUrl);
-    if (u.includes("streamtape") || n.includes("streamtape")) return this._watchStreamtape(embedUrl);
-    if (u.includes("yourupload") || n.includes("yourupload")) return this._watchYourUpload(embedUrl);
-    if (u.includes("mp4upload") || n.includes("mp4upload")) return this._watchMp4Upload(embedUrl);
-    if (u.includes("dood") || n.includes("dood")) return this._watchDood(embedUrl);
-    if (u.includes("hqq") || u.includes("netu") || n.includes("netu") || n.includes("hqq"))
-      return this._watchNetu(embedUrl);
-    if (u.includes("mega.nz") || n.includes("mega")) return this._watchMega(embedUrl);
-    return this._watchGeneric(embedUrl, this._refererFor(embedUrl));
-  }
-
-  _fromHtml(html, referer) {
-    if (!html || typeof html !== "string") return null;
-    const hls =
-      html.match(/["']([^"']+\.m3u8[^"']*)["']/i) ||
-      html.match(/https?:\/\/[^"'\s<>]+\.m3u8[^"'\s<>]*/i);
-    if (hls) {
-      const url = hls[1] || hls[0];
-      if (/^https?:\/\//i.test(url)) {
-        return { type: "hls", url, headers: { "Referer": referer, "Origin": this._origin(referer) } };
-      }
-    }
-    const mp4 =
-      html.match(/["']([^"']+\.mp4(?:\?[^"']*)?(?=["']))["']/i) ||
-      html.match(/https?:\/\/[^"'\s<>]+\.mp4[^"'\s<>]*/i);
-    if (mp4) {
-      const url = mp4[1] || mp4[0];
-      if (/^https?:\/\//i.test(url)) {
-        return { type: "mp4", url, headers: { "Referer": referer, "Origin": this._origin(referer) } };
-      }
-    }
-    return null;
-  }
-
+// </eri:parsed>
+// <eri:mirrors>
+// Generado desde tools/extensions/native/mirrors.js
   _origin(url) {
     const origin = String(url).match(/^https?:\/\/[^/?#]+/i);
     return origin ? origin[0].toLowerCase() + "/" : "";
   }
 
-  async _watchVoe(embedUrl) {
-    let playerUrl = embedUrl;
-    let html = await this._get(playerUrl, await this._base() + "/");
-    if (typeof html !== "string" || !html) return this._err("voe-page");
-    const redirect = html.match(/window\.location\.href\s*=\s*['"](https:\/\/[^'"\s]+)['"]/i);
-    if (redirect && redirect[1] !== playerUrl) {
-      playerUrl = redirect[1];
-      html = await this._get(playerUrl, embedUrl);
-    }
-    if (typeof html !== "string" || !html) return this._err("voe-page");
-    // El reproductor incluye una URL de muestra fuera de su configuración JSON.
-    const scripts = /<script\b[^>]*\btype=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi;
-    let script;
-    while ((script = scripts.exec(html)) !== null) {
-      try {
-        const entry = JSON.parse(script[1]);
-        if (!Array.isArray(entry) || typeof entry[0] !== "string") continue;
-        const config = this._voeConfig(entry[0]);
-        const headers = { Referer: playerUrl };
-        if (/^https?:\/\//i.test(config.direct_access_url)) {
-          return { type: "mp4", url: config.direct_access_url, headers };
-        }
-        if (/^https?:\/\//i.test(config.source)) return { type: "hls", url: config.source, headers };
-      } catch (_) {
-        // Puede haber otros bloques JSON en la página.
-      }
-    }
-    return this._err("voe-source");
+  _fromHtml(html,referer) { return eriLiteral(html,referer); }
+  async _watchVoe(url) {
+    return new EriVoe((u,r)=>this._get(u,r),await this._base())._watchVoe(url);
   }
 
-  _voeConfig(value) {
-    const rotated = value.replace(/[a-z]/gi, (c) => {
-      const first = c <= "Z" ? 65 : 97;
-      return String.fromCharCode(first + (c.charCodeAt(0) - first + 13) % 26);
-    });
-    const data = rotated.replace(/@\$|\^\^|~@|%\?|\*~|!!|#&|_/g, "");
-    const unpack = (s) => CryptoJS.enc.Base64.parse(s).toString(CryptoJS.enc.Latin1);
-    const reversed = Array.from(unpack(data), c => String.fromCharCode(c.charCodeAt(0) - 3));
-    return JSON.parse(unpack(reversed.reverse().join("")));
+  async _extract(name, url) {
+    if (!publicServer(url) || webOnly(url)) return null;
+    const page = await this._base() + "/";
+    const direct = eriMedia(url,page);
+    if (direct) return direct;
+    const host = eriHost(url);
+    if (/(^|\.)voe\.sx$/.test(host) || /\bvoe\b/i.test(name)) return this._watchVoe(url);
+    if (/(^|\.)streamtape\.com$/.test(host)) return this._watchStreamtape(url);
+    if (/^(?:www\.)?(?:doodstream\.com|dooodster\.com|dood\.(?:to|watch|so))$/.test(host)) return this._watchDood(url);
+    if (/(^|\.)(?:hqq\.tv|netu\.tv)$/.test(host)) return this._watchNetu(url);
+    const html = await this._get(url,this._refererFor(url));
+    if (typeof html !== "string") return null;
+    if (/(^|\.)ok\.ru$/.test(host)) return eriOK(html,url,(u,r)=>this._get(u,r));
+    const found = await eriPlayerMedia(this,html,url);
+    if (found) return found;
+    const nested = html.match(/<(?:iframe|embed)\b[^>]*\ssrc=["'](https:\/\/[^"']+)["']/i)?.[1];
+    if (nested && publicServer(nested) && nested !== url && eriOrder(nested)<5)
+      return eriResolve(this,nested,url);
+    return null;
   }
-
-  async _watchOkru(embedUrl) {
-    const html = await this._get(embedUrl, "https://ok.ru/");
-    if (!html) return this._err("okru");
-    const hls =
-      html.match(/hlsMasterPlaylistUrl\\?"\s*:\s*\\?"([^"\\]+)/i) ||
-      html.match(/hlsMasterPlaylistUrl"\s*:\s*"([^"]+)/i);
-    if (hls && hls[1]) {
-      const url = hls[1].replace(/\\\//g, "/");
-      return { type: "hls", url, headers: { "Referer": embedUrl, "Origin": "https://ok.ru/" } };
-    }
-    const mp4 =
-      html.match(/\\?"url\\?"\s*:\s*\\?"(https:[^"\\]+\.mp4[^"\\]*)/i) ||
-      html.match(/"url"\s*:\s*"(https:[^"]+\.mp4[^"]*)"/i);
-    if (mp4 && mp4[1]) {
-      const url = mp4[1].replace(/\\\//g, "/");
-      return { type: "mp4", url, headers: { "Referer": embedUrl, "Origin": "https://ok.ru/" } };
-    }
-    return this._err("okru");
-  }
-
-  async _watchFilemoon(embedUrl) {
-    const html = await this._get(embedUrl, this._refererFor(embedUrl));
-    const m =
-      (html && html.match(/file\s*:\s*["']([^"']+)["']/i)) ||
-      (html && html.match(/sources\s*:\s*\[\s*\{\s*file\s*:\s*["']([^"']+)["']/i));
-    if (!m || !m[1]) return this._err("filemoon");
-    const url = m[1].replace(/\\\//g, "/");
-    return {
-      type: /\.m3u8/i.test(url) ? "hls" : "mp4",
-      url,
-      headers: { "Referer": embedUrl, "Origin": this._origin(embedUrl) },
-    };
-  }
-
+// </eri:mirrors>
+// <eri:legacy>
+// Generado desde tools/extensions/native/legacy.js
   async _watchStreamtape(embedUrl) {
     const html = await this._get(embedUrl, "https://streamtape.com/");
     if (!html) return this._err("streamtape");
@@ -553,36 +667,6 @@ export default class extends Extension {
       type: "mp4",
       url: link,
       headers: { "Referer": embedUrl, "Origin": "https://streamtape.com/" },
-    };
-  }
-
-  async _watchYourUpload(embedUrl) {
-    const html = await this._get(embedUrl, "https://www.yourupload.com/");
-    if (!html) return this._err("yourupload");
-    const m =
-      (html.match(/file\s*:\s*["']?(https?:\/\/[^'"<>\s]+\.mp4(?:\?[^'"<>\s]*)?(?=["']))/i) ||
-      (html.match(/["'](https?:\/\/[^"'<>\s]+\.mp4[^"'<>\s]*)/i)));
-    const url = m && (m[1] || m[0]);
-    if (!url) return this._err("yourupload");
-    return {
-      type: "mp4",
-      url,
-      headers: { "Referer": embedUrl, "Origin": "https://www.yourupload.com/" },
-    };
-  }
-
-  async _watchMp4Upload(embedUrl) {
-    const html = await this._get(embedUrl, "https://www.mp4upload.com/");
-    if (!html) return this._err("mp4upload");
-    const m =
-      (html.match(/src\s*:\s*["'](https?:\/\/[^"']+\.mp4(?:\?[^"']*)?(?=["']))/i) ||
-      (html.match(/["'](https?:\/\/[^"']+\.mp4(?:\?[^"']*)?(?=["']))/i)));
-    const url = m && (m[1] || m[0]);
-    if (!url) return this._err("mp4upload");
-    return {
-      type: "mp4",
-      url,
-      headers: { "Referer": embedUrl, "Origin": "https://www.mp4upload.com/" },
     };
   }
 
@@ -633,30 +717,5 @@ export default class extends Extension {
       headers: { "Referer": embedUrl, "Origin": "https://hqq.tv" },
     };
   }
-
-  // Los enlaces de descarga cifrados no son flujos de video decodificables.
-  async _watchMega(embedUrl) {
-    const html = await this._get(embedUrl, "https://mega.nz/");
-    return this._fromHtml(html, embedUrl) || this._err("mega");
-  }
-
-  async _watchGeneric(embedUrl, referer) {
-    const html = await this._get(embedUrl, referer);
-    if (!html) return this._err("generic");
-    const direct = this._fromHtml(html, embedUrl);
-    if (direct) return direct;
-    // Un nivel de iframe anidado.
-    const iframe =
-      (html.match(/<iframe[^>]+src=["']([^"']+)["']/i) || [])[1] ||
-      (html.match(/<embed[^>]+src=["']([^"']+)["']/i) || [])[1];
-    if (iframe) {
-      const next = this._abs(iframe, this._origin(embedUrl));
-      if (next && next !== embedUrl) {
-        const inner = await this._get(next, embedUrl);
-        const found = this._fromHtml(inner, next);
-        if (found) return found;
-      }
-    }
-    return this._err("generic");
-  }
+// </eri:legacy>
 }

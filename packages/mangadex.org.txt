@@ -1,8 +1,8 @@
 // ==JiruHubExtension==
 // @name         MangaDex
-// @version       v0.0.9
+// @version       v0.0.11
 // @discoverFilters true
-// @author       bethro
+// @author       サメeri
 // @lang         all
 // @license      MIT
 // @icon          https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/mangadex.org.png
@@ -10,6 +10,7 @@
 // @type         manga
 // @webSite      https://api.mangadex.org
 // ==/JiruHubExtension==
+// Autoría original: bethro
 
 function localized(values, language) {
   if (!values) return "";
@@ -23,6 +24,7 @@ function mangaCard(manga, language, thumbnail = true, statistics) {
   return {
     title: localized(manga.attributes.title, language) || "Sin título",
     url: manga.id,
+    anilistId: Number(manga.attributes.links?.al) || null,
     tags: (manga.attributes.tags || []).map(tag => localized(tag.attributes?.name, language)).filter(Boolean),
     releaseDate: manga.attributes.year || null,
     popularity: statistics?.[manga.id]?.follows ?? null,
@@ -53,18 +55,18 @@ export default class extends Extension {
     });
 
     this.registerSetting({
-      title: "Preferred Language",
+      title: "Idioma preferido",
       key: "lang",
       type: "input",
-      description: "Chapters will be downloaded in this language",
-      defaultValue: "en",
+      description: "Código de idioma para capítulos y sinopsis, por ejemplo es-la, es, en o pt-br",
+      defaultValue: "es-la",
     })
 
     this.registerSetting({
-      title: "Reverse Order of Chapters",
+      title: "Invertir capítulos",
       key: "reverseChaptersOrder",
       type: "toggle",
-      description: "Reverse the order of chapters",
+      description: "Mostrar primero los capítulos recientes",
       defaultValue: "false",
     });
   }
@@ -133,59 +135,58 @@ export default class extends Extension {
     return this.cards(response.data);
   }
 
-async detail(mangaId) {
-  const mangaRes = await this.req(`/manga/${mangaId}?includes[]=cover_art`);
-  const manga = mangaRes.data;
-  const preferredLang = await this.getSetting("lang");
-
-  const metadata = manga.attributes.tags
-    .filter((tag) => tag.group === "genre")
-    .reduce((metadata, tag) => {
-      metadata[tag.name] = tag.description;
-      return metadata;
-    }, {});
-
-  const chapRes = await this.req(`/manga/${mangaId}/feed?&order[volume]=asc&order[chapter]=asc&limit=500&translatedLanguage%5B%5D=${preferredLang}`);
-  const chapters = chapRes.data;
-
-  if (await this.getSetting("reverseChaptersOrder") === "true") {
-    chapters.reverse();
-  }
-
-  const chapMap = new Map();
-
-  for (const item of chapters) {
-    const lang = item.attributes.translatedLanguage;
-    const chapter = {
-      name: `Chapter ${item.attributes.chapter}`,
-      url: item.id,
-    };
-
-    if (!chapMap.has(lang)) {
-      chapMap.set(lang, [chapter]);
-    } else {
-      chapMap.get(lang).push(chapter);
+  async detail(mangaId, readerLanguage) {
+    const { data: manga } = await this.req('/manga/' + encodeURIComponent(mangaId) + '?includes[]=cover_art');
+    const a = manga.attributes;
+    const preference = String(readerLanguage || await this.getSetting('lang') || 'es-la').toLowerCase();
+    const languages = [...new Set((a.availableTranslatedLanguages || [])
+      .filter(code => typeof code === 'string' && /^[a-z]{2,3}(-[a-z]{2,4})?$/.test(code)))].sort();
+    const first = [preference, 'es-la', 'es', 'en'].find(code => languages.includes(code)) || languages[0];
+    const episodes = languages.map(title => ({title, edition: 'reader-language', urls: []}));
+    if (first) {
+      const preferred = episodes.find(group => group.title === first);
+      // Always show the other editions, even if the chosen feed is offline.
+      try {
+        preferred.urls = await this.readerChapters(mangaId, first);
+      } catch (_) {
+        // The reader can retry a pending group without reloading the book.
+      }
     }
+    return {
+      ...mangaCard(manga, preference, false),
+      desc: localized(a.description, preference),
+      format: ({ja:'Manga', ko:'Manhwa', zh:'Manhua', 'zh-hk':'Manhua'})[a.originalLanguage] || 'Cómic',
+      status: a.status, episodes,
+    };
   }
 
-  const sortedChapMap = new Map([...chapMap.entries()].sort((a, b) => {
-    if (a[0] === preferredLang) return -1;
-    if (b[0] === preferredLang) return 1;
-    return a[0].localeCompare(b[0]); // order alphabetically
-  }));
-
-  const episodes = Array.from(sortedChapMap.entries()).map(([lang, list]) => ({
-    title: lang,
-    urls: list,
-  }));
-
-  return {
-    ...mangaCard(manga, preferredLang, false),
-    desc: localized(manga.attributes.description, preferredLang),
-    metadata,
-    episodes,
-  };
-}
+  async readerChapters(id, lang) {
+    const chapters = [];
+    const seen = new Set();
+    for (let offset = 0; offset < 10000;) {
+      const page = await this.req('/manga/' + encodeURIComponent(id) +
+        '/feed?order[volume]=asc&order[chapter]=asc&limit=500&offset=' + offset +
+        '&translatedLanguage%5B%5D=' + encodeURIComponent(lang));
+      if (!page.data.length) break;
+      const before = seen.size;
+      for (const item of page.data) {
+        const a = item.attributes;
+        if (a.translatedLanguage !== lang || seen.has(item.id)) continue;
+        seen.add(item.id);
+        if (a.externalUrl) continue;
+        const number = String(a.chapter || '').trim();
+        chapters.push({
+          name: number ? 'Capítulo ' + number : (a.title || 'Especial'),
+          title: a.title || null, url: item.id,
+          episodeNumber: /^[1-9][0-9]*$/.test(number) ? Number(number) : null,
+        });
+      }
+      offset += page.data.length;
+      if (offset >= page.total || seen.size === before || !page.total) break;
+    }
+    if (await this.getSetting('reverseChaptersOrder') === 'true') chapters.reverse();
+    return chapters;
+  }
 
   async watch(chapterId) {
     const response = await this.req(`/at-home/server/${chapterId}`);
