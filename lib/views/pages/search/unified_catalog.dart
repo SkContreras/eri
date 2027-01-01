@@ -218,6 +218,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
       }
       Future<void> lookup(Extension ext)async{
         await search(ext,variants,work);
+        if (isStoreEdition) return;
         if(novel||language!='es'||ext.package!='mangadex.org'||!allowed(ext))return;
         final dex=options.where((m)=>m.source==ext&&m.item.anilistId==work['id']).firstOrNull;
         if(dex==null||work['id'] is! int)return;

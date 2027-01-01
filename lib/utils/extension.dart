@@ -138,6 +138,7 @@ class ExtensionUtils {
   }
 
   static Future<void> _seedPackagedExtensions() async {
+    if (isStoreEdition) return;
     const key = isTvEdition ? 'eri.tv.packagedExtensionsInstalled' : 'sameeri.windows.packagedExtensionsInstalled';
     if (JiruHubStorage.getSetting(key) == true) return;
     final repo = await ExtensionRepository.fromAssets();

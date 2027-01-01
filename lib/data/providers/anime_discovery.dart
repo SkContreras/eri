@@ -1,3 +1,4 @@
+import 'package:jiruhub/edition.dart';
 import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/data/services/detail_ranking.dart';
 import 'package:jiruhub/data/services/detail_cover_hash.dart';
@@ -416,6 +417,7 @@ class AnimeDiscovery {
   }
 
   static Future<List<String>> readerSpanishNames(String uuid,int id)async{
+    if (isStoreEdition) return [];
     if(!metadataEnabled||!RegExp(r'^[0-9a-f-]{36}$').hasMatch(uuid))return [];
     final client=Dio(BaseOptions(connectTimeout:const Duration(seconds:3),receiveTimeout:const Duration(seconds:3)));
     try{
