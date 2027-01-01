@@ -408,6 +408,7 @@ class SettingKey {
   static const theme = "Theme";
   static const jiruhubRepoUrl = "JiruHubRepoUrl";
   static const tmdbKey = 'TMDBKey';
+  static const androidAutoDownload = 'AndroidAutoDownload';
   static const autoCheckUpdate = 'AutoCheckUpdate';
   static const language = 'Language';
   static const novelFontSize = 'NovelFontSize';

@@ -1,4 +1,6 @@
+import 'package:jiruhub/controllers/watch/comic_controller.dart';
 import 'package:flutter/material.dart';
+import 'comic_overlay.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/utils/layout.dart';
 import 'package:jiruhub/views/widgets/watch/control_panel_footer.dart';
@@ -19,58 +21,59 @@ class ReaderView<T extends ReaderController<Object?>> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = Get.find<T>(tag: tag);
+    if (c is ComicController) return ComicOverlay(c, content);
     return Obx(
-      () => Stack(
+      () => Column(
         children: [
-          MouseRegion(
-            onHover: (event) {
-              if (event.position.dy < 60) {
-                c.showControlPanel();
-              }
-              if (event.position.dy > LayoutUtils.height - 60) {
-                c.showControlPanel();
-              }
-            },
-            child: content,
+          Expanded(
+            child: Stack(
+              children: [
+                MouseRegion(
+                  onHover: (event) {
+                    if (event.position.dy < 60) {
+                      c.showControlPanel();
+                    }
+                    if (event.position.dy > LayoutUtils.height - 60) {
+                      c.showControlPanel();
+                    }
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTapUp: (details) {
+                      if (c.error.value.isNotEmpty) return;
+                      final unit = context.size!.width / 3;
+                      final x = details.localPosition.dx;
+                      if (x < unit) return c.previousPage();
+                      if (x > unit * 2) return c.nextPage();
+                      if (c.isShowControlPanel.value) {
+                        c.isShowControlPanel.value = false;
+                      } else {
+                        c.showControlPanel();
+                      }
+                    },
+                    child: content,
+                  ),
+                ),
+
+                if (c.isShowControlPanel.value) ...[
+                  // 顶部控制
+                  Positioned(
+                    child: ControlPanelHeader<T>(
+                      tag,
+                      buildSettings: buildSettings,
+                    ),
+                  ),
+
+                  Positioned(
+                    right: 0,
+                    left: 0,
+                    bottom: 0,
+                    child: ControlPanelFooter<T>(tag),
+                  ),
+                ],
+              ],
+            ),
           ),
-
-          // 点击中间显示控制面板
-          // 左边上一页右边下一页
-          if (c.error.value.isEmpty)
-            Positioned(
-              top: 120,
-              bottom: 120,
-              left: 0,
-              right: 0,
-              child: GestureDetector(
-                onTapDown: (TapDownDetails details) {
-                  final xPos = details.globalPosition.dx;
-                  final width = LayoutUtils.width;
-                  final unitWidth = width / 3;
-                  if (xPos < unitWidth) {
-                    return c.previousPage();
-                  }
-                  if (xPos > unitWidth * 2) {
-                    return c.nextPage();
-                  }
-                  c.isShowControlPanel.value = !c.isShowControlPanel.value;
-                },
-              ),
-            ),
-
-          if (c.isShowControlPanel.value) ...[
-            // 顶部控制
-            Positioned(
-              child: ControlPanelHeader<T>(tag, buildSettings: buildSettings),
-            ),
-            // 底部控制
-            Positioned(
-              right: 0,
-              left: 0,
-              bottom: 0,
-              child: ControlPanelFooter<T>(tag),
-            ),
-          ],
         ],
       ),
     );

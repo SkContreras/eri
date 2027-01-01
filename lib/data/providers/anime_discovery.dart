@@ -396,6 +396,70 @@ class AnimeDiscovery {
     return images;
   }
 
+  static Future<Map<dynamic,dynamic>?> readerArt(String title,int? id)async{
+    if(!metadataEnabled || title.trim().isEmpty)return null;
+    final key= id?.toString()??sha256.convert(utf8.encode(title)).toString();
+    final value=await _cached('reader.art.v1.$key',(token)async{
+      final response=await _query(
+        r'query($id:Int,$search:String){Page(perPage:5){media(id:$id,search:$search,type:MANGA,isAdult:false){id idMal isAdult title{romaji english native} synonyms coverImage{extraLarge large} bannerImage}}}',
+        {if(id!=null)'id':id,if(id==null)'search':title},token,stage:'reader');
+      final rows=response?['Page']?['media'];
+      if(rows is! List)return null;
+      final matches=rows.whereType<Map<dynamic,dynamic>>().where((m){
+        if(m['isAdult']!=false)return false;
+        if(id!=null)return m['id']==id;
+        return [...(m['title'] as Map).values,...?m['synonyms'] as List?].whereType<String>().any((v)=>v.trim().toLowerCase()==title.trim().toLowerCase());
+      }).toList();
+      return matches.length==1?matches.single:null;
+    },recommendation:false,ttl:const Duration(days:7));
+    return metadataEnabled&&value is Map?value:null;
+  }
+
+  static Future<List<String>> readerSpanishNames(String uuid,int id)async{
+    if(!metadataEnabled||!RegExp(r'^[0-9a-f-]{36}$').hasMatch(uuid))return [];
+    final client=Dio(BaseOptions(connectTimeout:const Duration(seconds:3),receiveTimeout:const Duration(seconds:3)));
+    try{
+      final response=await client.get<dynamic>('https://api.mangadex.org/manga/$uuid');
+      final data=response.data['data']?['attributes'];
+      if(!metadataEnabled||data?['links']?['al']?.toString()!=id.toString())return [];
+      return <String>{
+        for(final map in [data['title'],...?data['altTitles'] as List?])
+          if(map is Map)for(final key in ['es-la','es'])if(map[key] is String)map[key] as String
+      }.where((v)=>v.trim().isNotEmpty&&v.length<=180).take(3).toList();
+    }catch(_){return [];}finally{client.close();}
+  }
+
+  static Future<String?> malReaderCover(int id)async{
+    if(id<=0||!metadataEnabled)return null;
+    final result=await _cached('reader.mal.v1.$id',(token)async{
+      final client=Dio(BaseOptions(connectTimeout:const Duration(seconds:4),receiveTimeout:const Duration(seconds:5)));
+      try{
+        final response=await client.get<dynamic>('https://api.jikan.moe/v4/manga/$id',cancelToken:token);
+        final data=response.data['data'];
+        if(data['mal_id']!=id)return null;
+        final cover=data['images']?['jpg']?['large_image_url'];
+        if(cover is String && cover.startsWith('https://cdn.myanimelist.net/images/manga/'))return {'url':cover};
+        return null;
+      }finally{client.close();}
+    },recommendation:false,ttl:const Duration(days:7));
+    return metadataEnabled&&result is Map?result['url'] as String?:null;
+  }
+
+  static Future<String?> readerBanner(int id) async {
+    if (id <= 0 || !metadataEnabled) return null;
+    final value = await _cached('reader.banner.v1.$id', (token) async {
+      final result = await _query(
+        r'query($id:Int!){Media(id:$id,type:MANGA,isAdult:false){id isAdult bannerImage}}',
+        {'id': id}, token, stage: 'reader',
+      );
+      final row = result?['Media'];
+      return row is Map && row['id'] == id && row['isAdult'] == false ? row : null;
+    }, recommendation: false, ttl: const Duration(days: 7));
+    if (!metadataEnabled || value is! Map || value['id'] != id) return null;
+    final url = value['bannerImage'];
+    return url is String ? url : null;
+  }
+
   static Future<Map<Object?,Object?>?> seriesInstallmentById(int id) async {
     if(id<=0||!metadataEnabled)return null;
     final value=await _cached('series.installment.v4.$id',(token) async {

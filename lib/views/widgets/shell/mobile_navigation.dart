@@ -90,7 +90,12 @@ class EriMobileNavigation extends StatelessWidget {
       selectedIndex: index < 0 ? _primary.length : index,
       onDestinationSelected: (i) {
         if (i == _primary.length) {
-          _more(context);
+          final shell = Scaffold.maybeOf(context);
+          if (shell != null && shell.hasDrawer) {
+            shell.openDrawer();
+          } else {
+            _more(context);
+          }
         } else {
           onSelect(_primary[i]);
         }
@@ -111,8 +116,8 @@ class EriMobileNavigation extends StatelessWidget {
           label: es ? 'Biblioteca' : 'Library',
         ),
         NavigationDestination(
-          icon: const Icon(Icons.grid_view_rounded),
-          label: es ? 'Más' : 'More',
+          icon: Icon(Scaffold.maybeOf(context)?.hasDrawer == true ? Icons.menu_rounded : Icons.grid_view_rounded),
+          label: Scaffold.maybeOf(context)?.hasDrawer == true ? (es ? 'Menú' : 'Menu') : (es ? 'Más' : 'More'),
         ),
       ],
     );

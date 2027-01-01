@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:jiruhub/controllers/watch/reader_controller.dart';
-import 'package:jiruhub/data/providers/anilist_provider.dart';
+import 'package:jiruhub/services/reader/reading_tracker.dart';
 import 'package:jiruhub/data/services/database_service.dart';
 import 'package:jiruhub/models/index.dart';
 import 'package:jiruhub/utils/jiruhub_storage.dart';
@@ -102,6 +102,15 @@ class ComicController extends ReaderController<ExtensionMangaWatch> {
   @override
   void previousPage() => _move(-1);
 
+  void jumpPage(int target){
+    if(!hasCurrentChapter || target<0 || target>=watchData.value!.urls.length)return;
+    if(readType.value==MangaReadMode.webTonn){
+      if(itemScrollController.isAttached)itemScrollController.jumpTo(index:target);
+    }else if(pager?.hasClients==true){
+      pager!.jumpToPage(target);
+    }
+  }
+
   void _move(int step) {
     if (!hasCurrentChapter) return;
     if (readType.value == MangaReadMode.webTonn) {
@@ -124,27 +133,32 @@ class ComicController extends ReaderController<ExtensionMangaWatch> {
     }
   }
 
-  Future<void> _track(int chapter) async {
+  Future<void> _track(int id, int chapter) async {
+    final tracker = ReadingTracker();
     try {
-      await AniListProvider.editList(
-        status: AnilistMediaListStatus.current,
-        progress: chapter + 1,
-        mediaId: anilistID,
-      );
+      await tracker.sync(ReadingService.aniList, id, chapter);
     } catch (e) {
       debugPrint('Could not sync manga progress (${e.runtimeType})');
+    } finally {
+      tracker.close();
+    }
+  }
+
+  @override
+  void leavingChapter(int selected, ExtensionMangaWatch data, int page) {
+    final id = int.tryParse(anilistID);
+    if (id != null &&
+        data.urls.isNotEmpty &&
+        page == data.urls.length - 1 &&
+        JiruHubStorage.getSetting(SettingKey.autoTracking) == true) {
+      final number = chapterNumber(playList[selected]);
+      if (number != null) unawaited(_track(id, number));
     }
   }
 
   @override
   void onClose() {
     _modeChanged = true;
-    if (hasCurrentChapter &&
-        watchData.value!.urls.isNotEmpty &&
-        anilistID.isNotEmpty &&
-        JiruHubStorage.getSetting(SettingKey.autoTracking) == true) {
-      unawaited(_track(index.value));
-    }
     super.onClose();
   }
 }

@@ -1078,12 +1078,12 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       );
   Widget _aboutSection()=>SettingsSection(
-        leading: Image(
-          image: AssetImage(Platform.isLinux || Platform.isWindows
-              ? 'assets/icon/sameeri.png'
-              : 'assets/icon/logo.png'),
-          width: 24,
-          height: 24,
+        leading: Image.asset(
+          'assets/icon/sameeri.png',
+          width: 36,
+          height: 36,
+          cacheWidth: 144,
+          excludeFromSemantics: true,
         ),
         title: "サメeri",
         subTitle: "AGPL-3.0 License",
@@ -1672,6 +1672,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 buildValue: () => _setting(SettingKey.autoCheckUpdate, true),
                 onChanged: (value) => JiruHubStorage.setSetting(SettingKey.autoCheckUpdate, value),
               ),
+              if (Platform.isAndroid && !isTvEdition && _setting(SettingKey.autoCheckUpdate, true))
+                SettingsSwitchTile(
+                  title: _t('Descarga automática', 'Automatic download'),
+                  buildSubtitle: () => _t(
+                    'Descargar al iniciar Eri en redes sin límite de datos. Android pedirá confirmar la instalación.',
+                    'Download on startup on unmetered networks. Android will ask before installing.'),
+                  buildValue: () => _setting(SettingKey.androidAutoDownload, false),
+                  onChanged: (value) => JiruHubStorage.setSetting(SettingKey.androidAutoDownload, value),
+                ),
               SettingsTile(
                 title: _t('Buscar una versión nueva', 'Check for a new version'),
                 trailing: PlatformFilledButton(

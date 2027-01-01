@@ -44,6 +44,7 @@ class Cover extends StatelessWidget {
         height: double.infinity,
         fit: fit,
         headers: safeHeaders,
+        onArtwork: onThumbnailDecoded,
       );
     }
 

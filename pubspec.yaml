@@ -1,7 +1,7 @@
 name: jiruhub
 description: Sameeri - Anime, manga and novels streaming application
 publish_to: "none"
-version: 0.1.30+30
+version: 0.1.31+45
 
 environment:
   sdk: ">=3.9.0 <4.0.0"
@@ -65,6 +65,9 @@ dependencies:
   device_info_plus: ^11.5.0
   # Android external player integration.
   android_intent_plus: ^4.0.2
+  koni_zip: ^0.9.0
+  koni_rar: ^0.9.0
+  koni_archive_core: ^0.9.0
   crypto: ^3.0.3
   path_drawing: ^1.0.1
   cryptography: 2.9.0
@@ -102,7 +105,6 @@ flutter:
     - assets/i18n/
     - assets/community/
     - assets/community/showcase/
-    - assets/icon/logo.png
     - assets/icon/sameeri.png
     - assets/icon/anilist.jpg
     - assets/images/scene-example.webp

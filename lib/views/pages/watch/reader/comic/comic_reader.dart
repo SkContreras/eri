@@ -4,11 +4,10 @@ import 'package:jiruhub/models/extension.dart';
 import 'package:jiruhub/views/pages/watch/reader/comic/comic_reader_content.dart';
 import 'package:jiruhub/views/pages/watch/reader/comic/comic_reader_settings.dart';
 import 'package:jiruhub/controllers/watch/comic_controller.dart';
-import 'package:jiruhub/views/widgets/platform_widget.dart';
+
 // import 'package:jiruhub/views/pages/watch/reader/comic/comic_zoom.dart';
 import 'package:jiruhub/data/services/extension_service.dart';
 import 'package:jiruhub/views/widgets/watch/reader_view.dart';
-import 'package:window_manager/window_manager.dart';
 
 class ComicReader extends StatefulWidget {
   const ComicReader({
@@ -65,11 +64,7 @@ class _ComicReaderState extends State<ComicReader> {
   Widget build(BuildContext context) {
     return ReaderView<ComicController>(
       widget.title,
-      content: PlatformWidget(
-          androidWidget: ComicReaderContent(widget.title),
-          desktopWidget: DragToMoveArea(
-            child: ComicReaderContent(widget.title),
-          )),
+      content: ComicReaderContent(widget.title),
       buildSettings: (context) => ComicReaderSettings(widget.title),
     );
   }

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -26,6 +27,7 @@ class CacheNetWorkImagePic extends StatelessWidget {
     this.fallback,
     this.headers,
     this.placeholder,
+    this.onArtwork,
     this.canFullScreen = false,
     this.fullScreenUrl,
     this.mode = ExtendedImageMode.none,
@@ -41,6 +43,8 @@ class CacheNetWorkImagePic extends StatelessWidget {
   /// When present, a tap opens and saves the original instead of the preview.
   final String? fullScreenUrl;
   final Widget? placeholder;
+  /// Borrow the displayed frame synchronously, without a second image request.
+  final ValueChanged<ui.Image>? onArtwork;
   final ExtendedImageMode mode;
 
   Widget _errorBuild() {
@@ -67,6 +71,8 @@ class CacheNetWorkImagePic extends StatelessWidget {
           case LoadState.loading:
             return placeholder ?? const SizedBox();
           case LoadState.completed:
+            final frame = state.extendedImageInfo?.image;
+            if (frame != null) onArtwork?.call(frame);
             return state.completedWidget;
           case LoadState.failed:
             return _errorBuild();

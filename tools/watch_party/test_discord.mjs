@@ -104,7 +104,7 @@ test('private codes never reach search or command responses, and provider failur
 });
 test('installer comes from Microsoft and only advertises the Discord installer when ready',()=>{
   const html=installation();
-  const apk='https://github.com/SkContreras/eri/releases/download/v0.1.30/Eri-0.1.30-Android.apk';
+  const apk='https://github.com/SkContreras/eri/releases/download/v0.1.31/Eri-0.1.31-Android.apk';
   assert.ok(html.includes('href="'+apk+'"'));
   assert.ok(html.includes('href="'+apk+'.sha256"'));
   assert.ok(html.includes('Android · APK'));

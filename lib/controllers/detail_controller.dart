@@ -13,6 +13,7 @@ import 'package:jiruhub/data/services/episode_download_manager.dart';
 // ignore_for_file: use_build_context_synchronously
 
 import 'dart:async';
+import 'package:jiruhub/services/reader/reader_union.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
@@ -51,6 +52,7 @@ import 'package:jiruhub/controllers/home_controller.dart';
 import 'package:jiruhub/views/pages/watch/watch_page.dart';
 import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/data/services/database_service.dart';
+import 'package:jiruhub/services/reader/reader_languages.dart';
 import 'package:jiruhub/data/services/catalog_detail_cache.dart';
 import 'package:jiruhub/data/services/detail_preview_cache.dart';
 import 'package:jiruhub/utils/extension.dart';
@@ -85,6 +87,8 @@ class DetailPageController extends GetxController {
   final RxBool isLoading = true.obs;
   final localPreview = Rx<ExtensionDetail?>(null);
   final RxInt selectEpGroup = 0.obs;
+  final readerBanner = RxnString();
+  final readerCover = RxnString();
   final RxString aniListID = ''.obs;
   final Rx<TMDBDetail?> tmdb = Rx(null);
   final animeChoices=<OfficialInstallment>[].obs;
@@ -367,7 +371,33 @@ class DetailPageController extends GetxController {
       if (!_sourceAvailable) return;
       _tmdbID = _miruDetail?.tmdbID ?? -1;
       aniListID.value = _miruDetail?.aniListID ?? '';
-      await getDetail(preferVerifiedCache: preferVerifiedCache);
+      final plan = searchCatalogHint?.readerPlan;
+      if(type==ExtensionType.manga && plan!=null && identical(plan.primary.hit.source,extension) && plan.primary.hit.item.url==url){
+        final loaded=plan.apply();
+        detail=loaded;
+        final pending=plan.pending;
+        if(pending!=null){
+          unawaited(pending.then((editions){
+            if(!_sourceAvailable||!identical(detail,loaded))return;
+            final primary=plan.primary;
+            final language=primary.detail.episodes![primary.group].title;
+            final tail=combineEditions(editions.where((e)=>
+              identical(ExtensionUtils.runtimes[e.hit.source.package]?.extension,e.hit.source) &&
+              SearchSourceAccess.canOpen(e.hit.source.package,requireAvailable:true) &&
+              baseLanguage(e.detail.episodes![e.group].title)==baseLanguage(language)).toList(),language);
+            if(tail==null)return;
+            final chapters=plan.chapters;
+            final last=chapters.map(chapterNumber).whereType<double>().lastOrNull;
+            if(last==null)return;
+            final extra=tail.chapters.where((ep)=>(chapterNumber(ep)??-1)>last).toList();
+            if(extra.isEmpty)return;
+            chapters.addAll(extra);
+            data.refresh();
+          }));
+        }
+      }else{
+        await getDetail(preferVerifiedCache: preferVerifiedCache);
+      }
       if (!_sourceAvailable) return;
       // Optional metadata/history failures must not block playable details.
       // TMDB enrichment is not a prerequisite for opening the detail.
@@ -377,7 +407,22 @@ class DetailPageController extends GetxController {
       // their results before user interaction, so late history cannot change
       // the episode group that the user just selected.
       await favorite;
-      try{await getHistory(pending:historyRequest);}catch(_){}
+      int? readingSelection;
+      if (type != ExtensionType.bangumi && _sourceAvailable) {
+        final groups = detail?.episodes ?? const <ExtensionEpisodeGroup>[];
+        if (groups.isNotEmpty && groups.any(languageGroup)) {
+          final saved = JiruHubStorage.getSetting(_languageKey);
+          final selected = searchCatalogHint?.readerPlan?.primary.group ?? readerGroup(groups, saved is String ? saved : null,
+              locale: Get.locale?.languageCode ?? 'es');
+          await selectReaderGroup(selected, remember: false);
+          readingSelection = selected;
+        }
+      }
+      if (!_sourceAvailable) return;
+      try { await getHistory(pending: historyRequest); } catch (_) {}
+      if (_sourceAvailable && readingSelection != null) {
+        selectEpGroup.value = readingSelection;
+      }
     } catch (_) {
       if (!_closed) error.value = 'search.detail-load-failed'.i18n;
     } finally {
@@ -498,8 +543,27 @@ class DetailPageController extends GetxController {
     animeChoices.clear();tmdbChoices.clear();
     if(selected==null||!_sourceAvailable)return;
     try {
-      if(type!=ExtensionType.bangumi||extension?.nsfw==true){
-        if(type!=ExtensionType.bangumi||_tmdbID>0)await getTMDBDetail(epoch);
+      if (type != ExtensionType.bangumi) {
+        readerBanner.value = null;
+        readerCover.value = null;
+        final hint=searchCatalogHint;
+        final id = int.tryParse(aniListID.value) ?? selected.anilistId ?? hint?.item.anilistId;
+        bool current()=>_sourceAvailable && epoch==_tmdbEpoch && identical(detail,selected) && AnimeDiscovery.metadataEnabled;
+        if(extension?.nsfw==false && current()){
+          final art=hint?.readerCover==null?await AnimeDiscovery.readerArt(selected.title,id):null;
+          if(!current())return;
+          readerBanner.value=hint?.readerBanner??ExtensionDetail.readOptionalText(art?['bannerImage']);
+          readerCover.value=hint?.readerCover??ExtensionDetail.readOptionalText(art?['coverImage']?['extraLarge']??art?['coverImage']?['large']);
+          final mal=hint?.readerMal??selected.malId??art?['idMal'];
+          if(mal is int){
+            final image=await AnimeDiscovery.malReaderCover(mal);
+            if(current()&&image!=null)readerCover.value=image;
+          }
+        }
+        return;
+      }
+      if (extension?.nsfw == true) {
+        if (_tmdbID > 0) await getTMDBDetail(epoch);
         return;
       }
       await DetailMetadataIdentity.enrich(
@@ -1187,6 +1251,37 @@ class DetailPageController extends GetxController {
     await refreshFavorite();
   }
 
+  String get _languageKey => 'reader.language.$package';
+  final readingBusy = false.obs;
+  final readingFailed = false.obs;
+
+  Future<void> selectReaderGroup(int index, {bool remember = true}) async {
+    final groups = detail?.episodes;
+    if (!_sourceAvailable || readingBusy.value || groups == null ||
+        index < 0 || index >= groups.length || type == ExtensionType.bangumi) return;
+    final group = groups[index];
+    selectEpGroup.value = index;
+    readingFailed.value = false;
+    if (group.edition == 'reader-language' && group.urls.isEmpty) {
+      readingBusy.value = true;
+      try {
+        final rows = await runtime.value!.readerChapters(url, group.title);
+        if (!_sourceAvailable || !identical(groups, detail?.episodes)) return;
+        group.urls.addAll(rows);
+      } catch (_) {
+        readingFailed.value = true;
+        return;
+      } finally {
+        readingBusy.value = false;
+      }
+    }
+    if (remember && languageGroup(group)) {
+      try {
+        await JiruHubStorage.setSetting(_languageKey, languageCode(group.title));
+      } catch (_) {}
+    }
+  }
+
   Future<void> getHistory({Future<History?>? pending}) async {
     final history_ = await (pending??DatabaseService.getHistoryByPackageAndUrl(
       package,
@@ -1198,7 +1293,8 @@ class DetailPageController extends GetxController {
       final groups = detail?.episodes;
       if (groups != null && history_.episodeGroupId >= 0 &&
           history_.episodeGroupId < groups.length && history_.episodeId >= 0 &&
-          history_.episodeId < groups[history_.episodeGroupId].urls.length &&
+          (history_.episodeId < groups[history_.episodeGroupId].urls.length ||
+            searchCatalogHint?.readerPlan?.primary.group==history_.episodeGroupId) &&
           !_closed) {
         history.value = history_;
         selectEpGroup.value = history_.episodeGroupId;

@@ -50,26 +50,7 @@ class _ComicReaderContentState extends State<ComicReaderContent> {
     );
   }
 
-  Widget _buildDisplay(Widget child) {
-    return Stack(
-      children: [
-        child,
-        Positioned(
-          bottom: 0,
-          child: Container(
-            color: Colors.black.withAlpha(200),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
-            child: Obx(
-              () => Text(
-                "${_c.currentPage.value + 1}/${_c.watchData.value?.urls.length ?? 0}",
-                style: const TextStyle(color: Colors.white, fontSize: 15),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _buildDisplay(Widget child) => child;
 
   Widget _buildContent() {
     late Color backgroundColor;
@@ -143,6 +124,15 @@ class _ComicReaderContentState extends State<ComicReaderContent> {
                         scrollOffsetController: _c.scrollOffsetController,
                         itemBuilder: (context, index) {
                           final url = images[index];
+                          if (_c.offline) {
+                            return Image.file(
+                              File(url),
+                              fit: BoxFit.fitWidth,
+                              width: double.infinity,
+                              errorBuilder: (_, __, ___) =>
+                                  const Center(child: Icon(Icons.broken_image)),
+                            );
+                          }
                           return CacheNetWorkImagePic(
                             url,
                             fit: BoxFit.fitWidth,
@@ -166,14 +156,20 @@ class _ComicReaderContentState extends State<ComicReaderContent> {
                   final url = images[index];
                   return Container(
                     padding: EdgeInsets.symmetric(horizontal: viewPadding),
-                    child: CacheNetWorkImagePic(
-                      url,
-                      mode: ExtendedImageMode.gesture,
-                      key: ValueKey(url),
-                      fit: BoxFit.contain,
-                      placeholder: _buildPlaceholder(context),
-                      headers: chapter.headers,
-                    ),
+                    child: _c.offline
+                        ? ExtendedImage.file(
+                            File(url),
+                            mode: ExtendedImageMode.gesture,
+                            fit: BoxFit.contain,
+                          )
+                        : CacheNetWorkImagePic(
+                            url,
+                            mode: ExtendedImageMode.gesture,
+                            key: ValueKey(url),
+                            fit: BoxFit.contain,
+                            placeholder: _buildPlaceholder(context),
+                            headers: chapter.headers,
+                          ),
                   );
                 },
               );

@@ -1,7 +1,7 @@
 import { installer, releases, store } from '../links.js';
 import { addDiscord } from './discord.js';
 
-const apk = 'https://github.com/SkContreras/eri/releases/download/v0.1.30/Eri-0.1.30-Android.apk';
+const apk = 'https://github.com/SkContreras/eri/releases/download/v0.1.31/Eri-0.1.31-Android.apk';
 
 // An installation is always a deliberate click. No external scripts,
 // analytics or redirects run on pages that can receive invitation links.
@@ -30,7 +30,7 @@ export function installation(discordReady = false) {
     <div class="invite-card">
       <img class="invite-hero" src="/images/coast.webp" alt="">
       <section class="invite-info">
-        <span class="eyebrow"><i></i>Versión 0.1.30</span>
+        <span class="eyebrow"><i></i>Versión 0.1.31</span>
         <h1>Descarga <em>Eri</em></h1>
         <p>Instala Eri, añade tus fuentes de vídeo y comparte el episodio con tus amigos.</p>
         <div class="hero-actions">

@@ -759,7 +759,7 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
           onClose: _mediaController.skip,
           fallback: Stack(fit: StackFit.expand, children: [
             Padding(
-              padding: Platform.isAndroid ? const EdgeInsets.fromLTRB(16, 12, 16, 14)
+              padding: Platform.isAndroid && compact ? const EdgeInsets.fromLTRB(16, 12, 16, 14)
                   : EdgeInsets.fromLTRB(compact ? 18 : 48, 24, compact ? 18 : constraints.maxWidth * .36, 36),
               child: FadeTransition(opacity: _entrance, child: info),
             ),
@@ -840,9 +840,9 @@ class _FeaturedHeroState extends State<FeaturedHero> with SingleTickerProviderSt
               Text(m, style: const TextStyle(color: Colors.white70, fontSize: 14)),
           ]),
           const SizedBox(height: 12),
-          Text(_displayOverview(it), maxLines: Platform.isAndroid ? 2 : compact ? 3 : 4, overflow: TextOverflow.ellipsis,
+          Text(_displayOverview(it), maxLines: Platform.isAndroid && compact ? 2 : compact ? 3 : 4, overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white70, fontSize: 15, height: 1.5)),
-          SizedBox(height: Platform.isAndroid ? 10 : 20),
+          SizedBox(height: Platform.isAndroid && compact ? 10 : 20),
           Wrap(spacing: 14, runSpacing: 8, children: [
             _primary(c),
             if (widget.onFavorite != null || widget.isFavorite) _secondary(),

@@ -61,7 +61,17 @@ class _ExtensionTileState extends State<ExtensionTile> {
 
   Widget _buildAndroid(BuildContext context) {
     final enabled = ExtensionUtils.isEnabled(widget.extension.package);
-    return ListTile(
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surface.withValues(alpha: .68),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: scheme.primary.withValues(alpha: enabled ? .25 : .09)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+      contentPadding: const EdgeInsets.only(left: 12, right: 2),
+      horizontalTitleGap: 10,
       leading: SizedBox(
         width: 35,
         height: 35,
@@ -74,9 +84,11 @@ class _ExtensionTileState extends State<ExtensionTile> {
           size: 35,
         ),
       ),
-      title: Text(widget.extension.name),
+      title: Text(widget.extension.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Text(
-        _reviewLabel ?? '${widget.extension.version}  ${ExtensionUtils.typeToString(widget.extension.type)} ',
+        _reviewLabel ?? [ExtensionUtils.typeToString(widget.extension.type), widget.extension.version,
+          if (widget.extension.author.isNotEmpty) widget.extension.author].join('  ·  '),
+        maxLines: 2, overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 12),
       ),
       onTap: () {
@@ -95,7 +107,7 @@ class _ExtensionTileState extends State<ExtensionTile> {
           _androidMenu(context),
         ],
       ),
-    );
+    ));
   }
 
   Widget _androidMenu(BuildContext context) {

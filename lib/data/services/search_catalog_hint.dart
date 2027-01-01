@@ -1,3 +1,4 @@
+import 'package:jiruhub/services/reader/reader_union.dart';
 import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/models/extension.dart';
@@ -9,6 +10,10 @@ class SearchCatalogHint {
   SearchCatalogHint({
     required Extension source,
     required this.item,
+    this.readerBanner,
+    this.readerCover,
+    this.readerMal,
+    this.readerPlan,
     this.releaseId,
     this.rootId,
     this.sourceIdentityConfirmed = true,
@@ -51,6 +56,9 @@ class SearchCatalogHint {
 
   final Extension _source;
   final ExtensionListItem item;
+  final String? readerBanner,readerCover;
+  final int? readerMal;
+  final ReaderPlan? readerPlan;
   final String package, version, url, listedTitle;
   final String? releaseDate;
   final int? releaseId, rootId, reportedCount, reportedId, artworkId;

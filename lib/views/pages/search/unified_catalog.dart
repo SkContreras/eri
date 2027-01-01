@@ -1,4 +1,7 @@
+import 'package:jiruhub/services/reader/reader_union.dart';
 import 'package:jiruhub/data/providers/anilist_catalog.dart';
+import 'package:jiruhub/utils/extension.dart';
+import 'package:jiruhub/services/reader/reader_discovery.dart';
 import 'package:jiruhub/data/providers/anime_discovery.dart';
 import 'package:jiruhub/utils/catalog_labels.dart';
 import 'anilist_grid.dart';
@@ -19,6 +22,7 @@ import 'package:jiruhub/data/services/discover_identity.dart';
 import 'package:jiruhub/data/services/search_catalog_hint.dart';
 import 'package:jiruhub/data/services/source_quality.dart';
 import 'package:jiruhub/data/services/unified_catalog_store.dart';
+import 'package:jiruhub/data/services/discover_request_scheduler.dart';
 import 'package:jiruhub/data/services/discover_filters.dart';
 import 'package:jiruhub/data/services/discover_pagination.dart';
 import 'package:jiruhub/data/services/discover_navigation.dart';
@@ -120,29 +124,167 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     widget.onViewChanged!((section: view.section, bySource: !bySource), null);
   }
 
+  DiscoverCancellation? _animeLookup;
   Future<void> _selectWork(AniListWork item) async {
-    if (_opening || !_online || !widget.metadataEnabled) return;
-    if (item['type'] == 'MANGA') {
-      final target = item['format'] == 'NOVEL' ? DiscoverSection.novel : DiscoverSection.comic;
-      widget.onViewChanged!((section: target, bySource: false), item);
-      return;
-    }
+    if ((_opening && _animeLookup == null) || !_online || !widget.metadataEnabled) return;
+    _animeLookup?.cancel();
+    final lookup = DiscoverCancellation();
+    setState(() => _animeLookup = item['type'] == 'MANGA' ? null : lookup);
     final filter = _filter;
     final access = widget.accessChanges?.value;
-    bool current() => mounted && _online && widget.metadataEnabled && _foreground &&
+    bool current() => mounted && !lookup.cancelled && _online && widget.metadataEnabled && _foreground &&
         _filter == filter && access == widget.accessChanges?.value;
     _opening = true;
     try {
+      if (item['type'] == 'MANGA') {
+        await _openReader(item, current);
+        return;
+      }
       await openDiscoveredAnime(context, item, current: current,
+        lookup: lookup,
+        onResolved: () {
+          if (mounted && identical(lookup, _animeLookup)) setState(() => _animeLookup = null);
+        },
         onOpen: widget.onOpenVerifiedDetail,
         manualSearch: () => widget.onViewChanged!(
           (section: DiscoverSection.anime, bySource: true), item));
     } catch (_) {
       if (current()) await _showUnavailable('search.detail-load-failed'.i18n);
     } finally {
-      _opening = false;
+      if (!lookup.cancelled) {
+        _opening = false;
+        if (mounted && _animeLookup != null) setState(() => _animeLookup = null);
+      }
     }
   }
+  bool _findingBook = false;
+  final _bookCache = <String,({DateTime until,ReaderPlan plan,List<Extension> sources})>{};
+
+  Future<void> _openReader(AniListWork work, bool Function() current) async {
+    final novel = work['format'] == 'NOVEL';
+    final type = novel ? ExtensionType.fikushon : ExtensionType.manga;
+    final title = AniListCatalog.title(work);
+    final sources = ExtensionUtils.runtimes.values.where((r) =>
+        r.isAvailable && r.extension.type == type && !r.extension.nsfw &&
+        _allowed(r.extension)).toList();
+    bool live(Extension source) {
+      final runtime = ExtensionUtils.runtimes[source.package];
+      return runtime != null && runtime.isAvailable &&
+          identical(runtime.extension, source) && _allowed(source);
+    }
+    final options = <CatalogMatch>[];
+    final language = Localizations.localeOf(context).languageCode;
+    final variants = <String>{title,
+      if(work['title'] is Map)...(work['title'] as Map).values.whereType<String>(),
+      if(work['synonyms'] is List)...(work['synonyms'] as List).whereType<String>(),
+    }.where((v)=>v.trim().isNotEmpty).take(6).toList();
+    final key='${work['id']}:$language';
+    final cached=_bookCache[key];
+    final active=sources.map((r)=>r.extension).toList();
+    ReaderPlan? plan;
+    if(cached!=null && cached.until.isAfter(DateTime.now()) &&
+       active.length==cached.sources.length && cached.sources.every(live)){
+      plan=cached.plan;
+    }
+    if(plan==null){
+    setState(() => _findingBook = true);
+    try {
+      final race=ReadingRace(language);
+      var navigated=false;
+      bool allowed(Extension e)=>mounted && _online && widget.metadataEnabled && (navigated||current()) && live(e);
+      final matched=<String>{};
+      Future<void> search(Extension ext,List<String> terms,AniListWork target)async{
+        final runtime=ExtensionUtils.runtimes[ext.package];
+        if(runtime==null)return;
+        final until=DateTime.now().add(const Duration(seconds:7));
+        for(final term in terms){
+          if(!allowed(ext)||matched.contains(ext.package))return;
+          final left=until.difference(DateTime.now());
+          if(left.isNegative)return;
+          try{
+            final rows=await runtime.search(term,1).timeout(left);
+            if(!allowed(ext))return;
+            final found=readerMatches(target,rows);
+            if(found.isEmpty)continue;
+            if(!matched.add(ext.package))return;
+            final hits=[for(final row in found)(source:ext,item:row)];
+            if(!navigated)options.addAll(hits);
+            if(!novel && hits.length==1){
+              await inspectEditions(hits,language,allowed,workId:work['id'] as int?,ready:race.add);
+            }
+            return;
+          }catch(_){return;}
+        }
+      }
+      Future<void> lookup(Extension ext)async{
+        await search(ext,variants,work);
+        if(novel||language!='es'||ext.package!='mangadex.org'||!allowed(ext))return;
+        final dex=options.where((m)=>m.source==ext&&m.item.anilistId==work['id']).firstOrNull;
+        if(dex==null||work['id'] is! int)return;
+        final extra=await AnimeDiscovery.readerSpanishNames(dex.item.url,work['id'] as int);
+        final aliases=extra.where((v)=>!variants.contains(v)).toList();
+        if(aliases.isEmpty||!allowed(ext))return;
+        final enriched={...work,'synonyms':[...?work['synonyms'] as List?,...aliases]};
+        await Future.wait(active.where((s)=>s.lang.startsWith('es')&&!matched.contains(s.package)).map((s)=>search(s,aliases,enriched)));
+      }
+      final all=Future.wait(active.map(lookup)).then<void>((_){});
+      plan=await race.run(all,live);
+      navigated=plan!=null;
+      if(!current())return;
+      if(plan!=null){
+        if(_bookCache.length>=8)_bookCache.remove(_bookCache.keys.first);
+        _bookCache[key]=(until:DateTime.now().add(const Duration(minutes:2)),plan:plan,sources:active);
+      }
+    } finally {
+      if(mounted)setState(()=>_findingBook=false);
+    }
+    }
+    if(!mounted||!current()||ModalRoute.of(context)?.isCurrent==false)return;
+    options.removeWhere((m)=>!live(m.source));
+    options.sort((a,b)=>a.source.name.compareTo(b.source.name));
+    CatalogMatch? chosen;
+    if(plan!=null){
+      chosen=plan.primary.hit;
+    }else if(options.length==1){
+      chosen=options.single;
+    }else{
+      final choice = await showDialog<int>(context: context, builder: (ctx) =>
+        SimpleDialog(title: Text(title), children: [
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+            child: Text(options.isNotEmpty ? 'Elige una edición' :
+              sources.isEmpty ? 'Falta una extensión de lectura compatible.' :
+              'No se encontró una coincidencia segura en tus fuentes.')),
+          for (var i=0; i<options.length; i++)
+            ListTile(title: Text(options[i].item.title),
+              subtitle: Text([options[i].source.name, if (options[i].item.releaseDate != null) options[i].item.releaseDate!].join(' · ')),
+              onTap: () => Navigator.pop(ctx, i)),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, -1),
+            child: const Text('Buscar por título en mis fuentes')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cerrar')),
+        ]));
+      if (!current() || choice == null) return;
+      if (choice == -1) {
+        widget.onViewChanged!((section: novel ? DiscoverSection.novel : DiscoverSection.comic,
+            bySource: true), work);
+        return;
+      }
+      chosen = options[choice];
+    }
+    if (!mounted || !live(chosen.source)) return;
+    final hint = SearchCatalogHint(source: chosen.source, item: chosen.item,
+        readerPlan:plan,readerMal:work['idMal'] as int?,
+        readerCover:work['coverImage'] is Map ? ExtensionDetail.readOptionalText(work['coverImage']['extraLarge']??work['coverImage']['large']):null,
+        readerBanner: ExtensionDetail.readOptionalText(work['bannerImage']));
+    if (widget.onOpenVerifiedDetail != null) {
+      await widget.onOpenVerifiedDetail!(chosen, hint);
+    } else if (widget.onOpenDetail != null) {
+      await widget.onOpenDetail!(chosen);
+    } else {
+      await DetailPage.open(context, package: chosen.source.package, url: chosen.item.url, hint: hint);
+    }
+  }
+
   final _collapsedSources = <String>{};
   bool _opening = false;
   final scroll = ScrollController();
@@ -219,6 +361,7 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
 
   @override
   void dispose() {
+    _animeLookup?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     scroll.dispose();
     _paletteCache.dispose();
@@ -313,6 +456,15 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
     if (available.isEmpty) return;
     _opening = true;
     try {
+      if(!bySource && widget.metadataEnabled && available.every((m)=>m.source.type==ExtensionType.manga&&!m.source.nsfw)){
+        final first=available.first.item;
+        final art=await AnimeDiscovery.readerArt(first.title,first.anilistId).catchError((_)=>null);
+        if(!mounted||!_online||!_foreground)return;
+        if(art!=null && readerMatches(art,[first]).isNotEmpty){
+          await _openReader(art,()=>mounted&&_online&&_foreground&&widget.metadataEnabled&&_available(available.first));
+          return;
+        }
+      }
       final choice = _select(group, available, _displayRelease(group));
       final selected = choice.target;
       if (selected == null) {
@@ -904,7 +1056,14 @@ class _UnifiedCatalogState extends State<UnifiedCatalog> with WidgetsBindingObse
         _tint.show(current && _paletteEnabled && light != DiscoverArtworkColors.fallback
             ? SameeriPalette.fromArtwork(light.accent, light.alternate)
             : null);
-        return child!;
+        return Stack(fit: StackFit.expand, children: [
+          child!,
+          if (_findingBook || _animeLookup != null)
+            Positioned(top: 0, left: 0, right: 0,
+              child: IgnorePointer(child: LinearProgressIndicator(minHeight: 2,
+                color: light.accent, backgroundColor: light.accent.withValues(alpha: .14),
+                semanticsLabel: _findingBook ? 'Buscando la edición en tus fuentes' : 'search.verifying'.i18n))),
+        ]);
       },
       child: ValueListenableBuilder<int>(
         valueListenable: UnifiedCatalogStore.changes,

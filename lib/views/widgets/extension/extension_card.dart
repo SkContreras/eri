@@ -208,7 +208,7 @@ class _ExtensionCardState extends State<ExtensionCard> {
           : TextButton(onPressed: action, child: text);
     }
 
-    if (!isInstall) return [button('common.install', _install)];
+    if (!isInstall) return [button('common.install', _install, primary: true)];
     return [
       if (hasUpgrade) ...[
         button('extension-repo.upgrade', _install, primary: true),
@@ -219,26 +219,36 @@ class _ExtensionCardState extends State<ExtensionCard> {
   }
 
   Widget _buildAndroid(BuildContext context) {
-    return ListTile(
-      leading: SizedBox(
-        width: 35,
-        height: 35,
-        child: SourceIcon(
-          widget.name,
-          widget.icon,
-          package: widget.package,
-          webSite: widget.webSite,
-          size: 35,
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surface.withValues(alpha: .74),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colors.primary.withValues(alpha: .18)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SourceIcon(widget.name, widget.icon, package: widget.package,
+                  webSite: widget.webSite, size: 46),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(widget.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+            ]),
+            const SizedBox(height: 10),
+            _metadata(colors.onSurfaceVariant, showVersion: true),
+            const SizedBox(height: 10),
+            Wrap(alignment: WrapAlignment.end, children: _actions(desktop: false)),
+          ],
         ),
-      ),
-      title: Text(widget.name),
-      subtitle: _metadata(
-        Theme.of(context).textTheme.bodySmall?.color,
-        showVersion: true,
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: _actions(desktop: false),
       ),
     );
   }

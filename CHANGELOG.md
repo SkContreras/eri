@@ -4,6 +4,7 @@
 
 ## Notas de versión
 
+- [0.1.31 · Lectura, fuentes de manga y Android](docs/releases/v0.1.31.md)
 - [0.1.30 · Android, reproducción y salas](docs/releases/v0.1.30.md)
 - [0.1.29 · Ficha de anime y episodios](docs/releases/v0.1.29.md)
 - [0.1.28 · Vídeo y restauración](docs/releases/v0.1.28.md)

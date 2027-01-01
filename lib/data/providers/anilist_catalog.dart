@@ -67,8 +67,8 @@ query Discover($page:Int!, $type:MediaType, $formats:[MediaFormat], $search:Stri
       genre:$genre, startDate_greater:$after, startDate_lesser:$before,
       sort:$sort, status:$status, season:$season) {
       id idMal type format isAdult status seasonYear episodes chapters
-      title { romaji english native } startDate { year month day }
-      coverImage { extraLarge large }
+      title { romaji english native } synonyms startDate { year month day }
+      bannerImage coverImage { extraLarge large }
     }
   }
 }

@@ -91,6 +91,27 @@ function extension(file) {
   assert.ok(book.cover.endsWith('.256.jpg'));
   manga.req = async path => { if (path.startsWith('/statistics')) throw Error('offline'); return {data:[row]}; };
   assert.equal((await manga.search('Mar',1))[0].popularity,null);
+  const mangaCalls = [];
+  manga.getSetting = async key => key === 'lang' ? 'en' : 'false';
+  manga.req = async path => {
+    mangaCalls.push(path);
+    if (!path.includes('/feed?')) return {data:{...row,attributes:{...row.attributes,
+      links:{al:'174315'},originalLanguage:'ko',availableTranslatedLanguages:['en','es-la','es-la',null]}}};
+    const lang = path.split('=').pop();
+    const next = path.includes('offset=1&');
+    return {total:2,data:[{id:next?'c2':'c1',attributes:{
+      translatedLanguage:lang,chapter:next?'1.5':'1',title:'Test'}}]};
+  };
+  const detail = await manga.detail('m', 'es-la');
+  assert.equal(detail.anilistId,174315);
+  assert.equal(detail.format,'Manhwa');
+  assert.equal(detail.episodes.map(g=>g.title).join(','),'en,es-la');
+  assert.equal(detail.episodes[0].urls.length,0);
+  assert.equal(detail.episodes[1].urls[1].name,'Capítulo 1.5');
+  assert.equal(detail.episodes[1].urls[1].episodeNumber,null);
+  assert.equal(mangaCalls.length,3);
+  assert.ok(mangaCalls[1].endsWith('=es-la'));
+  assert.equal((await manga.readerChapters('m','en')).length,2);
   const anime = extension('jiruhublatino');
   anime._catalog = async () => [{id:'a',title:'A',genres:'Drama, Action',cover:'cover'}];
   assert.equal((await anime.latest(1))[0].tags.join(','),'Drama,Action');

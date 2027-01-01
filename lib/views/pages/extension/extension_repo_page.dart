@@ -172,11 +172,32 @@ class _ExtensionRepoPageState extends State<ExtensionRepoPage> {
     }
 
     final grid = PlatformBuildWidget(
-      androidBuilder: (context) => ListView.builder(
-        itemBuilder: buildCard,
-        itemCount: entries.length,
-        findChildIndexCallback: indexOf,
-      ),
+      androidBuilder: (context) => LayoutBuilder(builder: (context, box) {
+        const padding = EdgeInsets.fromLTRB(14, 8, 14, 18);
+        final columns = ((box.maxWidth - 14) ~/ 324).clamp(1, 10);
+        if (columns == 1 || MediaQuery.textScalerOf(context).scale(16) > 18) {
+          return ListView.builder(
+            padding: padding,
+            itemBuilder: (context, index) => Padding(
+              key: ObjectKey(entries[index]),
+              padding: const EdgeInsets.only(bottom: 12),
+              child: buildCard(context, index),
+            ),
+            itemCount: entries.length,
+            findChildIndexCallback: indexOf,
+          );
+        }
+        return GridView.builder(
+          padding: padding,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns, mainAxisExtent: 232,
+            crossAxisSpacing: 14, mainAxisSpacing: 14,
+          ),
+          itemBuilder: buildCard,
+          itemCount: entries.length,
+          findChildIndexCallback: indexOf,
+        );
+      }),
       desktopBuilder: (context) => LayoutBuilder(
         builder: (context, constraints) {
           final count = ((constraints.maxWidth + 16) ~/ 280).clamp(1, 10);

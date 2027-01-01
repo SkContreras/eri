@@ -263,7 +263,7 @@ void main() {
     expect(find.byType(GlassBackground), findsOneWidget);
     expect(find.byType(EriMobileNavigation), findsNothing);
     expect(find.byIcon(Icons.library_music_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.inventory_2_outlined), findsNothing);
+    expect(find.byIcon(Icons.inventory_2_outlined), findsOneWidget);
     expect(find.byIcon(Icons.newspaper_outlined), findsOneWidget);
     for (final icon in [
       Icons.home_outlined,
@@ -307,6 +307,41 @@ void main() {
       expect(key.currentContext, same(original));
       expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets('phone opens desktop rail and searches without losing the tab', (tester) async {
+    Get.put(PaletteController());
+    addTearDown(() => Get.reset());
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 740);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final tabs = <int>[];
+    final queries = <String>[];
+    await tester.pumpWidget(MaterialApp(theme: desktopMaterialTheme, home: EriMobileFrame(
+      selected: 0, onSelect: tabs.add, onSearch: queries.add,
+      onGuide: () {}, onAdd: () {},
+      rail: (expanded) => DesktopSideRail(mobile: true, expanded: expanded, selected: 0, onSelect: tabs.add),
+      child: const Text('active tab'),
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.menu_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopSideRail), findsOneWidget);
+    final repo = find.byIcon(Icons.inventory_2_outlined);
+    await tester.ensureVisible(repo);
+    await tester.tap(repo);
+    await tester.pumpAndSettle();
+    expect(tabs, [9]);
+    expect(tester.state<ScaffoldState>(find.byType(Scaffold).first).isDrawerOpen, isFalse);
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('eri-top-bar')),matching: find.byIcon(Icons.search_rounded)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '  Frieren  ');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(queries, ['Frieren']);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('active tab'), findsOneWidget);
   });
 
   testWidgets('phone menu opens Music and Community from More', (tester) async {

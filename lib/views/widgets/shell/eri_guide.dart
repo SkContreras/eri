@@ -32,6 +32,7 @@ const mobileDestinations = [
   '/favorites',
   '/music',
   '/news',
+  '/extension_repo',
 ];
 
 void openEriPage(BuildContext context, String path) {

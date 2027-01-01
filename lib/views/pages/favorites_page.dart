@@ -1,4 +1,6 @@
 import 'package:jiruhub/views/widgets/anilist_retry.dart';
+import 'package:jiruhub/edition.dart';
+import 'reading_shelf.dart';
 import 'package:jiruhub/views/achievements/showcase.dart';
 import 'package:jiruhub/services/accounts/appearance.dart';
 import 'package:jiruhub/services/app_resources.dart';
@@ -535,11 +537,13 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
   }
 
   Widget _buildAndroid(BuildContext context) {
-    if (widget.type == null && MediaQuery.sizeOf(context).width >= 640) {
+    final size = MediaQuery.sizeOf(context);
+    if (widget.type == null && (size.height >= 480 || size.width >= 640)) {
       return _buildDesktop(context);
     }
     return Scaffold(
       appBar: AppBar(title: Text(_title(context)), actions: [
+        if (!isTvEdition && widget.type != ExtensionType.bangumi) const ReadingShelfButton(compact:true),
         if (widget.type == null) const MedalButton(compact: true),
       ]),
       body: Column(
@@ -568,7 +572,8 @@ class _FavoritesPageState extends fluent.State<FavoritesPage>
               children: [
                 SectionHeading(_title(context)),
                 Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  if (widget.type == null) const MedalButton(),
+                  if (!isTvEdition && widget.type != ExtensionType.bangumi) ReadingShelfButton(compact: box.maxWidth < 640),
+                  if (widget.type == null) MedalButton(compact: box.maxWidth < 640),
                   if (_showAniList) _syncControls(context),
                 ]),
               ],

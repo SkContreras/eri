@@ -9,6 +9,17 @@ def signingFile = rootProject.file("key.properties")
 if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
 def releaseFile = System.getenv("KEYSTORE") ?: signing.getProperty("storeFile")
 
+def defines = (project.findProperty("dart-defines") ?: "").split(",").collect {
+    new String(it.decodeBase64(), "UTF-8")
+}
+def mobileTrial = defines.contains("ERI_READER_TRIAL=true")
+
+// Flutter ignores the Impeller backend override in release mode.
+if (defines.contains("ERI_BLUESTACKS=true") &&
+        gradle.startParameter.taskNames.any { it.toLowerCase().contains("release") }) {
+    throw new GradleException("BlueStacks requiere flutter build apk --profile --flavor mobile para activar OpenGL ES.")
+}
+
 android {
     namespace "com.jiruhub.app"
     compileSdk flutter.compileSdkVersion
@@ -20,6 +31,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     defaultConfig {
         applicationId "com.skcontreras.eri"
+        manifestPlaceholders.eriLabel = "Eri"
         minSdk flutter.minSdkVersion
         targetSdk flutter.targetSdkVersion
         versionCode flutter.versionCode
@@ -28,6 +40,11 @@ android {
     flavorDimensions "device"
     productFlavors {
         mobile {
+            if (mobileTrial) {
+                applicationIdSuffix ".trial"
+                versionNameSuffix "-prueba"
+            }
+            manifestPlaceholders.eriLabel = mobileTrial ? "Eri Prueba" : "Eri"
             dimension "device"
             // Keep the existing mobile target for BT Server compatibility.
             targetSdk 28

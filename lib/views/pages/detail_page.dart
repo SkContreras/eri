@@ -1,3 +1,5 @@
+import 'package:url_launcher/url_launcher.dart' as browser;
+import 'package:jiruhub/views/widgets/detail/reader_detail.dart';
 import 'package:jiruhub/views/widgets/sameeri_overlay_theme.dart';
 import 'package:jiruhub/views/widgets/shell/mobile_frame.dart';
 import 'package:jiruhub/views/widgets/shell/eri_guide.dart';
@@ -20,7 +22,6 @@ import 'package:jiruhub/views/dialogs/episode_equivalences.dart';
 import 'package:jiruhub/views/pages/identify_anime_page.dart';
 import 'package:jiruhub/views/widgets/detail/detail_matches.dart';
 import 'dart:io';
-import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:jiruhub/data/services/official_anime_structure.dart';
 import 'package:jiruhub/data/services/anime_scene_playback.dart';
 import 'package:jiruhub/data/services/history_playback.dart';
@@ -45,7 +46,6 @@ import 'package:jiruhub/data/providers/anime_themes_provider.dart';
 import 'package:jiruhub/controllers/music_controller.dart';
 import 'package:jiruhub/models/anime_theme.dart';
 import 'package:jiruhub/views/widgets/detail/detail_music_section.dart';
-import 'package:jiruhub/views/widgets/detail/detail_music_tab.dart';
 import 'package:jiruhub/views/widgets/home/android_trailer.dart';
 import 'package:jiruhub/services/media/playback_isolation.dart';
 import 'package:jiruhub/router/catalog_navigation.dart';
@@ -53,9 +53,6 @@ import 'package:jiruhub/router/router.dart';
 import 'package:jiruhub/views/widgets/detail/anime_detail_view.dart';
 import 'package:jiruhub/views/widgets/detail/episode_timeline_dialog.dart';
 import 'package:flutter/material.dart';
-import 'package:jiruhub/utils/anime_synopsis.dart';
-import 'package:jiruhub/utils/catalog_labels.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart' show GoRouter;
 import 'package:jiruhub/data/providers/tmdb_provider.dart';
@@ -66,24 +63,12 @@ import 'package:jiruhub/models/tmdb.dart';
 import 'package:jiruhub/views/pages/detail_person_page.dart';
 import 'package:jiruhub/controllers/detail_controller.dart';
 import 'package:jiruhub/views/pages/webview_page.dart';
-import 'package:jiruhub/views/widgets/detail/detail_appbar_flexible_space.dart';
-import 'package:jiruhub/views/widgets/detail/detail_appbar_title.dart';
-import 'package:jiruhub/views/widgets/detail/detail_artwork.dart';
-import 'package:jiruhub/views/widgets/detail/detail_background_color.dart';
-import 'package:jiruhub/views/widgets/detail/detail_episodes.dart';
-import 'package:jiruhub/views/widgets/detail/detail_extension_tile.dart';
-import 'package:jiruhub/views/widgets/detail/detail_favorite_button.dart';
-import 'package:jiruhub/views/widgets/detail/detail_overview.dart';
 import 'package:jiruhub/utils/i18n.dart';
-import 'package:jiruhub/utils/layout.dart';
-import 'package:jiruhub/views/widgets/cache_network_image.dart';
-import 'package:jiruhub/views/widgets/card_tile.dart';
 import 'package:jiruhub/views/widgets/cover.dart';
 import 'package:jiruhub/views/widgets/detail/detail_tracking_button.dart';
 import 'package:jiruhub/views/widgets/platform_widget.dart';
 import 'package:jiruhub/views/widgets/progress.dart';
 import 'package:jiruhub/views/widgets/messenger.dart' show showPlatformSnackbar;
-import 'package:jiruhub/services/external_browser_service.dart';
 
 class DetailPage extends StatefulWidget {
   // Each originating route may have one outstanding push. A second
@@ -978,171 +963,46 @@ class _DetailPageState extends State<DetailPage> {
     ),
   );
 
-  Widget _buildAndroidDetail(BuildContext context) {
-    return Scaffold(
-      body: Obx(() {
-        late String episodesString;
-        if (c.type == ExtensionType.bangumi) {
-          episodesString = 'video.episodes'.i18n;
-        } else {
-          episodesString = 'reader.chapters'.i18n;
+  Widget _readerDetail(ExtensionDetail detail) {
+    final history = c.history.value;
+    final group = c.selectEpGroup.value;
+    final hint = widget.searchCatalogHint;
+    return ReaderDetail(
+      key: ObjectKey(detail),
+      dynamicLighting: HomePerformanceProfile.parse(
+        JiruHubStorage.getSetting(SettingKey.homePerformanceProfile),
+      ) != HomePerformanceProfile.economy,
+      cover:c.readerCover.value ?? hint?.readerCover ?? c.searchCatalogHint?.item.cover,
+      detail: detail,
+      banner: hint != null && hint.package == c.package && hint.url == c.url &&
+          (detail.anilistId == null || hint.item.anilistId == null ||
+              detail.anilistId == hint.item.anilistId)
+          ? hint.readerBanner ?? c.readerBanner.value : c.readerBanner.value,
+      source: c.extension?.name ?? '',
+      novel: c.type == ExtensionType.fikushon,
+      scroll: c.scrollController,
+      saved: c.isFavorite.value,
+      favorite: _favorite,
+      tracking: DetailTrackingButton(tag: _controllerTag),
+      group: group,
+      select: c.selectReaderGroup,
+      read: (index) async {
+        if (const bool.fromEnvironment('ERI_READER_TRIAL') &&
+            c.package == 'tomosmanga.com' && detail.episodes![group].edition == 'reader-web') {
+          final uri = Uri.tryParse(detail.episodes![group].urls[index].url);
+          if (uri == null || uri.scheme != 'https' || uri.host != 'tomosmanga.com' ||
+              uri.userInfo.isNotEmpty || uri.hasPort) return;
+          await browser.launchUrl(uri, mode: browser.LaunchMode.externalApplication);
+          return;
         }
-
-        if (c.error.value.isNotEmpty) {
-          return _loadFailure();
-        }
-        if (c.isLoading.value)
-          return const Center(child: CircularProgressIndicator());
-        final tabs = [
-          if (!LayoutUtils.isTablet) Tab(text: episodesString),
-          Tab(text: 'detail.overview'.i18n),
-          if (c.type == ExtensionType.bangumi) Tab(text: 'detail.cast'.i18n),
-          if (c.type == ExtensionType.bangumi)
-            Tab(
-              icon: const Icon(Icons.music_note_outlined),
-              text: 'detail.music'.i18n,
-            ),
-        ];
-
-        final content = DefaultTabController(
-          length: tabs.length,
-          child: NestedScrollView(
-            controller: c.scrollController,
-            headerSliverBuilder:
-                (BuildContext context, bool innerBoxIsScrolled) {
-                  return [
-                    SliverAppBar(
-                      pinned: true,
-                      floating: false,
-                      snap: false,
-                      primary: true,
-                      title: DetailAppbarTitle(
-                        c.detail?.title ?? '',
-                        controller: c.scrollController,
-                      ),
-                      flexibleSpace: DetailAppbarflexibleSpace(
-                        tag: _controllerTag,
-                      ),
-                      bottom: TabBar(isScrollable: true, tabs: tabs),
-                      actions: [
-                        // DetailTrackingButton
-                        DetailTrackingButton(tag: _controllerTag),
-
-                        // webview
-                        IconButton(
-                          onPressed: () {
-                            final runtime = c.runtime.value;
-                            if (runtime == null || !c.sourceAvailable) return;
-                            Get.to<void>(
-                              () => WebViewPage(
-                                extensionRuntime: runtime,
-                                url: c.url,
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.public),
-                        ),
-                        PopupMenuButton<String>(
-                          icon: const Icon(Icons.more_vert),
-                          onSelected: (value) {
-                            if (mounted && c.sourceAvailable) {
-                              unawaited(value=='anilist'?c.modifyAniListBinding():c.modifyTMDBBinding());
-                            }
-                          },
-                          itemBuilder: (context) {
-                            return [
-                              if(c.detail!=null&&c.type==ExtensionType.bangumi)
-                                PopupMenuItem<String>(value:'anilist',child:Text('detail.modify-anilist-binding'.i18n)),
-                              if (c.detail != null)
-                                PopupMenuItem<String>(
-                                  value: 'tmdb',
-                                  child: Text('detail.modify-tmdb-binding'.i18n),
-                                ),
-                            ];
-                          },
-                        ),
-                      ],
-                      expandedHeight: isTvEdition ? 224 : 400,
-                    ),
-                    if(c.type==ExtensionType.bangumi)
-                      SliverToBoxAdapter(child:_matches()),
-                  ];
-                },
-            body: Padding(
-              padding: const EdgeInsets.all(8),
-              child: SafeArea(
-                top: false,
-                child: TabBarView(
-                  children: [
-                    if (!LayoutUtils.isTablet)
-                      DetailEpisodes(tag: _controllerTag),
-                    DetailOverView(tag: _controllerTag),
-                    if (c.type == ExtensionType.bangumi)
-                      Obx(() {
-                        if (c.tmdbDetail == null ||
-                            c.tmdbDetail!.casts.isEmpty) {
-                          return Column(
-                            children: [
-                              const SizedBox(height: 100),
-                              Text('detail.no-tmdb-data'.i18n),
-                              const SizedBox(height: 8),
-                              FilledButton(
-                                onPressed: () {
-                                  c.modifyTMDBBinding();
-                                },
-                                child: Text('detail.modify-tmdb-binding'.i18n),
-                              ),
-                            ],
-                          );
-                        }
-                        return ListView.builder(
-                          padding: const EdgeInsets.all(0),
-                          itemBuilder: (context, index) {
-                            final cast = c.tmdbDetail!.casts[index];
-                            return ListTile(
-                              leading: DetailArtwork.portrait(cast.profilePath, 50),
-                              title: Text(cast.name),
-                              subtitle: Text(cast.character),
-                              onTap: () => _openPerson(cast),
-                            );
-                          },
-                          itemCount: c.tmdbDetail!.casts.length,
-                        );
-                      }),
-                    if (c.type == ExtensionType.bangumi)
-                      DetailMusicTab(
-                        index: tabs.length - 1,
-                        onSelected: () {
-                          _selectMusicRelease(
-                            c.officialStructure.value?.seedId ??
-                                int.tryParse(c.aniListID.value),
-                          );
-                          _requestMusic();
-                        },
-                        onDeferred: _deferMusic,
-                        builder: (context, onDefer) => SingleChildScrollView(
-                          padding: const EdgeInsets.all(12),
-                          child: _musicPanel(onDefer: onDefer),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-        if (LayoutUtils.isTablet) {
-          return Row(
-            children: [
-              Expanded(child: content),
-              Expanded(
-                child: SafeArea(child: DetailEpisodes(tag: _controllerTag)),
-              ),
-            ],
-          );
-        }
-        return content;
-      }),
+        _playEpisode(group, index);
+      },
+      resume: history?.episodeGroupId != group ? null :
+        hint?.readerPlan?.primary.group==group
+          ? detail.episodes![group].urls.indexWhere((e)=>e.name==history!.episodeTitle)
+          : history?.episodeId,
+      busy: c.readingBusy.value,
+      failed: c.readingFailed.value,
     );
   }
 
@@ -1189,7 +1049,6 @@ class _DetailPageState extends State<DetailPage> {
       }
       final detail = c.detail;
       if (detail == null) return _loadFailure();
-      // Keep manga/novel layouts unchanged; this redesign is for anime.
       if (c.type == ExtensionType.bangumi) {
         final tmdb = c.tmdbDetail,
             history = c.history.value,
@@ -1397,241 +1256,7 @@ class _DetailPageState extends State<DetailPage> {
           },
         );
       }
-      return Stack(
-        children: [
-          Animate(
-            child: DetailArtwork.background(c.detail, c.tmdbDetail?.backdrop),
-          ).blur(begin: const Offset(10, 10), end: const Offset(0, 0)),
-          Positioned.fill(
-            child: DetailBackgroundColor(controller: c.scrollController),
-          ),
-          Positioned.fill(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return SingleChildScrollView(
-                  controller: c.scrollController,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: constraints.maxWidth > 1200 ? 150 : 20,
-                    vertical: 16,
-                  ),
-                  child: Column(
-                    children: [
-                      const SizedBox(height: 300),
-                      SizedBox(
-                        height: 330,
-                        child: Row(
-                          children: [
-                            if (c.detail!.cover != null)
-                              if (constraints.maxWidth > 600) ...[
-                                Container(
-                                  width: 230,
-                                  height: double.infinity,
-                                  clipBehavior: Clip.antiAlias,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: CacheNetWorkImagePic(
-                                    c.detail?.cover ?? '',
-                                    headers: c.detail?.headers,
-                                    canFullScreen: true,
-                                  ),
-                                ),
-                                const SizedBox(width: 30),
-                              ],
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  SelectableText(
-                                    c.detail?.title ?? '',
-                                    style: const TextStyle(
-                                      fontSize: 30,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 20),
-                                  DetailExtensionTile(tag: _controllerTag),
-                                  const SizedBox(height: 20),
-                                  Row(
-                                    children: [
-                                      // 收藏按钮
-                                      DetailFavoriteButton(tag: _controllerTag),
-                                      const SizedBox(width: 8),
-                                      DetailTrackingButton(tag: _controllerTag),
-                                      const SizedBox(width: 8),
-
-                                      if (c.tmdbDetail != null)
-                                        fluent.Button(
-                                          child: const Padding(
-                                            padding: EdgeInsets.only(
-                                              left: 10,
-                                              right: 10,
-                                              top: 5,
-                                              bottom: 5,
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text("TMDB"),
-                                                SizedBox(width: 8),
-                                                Icon(
-                                                  fluent.FluentIcons.pop_expand,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          onPressed: () {
-                                            ExternalBrowserService.open(
-                                              Uri.parse(
-                                                "https://www.themoviedb.org/${c.tmdbDetail!.mediaType}/${c.tmdbDetail!.id}",
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 30),
-                      if (c.detail?.episodes != null)
-                        DetailEpisodes(tag: _controllerTag),
-                      const SizedBox(height: 16),
-                      Obx(() {
-                        final paths = DetailArtwork.backdrops(c.tmdbDetail);
-                        if (paths.isEmpty) return const SizedBox.shrink();
-                        return fluent.Padding(
-                          padding: const EdgeInsets.only(bottom: 16),
-                          child: CardTile(
-                            title: 'tmdb.backdrops'.i18n,
-                            child: DetailBackdropStrip(paths: paths, height: 300),
-                          ),
-                        );
-                      }),
-                      Obx(() {
-                        if (c.tmdbDetail == null ||
-                            c.tmdbDetail!.casts.isEmpty) {
-                          return const SizedBox();
-                        }
-                        return fluent.Padding(
-                          padding: const EdgeInsets.only(bottom: 16),
-                          child: CardTile(
-                            title: 'detail.cast'.i18n,
-                            child: SizedBox(
-                              height: 150,
-                              child: ListView.builder(
-                                scrollDirection: Axis.horizontal,
-                                itemBuilder: (context, index) {
-                                  final cast = c.tmdbDetail!.casts[index];
-                                  return MouseRegion(
-                                    cursor: SystemMouseCursors.click,
-                                    child: GestureDetector(
-                                      onTap: () => _openPerson(cast),
-                                      child: Container(
-                                        padding: const EdgeInsets.only(
-                                          right: 16,
-                                        ),
-                                        width: 170,
-                                        child: Column(
-                                          children: [
-                                            DetailArtwork.portrait(cast.profilePath, 100),
-                                            const SizedBox(height: 8),
-                                            Text(
-                                              cast.name,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            Text(
-                                              cast.character,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                                itemCount: c.tmdbDetail!.casts.length,
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                      Obx(() {
-                        if (c.detail?.desc == null && c.tmdbDetail?.overview == null) {
-                          return const SizedBox();
-                        }
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 16),
-                          child: CardTile(
-                            title: "detail.overview".i18n,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: SelectableText(
-                                AnimeSynopsis.select([c.tmdbDetail?.overview, c.detail?.desc], spanish: Localizations.localeOf(context).languageCode == 'es'),
-                                style: const TextStyle(height: 2),
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                      Obx(() {
-                        if (c.tmdbDetail == null) {
-                          return const SizedBox();
-                        }
-                        return CardTile(
-                          title: 'detail.additional-info'.i18n,
-                          child: Wrap(
-                            children: [
-                              ...[
-                                _buildInfoTile(
-                                  context,
-                                  'tmdb.status'.i18n,
-                                  CatalogLabels.status(c.tmdbDetail!.status, Localizations.localeOf(context).languageCode == 'es'),
-                                ),
-                                _buildInfoTile(
-                                  context,
-                                  'tmdb.genres'.i18n,
-                                  CatalogLabels.genres(c.tmdbDetail!.genres, Localizations.localeOf(context).languageCode == 'es'),
-                                ),
-                                _buildInfoTile(
-                                  context,
-                                  'tmdb.languages'.i18n,
-                                  c.tmdbDetail!.languages.join(', '),
-                                ),
-                                _buildInfoTile(
-                                  context,
-                                  'tmdb.release-date'.i18n,
-                                  c.tmdbDetail!.releaseDate,
-                                ),
-                                _buildInfoTile(
-                                  context,
-                                  'tmdb.original-title'.i18n,
-                                  c.tmdbDetail!.originalTitle,
-                                ),
-                                _buildInfoTile(
-                                  context,
-                                  'tmdb.runtime'.i18n,
-                                  c.tmdbDetail!.runtime.toString(),
-                                ),
-                              ].map((e) => SizedBox(width: 200, child: e)),
-                            ],
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      );
+      return _readerDetail(detail);
     });
   }
 
@@ -1659,7 +1284,7 @@ class _DetailPageState extends State<DetailPage> {
     }
     return PlatformBuildWidget(
       androidBuilder: (context) => Obx(() {
-        if (c.type != ExtensionType.bangumi) return _buildAndroidDetail(context);
+        final anime = c.type == ExtensionType.bangumi;
         final es = Localizations.localeOf(context).languageCode == 'es';
         final ready = !c.isLoading.value && c.sourceAvailable;
         final linked = ready && c.detail != null;
@@ -1667,7 +1292,7 @@ class _DetailPageState extends State<DetailPage> {
           if (query.isEmpty) {
             Get.to<void>(() => const SearchPage());
           } else {
-            unawaited(SearchPage.openWork(query, type: ExtensionType.bangumi));
+            unawaited(SearchPage.openWork(query, type: c.type));
           }
         }
         return SameeriOverlayTheme(
@@ -1683,17 +1308,20 @@ class _DetailPageState extends State<DetailPage> {
               social: SocialBar(key: _detailSocial, mobile: true),
               detail: MobileDetailActions(
                 back: () => Navigator.of(shell).maybePop(),
-                web: ready && extensionDocument(c.runtime.value!.extension.webSite, detail: c.url) != null
+                web: ready && !anime
+                    ? () => Get.to<void>(() => WebViewPage(
+                        extensionRuntime: c.runtime.value!, url: c.url))
+                    : ready && extensionDocument(c.runtime.value!.extension.webSite, detail: c.url) != null
                     ? () => openExtensionWeb(shell, c.package, detail: c.url) : null,
                 items: [
                   PopupMenuItem<VoidCallback>(
                     enabled: !c.isLoading.value,
                     value: () => c.onRefresh(),
                     child: Text(es ? 'Actualizar ficha' : 'Refresh details')),
-                  PopupMenuItem<VoidCallback>(
+                  if (anime) PopupMenuItem<VoidCallback>(
                     enabled: linked, value: _identifyScene,
                     child: Text(es ? 'Identificar por imagen' : 'Identify by image')),
-                  if (linked) ...[
+                  if (anime && linked) ...[
                     const PopupMenuDivider(),
                     PopupMenuItem<VoidCallback>(
                       value: () => c.modifyAniListBinding(),
@@ -1712,17 +1340,4 @@ class _DetailPageState extends State<DetailPage> {
       desktopBuilder: _buildDesktopDetail,
     );
   }
-}
-
-Widget _buildInfoTile(BuildContext context, String title, String value) {
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisAlignment: MainAxisAlignment.center,
-    children: [
-      Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-      const SizedBox(height: 8),
-      SelectableText(value),
-      const SizedBox(height: 16),
-    ],
-  );
 }

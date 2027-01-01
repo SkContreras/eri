@@ -19,6 +19,8 @@ Future<void> openDiscoveredAnime(
   AniListWork item, {
   required bool Function() current,
   required VoidCallback manualSearch,
+  required DiscoverCancellation lookup,
+  required VoidCallback onResolved,
   Future<void> Function(CatalogMatch, SearchCatalogHint)? onOpen,
 }) async {
   final id = item['id'] as int;
@@ -38,30 +40,50 @@ Future<void> openDiscoveredAnime(
     return;
   }
 
-  final result = await showDialog<_Resolution>(
-    context: context,
-    builder: (dialog) => _SourceLookup(
-      title: title,
-      manual:
-          UnifiedCatalogStore.preferenceForRelease(id).mode ==
-          SourceMode.manual,
-      resolve: (active) => HomeRecommendationSources.verify(
+  final route = ModalRoute.of(context);
+  bool active() => current() && (route?.isCurrent ?? true) && !lookup.cancelled;
+  HomeAnimeSource? selected;
+  try {
+    selected = await lookup.run(
+      () => HomeRecommendationSources.verify(
         item,
         sources: sources,
         budget: HomeRecommendationSources.titleVerificationBudget,
-        current: () => active() && current(),
+        current: active,
       ),
-    ),
-  );
-  if (result == null ||
-      !context.mounted ||
-      !current() ||
-      !(ModalRoute.isCurrentOf(context) ?? true)) {
-    return;
+    );
+  } catch (_) {
+    // Unavailable sources still allow manual search.
+  } finally {
+    onResolved();
   }
-  final selected = result.source;
+  if (!context.mounted || !active()) return;
   if (selected == null) {
-    manualSearch();
+    final manual =
+        UnifiedCatalogStore.preferenceForRelease(id).mode == SourceMode.manual;
+    final search = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+        content: Text(
+          (manual
+                  ? 'search.manual-source-unavailable'
+                  : 'search.no-confirmed-source')
+              .i18n,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text('common.close'.i18n),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text('search.by-source'.i18n),
+          ),
+        ],
+      ),
+    );
+    if (search == true && active()) manualSearch();
     return;
   }
   final runtime = HomeRecommendationSources.selectableSource(
@@ -98,96 +120,5 @@ Future<void> openDiscoveredAnime(
     package: selected.package,
     url: selected.url,
     hint: hint,
-  );
-}
-
-typedef _Resolution = ({HomeAnimeSource? source});
-
-class _SourceLookup extends StatefulWidget {
-  const _SourceLookup({
-    required this.title,
-    required this.manual,
-    required this.resolve,
-  });
-  final String title;
-  final bool manual;
-  final Future<HomeAnimeSource?> Function(bool Function()) resolve;
-  @override
-  State<_SourceLookup> createState() => _SourceLookupState();
-}
-
-class _SourceLookupState extends State<_SourceLookup> {
-  final _token = DiscoverCancellation();
-  bool _busy = true;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _resolve());
-  }
-
-  @override
-  void dispose() {
-    _token.cancel();
-    super.dispose();
-  }
-
-  Future<void> _resolve() async {
-    bool current() =>
-        mounted &&
-        !_token.cancelled &&
-        ModalRoute.of(context)?.isCurrent == true;
-    if (!current()) return;
-    HomeAnimeSource? source;
-    try {
-      source = await _token.run(() => widget.resolve(current));
-    } catch (_) {
-      // A timed-out or unavailable runtime also offers manual search.
-    }
-    if (!mounted || _token.cancelled) return;
-    if (source != null && current()) {
-      Navigator.of(context).pop<_Resolution>((source: source));
-    } else {
-      setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          (_busy
-                  ? 'search.verifying'
-                  : widget.manual
-                  ? 'search.manual-source-unavailable'
-                  : 'search.no-confirmed-source')
-              .i18n,
-        ),
-        if (_busy)
-          const Padding(
-            padding: EdgeInsets.only(top: 18),
-            child: LinearProgressIndicator(),
-          ),
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () {
-          _token.cancel();
-          Navigator.of(context).pop();
-        },
-        child: Text('common.close'.i18n),
-      ),
-      if (!_busy)
-        FilledButton(
-          onPressed: () =>
-              Navigator.of(context).pop<_Resolution>((source: null)),
-          child: Text('search.by-source'.i18n),
-        ),
-    ],
   );
 }

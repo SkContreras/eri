@@ -1,5 +1,7 @@
 // ignore_for_file: use_build_context_synchronously
 import 'dart:io';
+import 'package:jiruhub/edition.dart';
+import 'android_updater.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_i18n/flutter_i18n.dart';
@@ -93,12 +95,14 @@ class ApplicationUtils {
         throw const FormatException('Invalid release metadata');
       }
       final tag = data['tag_name'] as String;
-      if (_versionParts(tag) == null ||
-          _versionParts(packageInfo.version) == null) {
+      final android = Platform.isAndroid && !isTvEdition;
+      final local = android && packageInfo.packageName == 'com.skcontreras.eri.trial'
+          ? packageInfo.version.replaceFirst(RegExp(r'-prueba$'), '') : packageInfo.version;
+      if (_versionParts(tag) == null || _versionParts(local) == null) {
         throw const FormatException('Unsupported version format');
       }
       if (!context.mounted) return;
-      if (!isNewerVersion(tag, packageInfo.version)) {
+      if (!isNewerVersion(tag, local)) {
         if (showSnackbar) {
           showPlatformSnackbar(
             context: context,
@@ -106,6 +110,21 @@ class ApplicationUtils {
             content: 'upgrade.no-update'.i18n,
           );
         }
+        return;
+      }
+
+      if (android) {
+        final release = AndroidRelease.select(tag, data['assets'], packageInfo.packageName);
+        if (release == null) {
+          if (showSnackbar) {
+            showPlatformSnackbar(context: context, title: 'Eri',
+              content: Localizations.localeOf(context).languageCode == 'es'
+                  ? 'No hay una actualización compatible con esta edición de Android.'
+                  : 'No compatible update for this Android edition.');
+          }
+          return;
+        }
+        await AndroidUpdater.offer(context, release, manual: showSnackbar);
         return;
       }
 

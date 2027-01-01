@@ -146,6 +146,10 @@ class ExtensionUtils {
       final file = File(path.join(extensionsDir, '${row['package']}.js'));
       if (await file.exists()) continue;
       final script = await ExtensionRepository.readScript(row);
+      // Additional reading providers stay opt-in on first installation.
+      if (row['type'] == 'manga' && row['package'] != 'mangadex.org') {
+        await JiruHubStorage.setSetting(_enabledKey(row['package'] as String), false);
+      }
       await file.writeAsString(script, flush: true);
     }
     await JiruHubStorage.setSetting(key, true);

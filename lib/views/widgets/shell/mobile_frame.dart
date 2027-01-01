@@ -51,6 +51,13 @@ class _EriMobileFrameState extends State<EriMobileFrame> {
   final _focus = FocusNode();
   final _query = TextEditingController();
   bool? _expanded;
+  bool _searching = false;
+
+  void _submit(String value) {
+    _query.clear();
+    if (_searching) setState(() => _searching = false);
+    widget.onSearch(value.trim());
+  }
 
   @override
   void dispose() {
@@ -76,6 +83,22 @@ class _EriMobileFrameState extends State<EriMobileFrame> {
     final search = es ? 'Buscar' : 'Search';
     final help = es ? 'Guía de Eri' : 'Eri guide';
     final add = es ? 'Agregar fuente' : 'Add source';
+    if (_searching && !inline) {
+      return Row(children: [
+        IconButton(
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () {
+            _focus.unfocus();
+            setState(() => _searching = false);
+          },
+        ),
+        Expanded(child: EriToolbarSearch(
+          controller: _query, searchFocus: _focus, onSearch: _submit,
+        )),
+        const SizedBox(width: 10),
+      ]);
+    }
     final logo = SizedBox(width: small ? 60 : 80, child: const EriWordmark());
     Widget menu({Widget? child}) => PopupMenuButton<VoidCallback>(
       tooltip: es ? 'Opciones' : 'Options',
@@ -155,10 +178,7 @@ class _EriMobileFrameState extends State<EriMobileFrame> {
                   controller: _query,
                   searchFocus: _focus,
                   compact: width < 820,
-                  onSearch: (value) {
-                    _query.clear();
-                    widget.onSearch(value.trim());
-                  },
+                  onSearch: _submit,
                 ),
               ),
             ),
@@ -168,7 +188,10 @@ class _EriMobileFrameState extends State<EriMobileFrame> {
           IconButton(
             tooltip: search,
             icon: const Icon(Icons.search_rounded),
-            onPressed: () => widget.onSelect(1),
+            onPressed: () {
+              setState(() => _searching = true);
+              _focus.requestFocus();
+            },
           ),
         ],
         if (showHelp)
@@ -351,6 +374,33 @@ class _EriMobileFrameState extends State<EriMobileFrame> {
         onGuide: widget.onGuide,
         onDiscover: () => widget.onSelect(1),
         child: Scaffold(
+          drawer: wide || widget.detail != null ? null : Drawer(
+            width: (width * .8).clamp(216.0, 300.0),
+            backgroundColor: dark ? colors.surface : const Color(0xff191b31),
+            child: SafeArea(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 8, 10, 8),
+                  child: Row(children: [
+                    const SizedBox(width: 84, child: EriWordmark()),
+                    const Spacer(),
+                    Builder(builder: (drawer) => IconButton(
+                      tooltip: es ? 'Guía de Eri' : 'Eri guide',
+                      color: Colors.white,
+                      icon: const Icon(Icons.help_outline_rounded),
+                      onPressed: () {
+                        Scaffold.of(drawer).closeDrawer();
+                        widget.onGuide();
+                      },
+                    )),
+                  ]),
+                ),
+                const Divider(height: 1, color: Colors.white12),
+                Expanded(child: widget.rail(true)),
+              ],
+            )),
+          ),
           body: Theme(
             data: frameTheme,
             child: black

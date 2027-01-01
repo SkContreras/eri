@@ -32,7 +32,7 @@ class JiruHubDirectory {
         getTemporaryDirectory(),
     ]);
     // Never inherit executable scripts or permissions from the desktop ZIP.
-    const folder = isStoreEdition ? 'jiruhub-store' : 'jiruhub';
+    const folder = const bool.fromEnvironment('ERI_READER_TRIAL') && !isStoreEdition ? 'jiruhub-lector-pruebas' : isStoreEdition ? 'jiruhub-store' : 'jiruhub';
     final profile = path.join(paths.first.path, folder);
     final cache = path.join(paths.last.path, folder);
     await Future.wait([

@@ -49,6 +49,14 @@ class ExtensionRepository {
               hash == null)) {
         throw const FormatException('Invalid official extension');
       }
+      // Portable third-party indexes may use the same package-relative URLs
+      // as UserRepository. Only resolve the exact conventional script path.
+      if (!isOfficial(base) && package is String &&
+          ExtensionUtils.validPackage(package) &&
+          row['url'] == 'extensions/$package.js' &&
+          row['sha256'] != null) {
+        row['url'] = '${base.replaceFirst(RegExp(r'/$'), '')}/extensions/$package.js';
+      }
       if (row.containsKey('sha256') &&
           (hash is! String || !_digest.hasMatch(hash))) {
         throw const FormatException('Invalid digest');

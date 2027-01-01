@@ -256,60 +256,63 @@ class _ExtensionPageState extends State<ExtensionPage> {
   );
 
   Widget _buildAndroid(BuildContext context) {
+    final es = eriSpanish(context);
+    final inset = MediaQuery.sizeOf(context).width < 640 ? 14.0 : 24.0;
     return Obx(() {
-      return Scaffold(
-        appBar: AppBar(
-          title: Text('common.extension'.i18n),
-          actions: [
-            if (c.errors.isNotEmpty)
-              IconButton(
-                icon: const Icon(Icons.error),
-                onPressed: () => _loadErrorDialog(),
-              ),
-            IconButton(
-              onPressed: _addSource,
-              tooltip: 'extension.add-source.title'.i18n,
-              icon: const Icon(Icons.add),
-            ),
-            IconButton(
-              onPressed: _importDialog,
-              tooltip: 'extension.import.title'.i18n,
-              icon: const Icon(Icons.code),
-            ),
-            if (!isStoreEdition) IconButton(
-              onPressed: () {
-                Get.to<void>(
-                  () => const ExtensionRepoPage(),
-                );
-              },
-              icon: const Icon(Icons.download),
-            )
-          ],
-        ),
-        body: ListView(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _sourceActions(),
-              ),
-            ),
-            if (c.extensions.isEmpty)
-              SizedBox(
-                height: 300,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text('common.no-extension'.i18n),
-                  ],
+      final items = c.extensions.values.toList(growable: false);
+      return CustomScrollView(slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(inset, 14, inset, 16),
+          sliver: SliverToBoxAdapter(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Expanded(child: SectionHeading('common.extension'.i18n)),
+                if (c.errors.isNotEmpty)
+                  IconButton(icon: const Icon(Icons.error_outline), onPressed: _loadErrorDialog),
+                IconButton(
+                  onPressed: _importDialog,
+                  tooltip: 'extension.import.title'.i18n,
+                  icon: const Icon(Icons.file_upload_outlined),
                 ),
-              ),
-            for (final ext in c.extensions.values)
-              ExtensionTile(ext, key: ValueKey(ext.package)),
-          ],
+              ]),
+              const SizedBox(height: 12),
+              _sourceActions(trailing: [
+                if (!isStoreEdition) ...[
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                    label: Text(es ? 'Repositorio' : 'Repository'),
+                    onPressed: () => Get.to<void>(() => const ExtensionRepoPage()),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.open_in_new, size: 18),
+                    label: Text(es ? 'Catálogo web' : 'Web catalog'),
+                    onPressed: () => ExternalBrowserService.open(Uri.parse('$partySite/extensiones')),
+                  ),
+                ],
+              ]),
+            ],
+          )),
         ),
-      );
+        if (items.isEmpty)
+          SliverFillRemaining(hasScrollBody: false, child: EmptySection(
+            icon: Icons.extension_outlined,
+            title: 'common.no-extension'.i18n,
+            description: es ? 'Agrega una fuente para explorar su catálogo.' : 'Add a source to browse its catalog.',
+          ))
+        else
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, 16),
+            sliver: SliverList.builder(
+              itemCount: items.length,
+              itemBuilder: (_, i) => Padding(
+                key: ValueKey(items[i].package),
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ExtensionTile(items[i]),
+              ),
+            ),
+          ),
+      ]);
     });
   }
 

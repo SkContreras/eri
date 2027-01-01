@@ -10,7 +10,7 @@ appdir=$share/sameeri
 profile=$share/sameeri-profile
 desktop=$share/applications/com.skcontreras.sameeri.desktop
 legacy_desktop=$share/applications/sameeri.desktop
-active_extensions=(animeav1.com animed23.com animefenix.vip animeflv.at animex.one animeyt.cc hentaila.com jiruhublatino jkanime.net katanime.net kotomare.com mangadex.org tioanime tiohentai)
+active_extensions=(animeav1.com animed23.com animefenix.vip animeflv.at animex.one animeyt.cc hentaila.com inmanga.com jiruhublatino jkanime.net katanime.net kotomare.com mangadex.org mangakatana.com mangalovers.josenunez.cl otakuria.com otakuria.dragontranslation.org otakuria.es.xkcd.com otakuria.imperiomanhua.com otakuria.inventariooculto.com otakuria.lector-mangas.lat otakuria.lectorhades.latamtoon.com otakuria.lectortaurus.com otakuria.legionscans.com otakuria.m440.in otakuria.mangalect.org otakuria.manhuako.net otakuria.marmota.me otakuria.monopolymanhua.com otakuria.plotnofansub.com otakuria.ragnarokscanlation.org otakuria.scan-inmortal.com otakuria.spanish.seraphic-deviltry.com otakuria.uchuujinmangas.com otakuria.undertranslations.com otakuria.visor.chifa-tong.online otakuria.www.dragonball-multiverse.com otakuria.www.webtoons.com otakuria.yuri-online.com tioanime tiohentai)
 bundle=${1:-app}
 [[ $# -le 1 ]] || { echo 'Usage: ./install.sh [bundle-directory]' >&2; exit 1; }
 
@@ -49,6 +49,10 @@ escaped=${escaped//\`/\\\`}
 printf 'XDG_DOCUMENTS_DIR="%s/documents"\n' "$escaped" > "$profile/config/user-dirs.dirs"
 [[ $(XDG_CONFIG_HOME="$profile/config" xdg-user-dir DOCUMENTS) == "$profile/documents" ]] || { echo "Unable to configure isolated documents directory" >&2; exit 1; }
 for extension in "${active_extensions[@]}"; do
+  # Extra manga sources are available from the bundled repository on demand.
+  case "$extension" in
+    otakuria.*|mangakatana.com|inmanga.com|mangalovers.josenunez.cl) continue ;;
+  esac
   [[ -e "$profile/documents/jiruhub/extensions/$extension.js" ]] || install -m644 "extensions/$extension.js" "$profile/documents/jiruhub/extensions/"
 done
 

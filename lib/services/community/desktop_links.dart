@@ -45,7 +45,10 @@ class DesktopLinks {
     try {
       final dir = directory ?? await getApplicationCacheDirectory();
       await dir.create(recursive: true);
-      final file = File(p.join(dir.path, 'sameeri-links-v1'));
+      const endpoint = bool.fromEnvironment('ERI_READER_TRIAL')
+          ? 'sameeri-reader-trial-links-v1'
+          : 'sameeri-links-v1';
+      final file = File(p.join(dir.path, endpoint));
       // Keep the lock file across launches so waiters always lock the same inode.
       lock = await File('${file.path}.lock').open(mode: FileMode.append);
       await lock.lock(FileLock.blockingExclusive);

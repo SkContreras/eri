@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jiruhub/views/pages/extension/extension_page.dart';
+import 'package:jiruhub/views/pages/extension/extension_repo_page.dart';
 import 'package:jiruhub/views/pages/favorites_page.dart';
 import 'package:jiruhub/views/pages/home_page.dart';
 import 'package:jiruhub/views/pages/music_library_page.dart';
@@ -280,7 +281,10 @@ class DesktopSideRail extends StatelessWidget {
                           : BorderSide.none,
                     ),
                     child: InkWell(
-                      onTap: () => onSelect(destination),
+                      onTap: () {
+                        if (mobile) Scaffold.maybeOf(context)?.closeDrawer();
+                        onSelect(destination);
+                      },
                       borderRadius: BorderRadius.circular(13),
                       child: SizedBox(
                         height: mobile ? 46 : 42,
@@ -512,6 +516,7 @@ class _AndroidMainPageState extends fluent.State<AndroidMainPage> {
     FavoritesPage(),
     MusicLibraryPage(),
     NewsPage(),
+    ExtensionRepoPage(),
   ];
 
   @override

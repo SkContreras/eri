@@ -21,7 +21,7 @@ class _Settings extends Fake implements Box<dynamic> {
 }
 
 class _Source extends ExtensionService {
-  _Source({this.detailId = 9}) {
+  _Source({this.detailId = 9, ExtensionType type = ExtensionType.bangumi}) {
     isinit = true;
     extension = Extension(
       package: 'pilot',
@@ -31,9 +31,10 @@ class _Source extends ExtensionService {
       lang: 'es',
       license: '',
       webSite: '',
-      type: ExtensionType.bangumi,
+      type: type,
     );
   }
+  Completer<void>? waitForDetail;
   final int detailId;
   final calls = <String>[];
   @override
@@ -58,6 +59,7 @@ class _Source extends ExtensionService {
   @override
   Future<ExtensionDetail> detail(String url) async {
     calls.add('detail $url');
+    await waitForDetail?.future;
     return ExtensionDetail(
       anilistId: detailId,
       title: 'Cloud',
@@ -277,13 +279,78 @@ void main() {
       await pointer.addPointer(location: t.getCenter(card));
       await t.pump(const Duration(milliseconds: 600));
       expect(source.calls, isEmpty);
+      source.waitForDetail = Completer<void>();
       await t.tap(card);
+      await t.pump();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(MediaPoster).hitTestable(), findsOneWidget);
+      final line = find.byWidgetPredicate((w) =>
+          w is LinearProgressIndicator && w.minHeight == 2);
+      expect(line, findsOneWidget);
+      source.waitForDetail!.complete();
       await t.pumpAndSettle();
+      expect(line, findsNothing);
       expect(t.takeException(), isNull);
       expect(source.calls, ['search Cloud', 'detail /cloud']);
       expect(opened, [('/cloud', 9)]);
       expect(requests, 1);
       await pointer.removePointer();
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'manga poster goes straight to the matching source and keeps the query',
+    (t) async {
+      final source = _Source(type: ExtensionType.manga);
+      final previous = ExtensionUtils.runtimes;
+      ExtensionUtils.runtimes = {'pilot': source};
+      addTearDown(() => ExtensionUtils.runtimes = previous);
+      final ctl = TextEditingController();
+      addTearDown(ctl.dispose);
+      final opened = <String>[];
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1320, 980);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UnifiedCatalog(
+              view: (section: DiscoverSection.manga, bySource: false),
+              onViewChanged: (_, __) => fail('unexpected search'),
+              query: '',
+              controller: ctl,
+              sources: const [],
+              type: null,
+              onSearch: (_) => fail('query changed'),
+              onSource: (_) {},
+              onMore: () {},
+              onType: (_) {},
+              metadataEnabled: true,
+              animationsEnabled: false,
+              loadPage: (f, p, token) async => (
+                items: [
+                  {
+                    ...item(9),
+                    'type': 'MANGA',
+                    'bannerImage': 'https://example.org/banner',
+                  },
+                ],
+                more: false,
+              ),
+              onOpenVerifiedDetail: (match, hint) async {
+                opened.add(match.item.url);
+                expect(hint.readerBanner, 'https://example.org/banner');
+              },
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.byType(MediaPoster));
+      await t.pumpAndSettle();
+      expect(opened, ['/cloud']);
+      expect(ctl.text, isEmpty);
       await t.pumpWidget(const SizedBox());
     },
   );
