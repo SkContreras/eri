@@ -355,6 +355,40 @@ test('JKAnime completed detail uses the published episode count', async () => {
   assert.equal(detail.episodes[0].urls[219].url, 'https://jkanime.net/naruto/220/');
 });
 
+test('JKAnime keeps the saved Hazurewaku episode when the artwork request fails', async () => {
+  const source = extension('jkanime.net');
+  const url = 'https://jkanime.net/hazurewaku-no-joutai-ijou-skill-de-saikyou-ni-natta-ore-ga-subete-wo-juurin-suru-made/';
+  const title = 'Hazurewaku no &quot;Joutai Ijou Skill&quot; de Saikyou ni Natta Ore ga Subete wo Juurin suru made';
+  const html = jkDetail('<div class="enemision finished">Concluido</div>' +
+    '<meta name="csrf-token" content="fixture">https://jkanime.net/ajax/episodes/3780/')
+    .replace('Naruto - anime', title + ' - anime');
+  for (const count of ['<dt class="t-dark">Episodios</dt> <dd class="col-7">12</dd>',
+    '<span class="anime-tag t-dark d-bg b-dark">12 episodios</span>']) {
+    source.request = async (_, options) => {
+      if (options.method === 'POST') throw new Error('artwork unavailable');
+      return html + count;
+    };
+    const detail = await source.detail(url);
+    assert.equal(detail.title, title.replaceAll('&quot;', '"'));
+    const rows = detail.episodes[0].urls;
+    assert.equal(rows.length, 12);
+    assert.equal(rows[9].name, 'Episodio 10');
+    assert.equal(rows[9].episodeNumber, 10);
+    assert.equal(rows[9].url, url + '10/');
+  }
+});
+
+test('JKAnime does not generate future episodes or trust invalid totals', async () => {
+  const source = extension('jkanime.net');
+  for (const extra of [
+    '<span class="anime-tag">12 episodios</span><dt>Episodios</dt><dd>12</dd>',
+    '<div class="finished">Concluido</div><dt>Episodios</dt><dd>99999999</dd>',
+  ]) {
+    source.request = async () => jkDetail(extra);
+    await assert.rejects(source.detail('https://jkanime.net/demo/'), /lista de episodios/);
+  }
+});
+
 test('JKAnime detail follows all episode AJAX pages and validates their pagination', async () => {
   const source = extension('jkanime.net');
   let calls = 0;

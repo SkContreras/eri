@@ -235,7 +235,7 @@
   {
     "name": "JKAnime",
     "package": "jkanime.net",
-    "version": "v0.2.9",
+    "version": "v0.2.10",
     "author": "サメeri",
     "lang": "es",
     "type": "bangumi",
@@ -243,7 +243,7 @@
     "webSite": "https://jkanime.net",
     "icon": "https://raw.githubusercontent.com/SkContreras/eri/main/icons/extensions/jkanime.net.png",
     "url": "https://raw.githubusercontent.com/SkContreras/eri/main/extensions/jkanime.net.js",
-    "sha256": "9c5abbba774752249e0d0b42f662b07a8ea4bcd51dad42f586fbac8e82c9b11a"
+    "sha256": "a4fce9bc7039dfb1ad99a0108bb50695cc19d061393ffe8d2b3665ec370d8d32"
   },
   {
     "name": "Katanime",
