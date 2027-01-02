@@ -1,7 +1,7 @@
 // ==JiruHubExtension==
 // @name         JKAnime
 // @package       jkanime.net
-// @version       v0.2.9
+// @version       v0.2.10
 // @author       サメeri
 // @lang         es
 // @type         bangumi
@@ -108,9 +108,15 @@ export default class extends Extension {
     const meta = key => clean((html.match(new RegExp('(?:property|name)="' + key + '" content="([^"]*)"')) || [0, ""])[1]);
     const cover = meta("og:image");
     const imageRoot = cover.match(/^(https:\/\/[^/]+\/assets\/images\/animes)\/image\//)?.[1];
-    const last = html.match(/href="[^"]*\/(\d+)\/"\s+id="uep"/);
+    const last = html.match(/href="[^"]*\/([1-9]\d{0,3})\/"\s+id="uep"/);
     const finished = /class="[^"]*\bfinished\b[^"]*"[^>]*>\s*Concluido/i.test(html);
-    const count = finished && html.match(/<span>\s*Episodios:\s*<\/span>\s*(\d+)\s*<\/li>/i);
+    // Completed series expose the total even when the session-dependent
+    // thumbnail request fails. An airing show's total may include future episodes.
+    const count = finished && (
+      html.match(/<dt\b[^>]*>\s*Episodios:?\s*<\/dt>\s*<dd\b[^>]*>\s*([1-9]\d{0,3})\s*<\/dd>/i) ||
+      html.match(/<span\b[^>]*class="[^"]*\banime-tag\b[^"]*"[^>]*>\s*([1-9]\d{0,3})\s*episodios?\s*<\/span>/i) ||
+      html.match(/<span>\s*Episodios:\s*<\/span>\s*([1-9]\d{0,3})\s*<\/li>/i)
+    );
     const numbered = last || count;
     const urls = [];
     let hasEpisodeData = Boolean(numbered);
